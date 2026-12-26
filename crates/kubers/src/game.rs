@@ -34,9 +34,10 @@ pub(crate) fn run(run: &Run) -> anyhow::Result<ExitCode> {
     } else {
         mention(Boost::prepare().context("cannot speed the game up"))
     };
-    let command = boost
-        .as_ref()
-        .map_or_else(|| run.command.clone(), |boost| boost.add_to(&run.command));
+    let mut command = run.command.clone();
+    if let Some(boost) = &boost {
+        command = kubers_launch::add_agent(&command, boost.agent());
+    }
     let outcome = kubers_launch::run(&command, &wrapper()?)?;
     if let Some(crash) = mention(explain_outcome(&folder, &outcome)).flatten() {
         // What was wrong from the start has scrolled away by now, and is
