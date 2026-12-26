@@ -297,3 +297,47 @@ fn errors_caught_by_the_launcher_are_read() {
         Some("java.lang.UnsupportedOperationException: Could not detect the libraries folder")
     );
 }
+
+#[test]
+fn every_mod_that_fabric_could_not_start_is_named() {
+    let failed = |id: &str| {
+        format!(
+            "java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, \
+             provided by '{id}' at 'some.{id}.Main'!"
+        )
+    };
+    let report = report(&format!(
+        "{}
+\tat net.fabricmc.loader.impl.FabricLoaderImpl.invokeEntrypoints(FabricLoaderImpl.java:409)
+\tSuppressed: {}
+\t\tat net.fabricmc.loader.impl.FabricLoaderImpl.invokeEntrypoints(FabricLoaderImpl.java:409)
+\tCaused by: java.lang.NoClassDefFoundError: net/lib/Thing
+\t\tat some.b.Main.onInitialize(Main.java:5)
+\t\t... 7 more
+\tSuppressed: {}
+\t\tat net.fabricmc.loader.impl.FabricLoaderImpl.invokeEntrypoints(FabricLoaderImpl.java:409)
+\tCaused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: x.json:Y from mod d failed
+\t\t... 7 more
+Caused by: java.lang.IllegalStateException: no config
+\tat some.a.Main.onInitialize(Main.java:9)
+\t... 7 more",
+        failed("a"),
+        failed("b"),
+        failed("c")
+    ));
+    assert_eq!(report.chain.len(), 2);
+    let mods = ["a", "b", "c", "d"].map(|id| module(id, &[]));
+    let findings = explain(&report, &mods, &ClassHolders::new()).findings;
+    let [
+        Finding::FailedToLoad { by, message },
+        Finding::MissingLibrary { used_by, .. },
+        // The one started then is not the one with the broken mixin.
+        Finding::FailedMixin { by: mixin },
+    ] = &findings[..]
+    else {
+        panic!("{findings:?}");
+    };
+    assert_eq!((by.id.as_str(), ids(used_by)), ("a", vec!["b"]));
+    assert_eq!(message, "IllegalStateException: no config");
+    assert_eq!(mixin.id.as_str(), "d");
+}

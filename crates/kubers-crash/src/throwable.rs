@@ -40,11 +40,17 @@ impl Throwable {
     /// Reads a whole chain, from the error thrown last to its first cause.
     pub(crate) fn parse_chain(text: &str) -> Vec<Self> {
         let mut chain: Vec<Self> = Vec::new();
+        // Side errors say nothing of the cause. They come before it, set
+        // further in than the error they belong to.
+        let mut aside = None;
         for line in text.lines() {
             let trimmed = line.trim();
-            if trimmed.starts_with("Suppressed: ") {
-                // Side errors met while cleaning up say nothing of the cause.
-                break;
+            if aside.is_some_and(|depth| indent(line) >= depth) {
+                continue;
+            }
+            aside = trimmed.starts_with("Suppressed: ").then(|| indent(line));
+            if aside.is_some() {
+                continue;
             }
             let headline = match trimmed.strip_prefix("Caused by: ") {
                 Some(cause) => Self::headline(cause),
@@ -70,4 +76,9 @@ impl Throwable {
         }
         chain
     }
+}
+
+/// How far in a line is set.
+pub(crate) fn indent(line: &str) -> usize {
+    line.len() - line.trim_start_matches('\t').len()
 }

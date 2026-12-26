@@ -16,7 +16,7 @@ pub fn explain(report: &CrashReport, mods: &[Mod], holders: &ClassHolders) -> Cr
     let evidence = Evidence { mods, holders };
     let mut findings = Vec::new();
     for issue in &report.issues {
-        merge(&mut findings, evidence.loading_issue(issue));
+        merge(&mut findings, evidence.loading_issue(issue, report));
     }
     if findings.is_empty()
         && let Some(finding) = evidence.runtime_error(report)
@@ -108,23 +108,25 @@ impl Evidence<'_> {
             })
     }
 
-    fn loading_issue(&self, issue: &LoadingIssue) -> Finding {
+    fn loading_issue(&self, issue: &LoadingIssue, report: &CrashReport) -> Finding {
         let by = self.culprit(&issue.id).unwrap_or_else(|| Culprit {
             id: ModId::new(&issue.id),
             name: issue.name.clone(),
             source: None,
         });
-        if let Some(finding) = issue
-            .error
-            .as_ref()
-            .and_then(|error| self.mismatch(error, &by))
+        // A mod may only be the first to run into what is not its doing.
+        let causes = || issue.errors.iter().rev();
+        if let Some(finding) = causes()
+            .find_map(|error| environment_error(error, report))
+            .or_else(|| causes().find_map(|error| self.failed_mixin(error)))
+            .or_else(|| causes().find_map(|error| self.mismatch(error, &by)))
         {
             return finding;
         }
         if let Some(finding) = unmet(&issue.message, &by) {
             return finding;
         }
-        let message = match &issue.error {
+        let message = match issue.errors.last() {
             Some(error) => format!("{}: {}", error.short_kind(), error.message),
             None => issue.message.clone(),
         };

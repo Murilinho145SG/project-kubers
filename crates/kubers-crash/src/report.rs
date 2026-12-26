@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use crate::explain::linkage;
-use crate::throwable::Throwable;
+use crate::throwable::{Throwable, indent};
 
 /// A mod the loader reports as failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,8 +12,8 @@ pub(crate) struct LoadingIssue {
     pub(crate) name: String,
     /// The loader's words, on one or more lines.
     pub(crate) message: String,
-    /// The error behind it.
-    pub(crate) error: Option<Throwable>,
+    /// The errors behind it, down to the first cause.
+    pub(crate) errors: Vec<Throwable>,
 }
 
 /// What the game said about its crash.
@@ -46,6 +46,7 @@ impl CrashReport {
             .first()
             .map_or_default(|top| listed_issues(&top.message));
         issues.extend(sectioned_issues(details));
+        issues.extend(entrypoint_issues(error));
         Self {
             thing: thing(details),
             memory_limit: value(details, "Memory: ").and_then(memory_limit),
@@ -64,9 +65,11 @@ impl CrashReport {
         };
         // MultiMC and the launchers grown from it catch the error themselves.
         let after_launcher = || Some(output.rsplit_once("Exception caught from launcher.")?.1);
-        let chain = Throwable::parse_chain(after_launcher().or_else(after_name)?);
+        let error = after_launcher().or_else(after_name)?;
+        let chain = Throwable::parse_chain(error);
         (!chain.is_empty()).then(|| Self {
             chain,
+            issues: entrypoint_issues(error),
             ..Self::default()
         })
     }
@@ -77,7 +80,7 @@ impl CrashReport {
         let errors = self
             .chain
             .iter()
-            .chain(self.issues.iter().filter_map(|i| i.error.as_ref()));
+            .chain(self.issues.iter().flat_map(|issue| &issue.errors));
         errors
             .flat_map(|error| {
                 let used = error.frames.iter().map(|frame| frame.class.clone());
@@ -107,10 +110,10 @@ fn listed_issues(message: &str) -> Vec<LoadingIssue> {
                 id: id.to_owned(),
                 name: name.to_owned(),
                 message: message.trim().to_owned(),
-                error: None,
+                errors: Vec::new(),
             });
-        } else if let Some(issue) = issues.last_mut().filter(|issue| issue.error.is_none()) {
-            issue.error = Throwable::headline(line);
+        } else if let Some(issue) = issues.last_mut().filter(|issue| issue.errors.is_empty()) {
+            issue.errors.extend(Throwable::headline(line));
         }
     }
     issues
@@ -139,7 +142,45 @@ fn sectioned_issues(details: &str) -> Vec<LoadingIssue> {
                 id: id.to_owned(),
                 name: id.to_owned(),
                 message: message.join("\n"),
-                error: value(body, "Exception message: ").and_then(Throwable::headline),
+                errors: value(body, "Exception message: ")
+                    .and_then(Throwable::headline)
+                    .into_iter()
+                    .collect(),
+            })
+        })
+        .collect()
+}
+
+/// Reads the mods that Fabric, or kubers in its place, could not start. The
+/// others that failed too are listed along with the first:
+///
+/// ```text
+/// Could not execute entrypoint stage 'main' due to errors, provided by 'jei' at 'some.Class'!
+/// ```
+fn entrypoint_issues(error: &str) -> Vec<LoadingIssue> {
+    let lines: Vec<_> = error.lines().collect();
+    lines
+        .iter()
+        .enumerate()
+        .filter_map(|(index, line)| {
+            let (_, message) = line.split_once("Could not execute entrypoint stage ")?;
+            let (_, by) = message.split_once(" provided by '")?;
+            let (id, _) = by.split_once('\'')?;
+            let within = lines[index + 1..]
+                .iter()
+                .take_while(|each| each.is_empty() || indent(each) >= indent(line));
+            let whole: Vec<_> = [line.trim_start().trim_start_matches("Suppressed: ")]
+                .into_iter()
+                .chain(within.copied())
+                .collect();
+            let mut errors = Throwable::parse_chain(&whole.join("\n"));
+            // The first only says which mod it was.
+            errors.drain(..errors.len().min(1));
+            Some(LoadingIssue {
+                id: id.to_owned(),
+                name: id.to_owned(),
+                message: message.to_owned(),
+                errors,
             })
         })
         .collect()
