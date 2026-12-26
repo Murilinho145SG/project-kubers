@@ -26,7 +26,7 @@ fn demand(name: &str, versions: &str) -> Demand {
         version: "1".into(),
         source: Source {
             file: format!("{name}.jar"),
-            bundled: false,
+            inside: Vec::new(),
         },
     };
     Demand {
@@ -108,18 +108,18 @@ fn the_language_follows_the_locale() {
 
 #[test]
 fn a_suspect_is_shown_as_one() {
-    let culprit = |name: &str, bundled| Culprit {
+    let culprit = |name: &str, inside: &[&str]| Culprit {
         id: ModId::new(name),
         name: name.into(),
         source: Some(Source {
             file: format!("{name}.jar"),
-            bundled,
+            inside: inside.iter().map(|&jar| jar.into()).collect(),
         }),
     };
     let crash = Crash {
         findings: vec![Finding::Suspect {
-            main: culprit("OmegaConfig", true),
-            surfaced_in: Some(culprit("Architectury", false)),
+            main: culprit("OmegaConfig", &["inner.jar"]),
+            surfaced_in: Some(culprit("Architectury", &[])),
         }],
         technical: Some("a.B: c".into()),
     };

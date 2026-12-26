@@ -73,6 +73,15 @@ impl Archive {
         Ok(Some(bytes))
     }
 
+    /// The checksum of a file, without reading it.
+    pub(crate) fn checksum(&mut self, path: &str) -> Result<Option<u32>, JarError> {
+        match self.zip.by_name(path) {
+            Ok(entry) => Ok(Some(entry.crc32())),
+            Err(ZipError::FileNotFound) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     /// Reads a text file, without the byte order mark some editors leave.
     pub(crate) fn read_text(&mut self, path: &str) -> Result<Option<String>, JarError> {
         Ok(self.read(path)?.map(|bytes| {

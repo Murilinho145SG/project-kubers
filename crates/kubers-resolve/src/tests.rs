@@ -34,7 +34,7 @@ fn module(id: &str, version: &str, needs: &[(&str, &str)]) -> Mod {
         version: version.into(),
         source: Source {
             file: format!("{id}-{version}.jar"),
-            bundled: false,
+            inside: Vec::new(),
         },
         provides: Vec::new(),
         dependencies: needs
@@ -231,7 +231,7 @@ fn the_newest_copy_wins_and_only_loose_copies_are_reported() {
     let mut bundled = module("library", "1.10", &[]);
     bundled.source = Source {
         file: "addon.jar".into(),
-        bundled: true,
+        inside: vec!["library.jar".into()],
     };
     let needy = module("addon", "1", &[("library", "[1.10,)")]);
     let diagnosis = check(vec![module("library", "1.9", &[]), bundled, needy]);
@@ -306,4 +306,35 @@ fn monocle_lets_iris_run_on_embeddium() {
     assert_eq!(check(mods.clone()).problems.len(), 2);
     mods.push(module("monocle", "0.2", &[]));
     assert_eq!(check(mods).problems.len(), 0);
+}
+
+#[test]
+fn fabric_loads_no_mod_from_inside_one_that_is_left_out() {
+    let place = |mut each: Mod, file: &str, inside: &[&str]| {
+        each.source = Source {
+            file: file.into(),
+            inside: inside.iter().map(|&jar| jar.into()).collect(),
+        };
+        each
+    };
+    let mods = || {
+        vec![
+            place(module("api", "1.0", &[]), "old.jar", &[]),
+            place(module("part", "9.0", &[]), "old.jar", &["part.jar"]),
+            place(module("api", "2.0", &[]), "new.jar", &[]),
+            place(module("part", "1.0", &[]), "new.jar", &["part.jar"]),
+        ]
+    };
+    let parts = |loader| {
+        let environment = Environment {
+            loader,
+            ..environment()
+        };
+        select(mods(), &environment)
+            .into_iter()
+            .map(|each| each.version)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(parts(Loader::Fabric), ["2.0", "1.0"]);
+    assert_eq!(parts(Loader::NeoForge), ["2.0", "9.0"]);
 }

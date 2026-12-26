@@ -2,9 +2,9 @@
 //! its own or bundled inside another.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use kubers_core::{Environment, Mod, ModId, ModRef, Warning};
+use kubers_core::{Environment, Loader, Mod, ModId, ModRef, Source, Warning};
 use kubers_version::Scheme;
 
 /// The mods that load, findable by every identifier they answer to.
@@ -26,6 +26,9 @@ impl Selection {
 
         let mut warnings = Vec::new();
         let scheme = environment.loader.scheme();
+        if environment.loader == Loader::Fabric {
+            drop_strays(&mut copies, scheme);
+        }
         let mods: Vec<_> = copies
             .into_values()
             .filter_map(|copies| {
@@ -34,10 +37,12 @@ impl Selection {
                 // only copies the player put there are worth a word.
                 let ignored: Vec<_> = others
                     .into_iter()
-                    .filter(|other| !other.source.bundled && other.source.file != used.source.file)
+                    .filter(|other| {
+                        !other.source.is_bundled() && other.source.file != used.source.file
+                    })
                     .map(|other| other.source.file)
                     .collect();
-                if !used.source.bundled && !ignored.is_empty() {
+                if !used.source.is_bundled() && !ignored.is_empty() {
                     warnings.push(Warning::Duplicate {
                         used: reference(&used),
                         ignored,
@@ -60,6 +65,10 @@ impl Selection {
         (Self { mods, by_id }, warnings)
     }
 
+    pub(crate) fn into_mods(self) -> Vec<Mod> {
+        self.mods
+    }
+
     pub(crate) fn mods(&self) -> &[Mod] {
         &self.mods
     }
@@ -73,15 +82,54 @@ impl Selection {
     }
 }
 
-fn take_newest(mut copies: Vec<Mod>, scheme: Scheme) -> Option<(Mod, Vec<Mod>)> {
-    let mut newest = 0;
-    for index in 1..copies.len() {
-        let order = scheme.compare(&copies[index].version, &copies[newest].version);
-        if order == Some(Ordering::Greater) {
-            newest = index;
+/// Drops the mods whose jar came inside one that does not load, as Fabric
+/// does. Dropping one may let an older copy load, and so on.
+fn drop_strays(copies: &mut BTreeMap<ModId, Vec<Mod>>, scheme: Scheme) {
+    loop {
+        let loaded: HashSet<_> = copies
+            .values()
+            .filter_map(|copies| newest(copies, scheme).map(|index| copies[index].source.clone()))
+            .collect();
+        let is_stray = |each: &Mod| around(&each.source).is_some_and(|it| !loaded.contains(&it));
+        // Those closest to the folder come first, for they settle the rest.
+        let Some(depth) = copies
+            .values()
+            .flatten()
+            .filter(|each| is_stray(each))
+            .map(|each| each.source.inside.len())
+            .min()
+        else {
+            return;
+        };
+        for copies in copies.values_mut() {
+            copies.retain(|each| each.source.inside.len() != depth || !is_stray(each));
         }
     }
-    (!copies.is_empty()).then(|| (copies.remove(newest), copies))
+}
+
+/// The jar that a bundled one came in.
+fn around(source: &Source) -> Option<Source> {
+    let (_, inside) = source.inside.split_last()?;
+    Some(Source {
+        file: source.file.clone(),
+        inside: inside.to_vec(),
+    })
+}
+
+fn newest(copies: &[Mod], scheme: Scheme) -> Option<usize> {
+    (0..copies.len()).reduce(|newest, index| {
+        let order = scheme.compare(&copies[index].version, &copies[newest].version);
+        if order == Some(Ordering::Greater) {
+            index
+        } else {
+            newest
+        }
+    })
+}
+
+fn take_newest(mut copies: Vec<Mod>, scheme: Scheme) -> Option<(Mod, Vec<Mod>)> {
+    let newest = newest(&copies, scheme)?;
+    Some((copies.remove(newest), copies))
 }
 
 fn reference(each: &Mod) -> ModRef {

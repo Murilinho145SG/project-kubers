@@ -7,6 +7,7 @@ mod classes;
 mod fabric;
 mod manifest;
 mod neoforge;
+mod unpack;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -53,6 +54,7 @@ enum Jar {
 }
 
 pub use classes::find_holders;
+pub use unpack::{UnpackError, unpack};
 
 /// Reads every jar of a mods folder for the loader installed.
 ///
@@ -165,7 +167,7 @@ fn try_read_jar(path: &Path, file: &str, loader: Loader) -> Result<Jar, JarError
     let mut archive = Archive::open(path)?;
     let source = Source {
         file: file.to_owned(),
-        bundled: false,
+        inside: Vec::new(),
     };
     let mut contents = JarContents::default();
     let found = read_mods(&mut archive, &source, loader, &mut contents)?;
@@ -203,10 +205,8 @@ fn read_mods(
     let mut found = is_library || !declared.mods.is_empty();
     for path in &declared.bundled {
         let mut inner = archive.open_inner(path)?;
-        let source = Source {
-            file: source.file.clone(),
-            bundled: true,
-        };
+        let mut source = source.clone();
+        source.inside.push(path.clone());
         read_mods(&mut inner, &source, loader, contents)?;
         found = true;
     }

@@ -191,7 +191,7 @@ impl Report {
 /// since the mod itself is nowhere to be seen.
 fn handle(culprit: &Culprit) -> &str {
     match &culprit.source {
-        Some(source) if source.bundled => &source.file,
+        Some(source) if source.is_bundled() => &source.file,
         _ => &culprit.name,
     }
 }

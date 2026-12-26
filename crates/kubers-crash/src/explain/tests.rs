@@ -10,7 +10,7 @@ fn module(id: &str, needs: &[&str]) -> Mod {
         version: "1".into(),
         source: Source {
             file: format!("{id}.jar"),
-            bundled: false,
+            inside: Vec::new(),
         },
         provides: Vec::new(),
         dependencies: needs

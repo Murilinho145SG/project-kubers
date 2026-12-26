@@ -28,12 +28,21 @@ impl fmt::Display for ModId {
 }
 
 /// Where a mod was found.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Source {
     /// The jar in the mods folder.
     pub file: String,
-    /// Whether the mod came inside that jar rather than being the jar itself.
-    pub bundled: bool,
+    /// The way to the mod when it came inside that jar, which may take
+    /// several jars, each inside the one before. Empty for the jar itself.
+    pub inside: Vec<String>,
+}
+
+impl Source {
+    /// Whether the mod came inside a jar rather than being the jar itself.
+    #[must_use]
+    pub fn is_bundled(&self) -> bool {
+        !self.inside.is_empty()
+    }
 }
 
 /// How a mod relates to another one it names.

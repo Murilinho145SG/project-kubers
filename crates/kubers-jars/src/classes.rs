@@ -41,7 +41,7 @@ pub fn find_holders(
             version: String::new(),
             source: Source {
                 file,
-                bundled: false,
+                inside: Vec::new(),
             },
         };
         let mut found = ClassHolders::new();
@@ -101,7 +101,7 @@ fn search(
     for path in declared.bundled {
         let mut inner = archive.open_inner(&path)?;
         let mut around = owner.clone();
-        around.source.bundled = true;
+        around.source.inside.push(path);
         search(&mut inner, &around, loader, wanted, found)?;
     }
     Ok(())

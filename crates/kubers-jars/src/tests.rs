@@ -108,7 +108,7 @@ fn bundled_mods_are_found_at_any_depth() {
         folder.mods[0].source,
         Source {
             file: "outer.jar".into(),
-            bundled: true
+            inside: vec!["lib.jar".into(), "lib.jar".into()],
         }
     );
     assert!(folder.not_mods.is_empty());
@@ -201,7 +201,41 @@ fn classes_are_traced_to_their_mod_even_from_a_bundled_library() {
     };
     assert_eq!(found("com.outer.Main"), Some(("outer", true)));
     assert_eq!(found("com.lib.Api"), Some(("outer", true)));
-    assert!(holders["com.lib.Api"].holder.source.bundled);
+    assert!(holders["com.lib.Api"].holder.source.is_bundled());
     assert_eq!(found("com.lib.Gone"), Some(("outer", false)));
     assert_eq!(holders.len(), 3);
+}
+
+#[test]
+fn bundled_mods_are_unpacked_once_and_cleaned_up_after() {
+    let manifest =
+        |id: &str, more: &str| format!(r#"{{"schemaVersion":1,"id":"{id}","version":"1"{more}}}"#);
+    let inner = jar(&[("fabric.mod.json", manifest("inner", "").as_bytes())]);
+    // The name tries to get out of the folder.
+    let path = "../../inner.jar";
+    let jars = format!(r#","jars":[{{"file":"{path}"}}]"#);
+    let outer = jar(&[
+        ("fabric.mod.json", manifest("outer", &jars).as_bytes()),
+        (path, &inner),
+    ]);
+    let folder = TempDir::new().unwrap();
+    fs::write(folder.path().join("outer.jar"), outer).unwrap();
+    let into = folder.path().join("own/mods");
+    fs::create_dir_all(&into).unwrap();
+    fs::write(into.join("gone-00000000.jar"), "").unwrap();
+
+    let mods = || read_folder(folder.path(), Loader::Fabric).unwrap().mods;
+    let unpacked = unpack(folder.path(), mods(), &into).unwrap();
+    let find = |id: &str| {
+        let (_, jar) = unpacked
+            .iter()
+            .find(|(it, _)| it.id.as_str() == id)
+            .unwrap();
+        jar.clone()
+    };
+    assert_eq!(find("outer"), folder.path().join("outer.jar"));
+    assert_eq!(find("inner").parent(), Some(into.as_path()));
+    assert_eq!(fs::read(find("inner")).unwrap(), inner);
+    assert_eq!(fs::read_dir(&into).unwrap().count(), 1);
+    assert_eq!(unpack(folder.path(), mods(), &into).unwrap(), unpacked);
 }

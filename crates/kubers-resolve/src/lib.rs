@@ -12,7 +12,7 @@ mod selection;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use kubers_core::{
-    Demand, Dependency, DependencyKind, Diagnosis, Environment, ForeignJar, ModFolder, ModId,
+    Demand, Dependency, DependencyKind, Diagnosis, Environment, ForeignJar, Mod, ModFolder, ModId,
     ModRef, Platform, Problem, Remedy, Waiver, Warning,
 };
 use kubers_version::{Placement, VersionRange};
@@ -23,6 +23,12 @@ use crate::selection::Selection;
 struct Ask<'a> {
     by: usize,
     range: &'a VersionRange,
+}
+
+/// Chooses which of the mods found load: one of each, the newest.
+#[must_use]
+pub fn select(mods: Vec<Mod>, environment: &Environment) -> Vec<Mod> {
+    Selection::new(mods, environment).0.into_mods()
 }
 
 /// Checks the mods of a folder against each other and the game.

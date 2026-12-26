@@ -125,7 +125,7 @@ impl Report {
 
     /// Where to find a mod, which for a bundled one is the file around it.
     fn place(&self, source: &Source) -> String {
-        if source.bundled {
+        if source.is_bundled() {
             self.phrases.inside(&source.file)
         } else {
             source.file.clone()
