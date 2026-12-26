@@ -239,3 +239,23 @@ fn bundled_mods_are_unpacked_once_and_cleaned_up_after() {
     assert_eq!(fs::read_dir(&into).unwrap().count(), 1);
     assert_eq!(unpack(folder.path(), mods(), &into).unwrap(), unpacked);
 }
+
+#[test]
+fn the_loader_most_mods_need_is_found() {
+    let folder = TempDir::new().unwrap();
+    let write = |name: &str, manifests: &[&str]| {
+        let files: Vec<_> = manifests.iter().map(|&path| (path, &b"{}"[..])).collect();
+        fs::write(folder.path().join(name), jar(&files)).unwrap();
+    };
+    assert_eq!(main_loader(folder.path()).unwrap(), None);
+    // Made for both, so it says nothing.
+    for name in ["a.jar", "b.jar"] {
+        write(name, &["fabric.mod.json", "META-INF/neoforge.mods.toml"]);
+    }
+    assert_eq!(main_loader(folder.path()).unwrap(), None);
+    write("c.jar", &["META-INF/neoforge.mods.toml"]);
+    assert_eq!(main_loader(folder.path()).unwrap(), Some(Loader::NeoForge));
+    write("d.jar", &["fabric.mod.json"]);
+    write("e.jar", &["fabric.mod.json"]);
+    assert_eq!(main_loader(folder.path()).unwrap(), Some(Loader::Fabric));
+}

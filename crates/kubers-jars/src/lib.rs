@@ -9,7 +9,7 @@ mod manifest;
 mod neoforge;
 mod unpack;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::{fs, io, thread};
 
@@ -55,6 +55,30 @@ enum Jar {
 
 pub use classes::find_holders;
 pub use unpack::{UnpackError, unpack};
+
+/// Finds which loader most of a folder's mods are made for, counting only
+/// those that leave no choice.
+///
+/// # Errors
+///
+/// Fails when the folder itself cannot be listed.
+pub fn main_loader(folder: &Path) -> Result<Option<Loader>, ReadFolderError> {
+    let jars = list_jars(folder)?;
+    let loaders = on_every_core(&jars, |jar| {
+        // One that cannot be read has its place in the report on the mods.
+        Archive::open(jar).map_or_default(|archive| manifest::loaders(&archive))
+    });
+    let mut count = BTreeMap::new();
+    for loaders in loaders {
+        if let [loader] = loaders[..] {
+            *count.entry(loader).or_insert(0) += 1;
+        }
+    }
+    Ok(count
+        .into_iter()
+        .max_by_key(|(_, mods): &(_, usize)| *mods)
+        .map(|(loader, _)| loader))
+}
 
 /// Reads every jar of a mods folder for the loader installed.
 ///
