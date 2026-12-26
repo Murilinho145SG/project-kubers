@@ -1,0 +1,263 @@
+# AGENTS.md
+
+Rules for AI agents and contributors working in this repository. They are
+binding: follow them on every change, and update this file in the same commit
+when a rule changes.
+
+## Language
+
+English only, everywhere: code identifiers, comments, doc comments,
+documentation, commit messages, branch names, log and error messages. The one
+exception is the text of `kubers-report`, which speaks the player's language.
+
+## Project overview
+
+kubers is a Minecraft: Java Edition mod loader written in Rust.
+
+**Why it exists:** when mods fail, today's loaders answer with a Java stack
+trace. Average and new players cannot read it, cannot tell which mod is at
+fault, and get lost when one failure drags dozens of others behind it. kubers
+finds the root cause and says what to do about it.
+
+**Where it is going**, in order:
+
+1. **Check** (done): read the mods, resolve their dependencies and explain
+   what is wrong before the game opens.
+2. **Run and explain crashes** (done): start the JVM from the Rust process,
+   which outlives it, catch crashes and trace them to the mod at fault.
+3. **Load faster** (started): remove the work the game repeats while loading,
+   and spread what it does in one thread over workers.
+4. **Load Fabric mods** with kubers' own loader.
+5. **Load NeoForge mods**, alongside Fabric ones.
+
+Do not build for a later stage before its turn.
+
+**Product principles** (use them to settle design decisions):
+
+- **Root causes, not symptoms.** One cause is one problem, however many mods
+  it takes down. Mods that only stop because another did are counted, never
+  listed as errors.
+- **Every problem comes with a way out.** Say what to download, update or
+  remove, in words a player who has never opened a log understands.
+- **Never accuse wrongly.** A false alarm is worse than silence: it sends the
+  player to break a working setup. When something cannot be known, do not
+  report it; when it is only likely, say so.
+- **Report everything at once.** Never make the player fix one problem to
+  discover the next.
+
+## How the loaders behave
+
+kubers must agree with the loaders it stands for. What is known, and easy to
+get wrong:
+
+- NeoForge has its own manifest, `neoforge.mods.toml`, only since Minecraft
+  1.20.5. A jar with just `mods.toml` is taken as a Forge mod, so older
+  NeoForge versions are not supported.
+- A bare version in a Maven range (`1.21.1`, not `[1.21.1]`) accepts anything.
+- An optional dependency in a wrong version keeps NeoForge from starting.
+- NeoForge ignores the old `mandatory` field: a missing `type` is required.
+- On Minecraft 1.21.1, NeoForge also accepts mods made for 1.21
+  (`kubers-resolve`'s `platform`).
+- `${file.jarVersion}` stands for the jar's `Implementation-Version`.
+- Players can void a dependency in `config/fml.toml`, and some mods do it to
+  others in code (`kubers-resolve`'s `rewrites`).
+
+What crashes teach:
+
+- **The log is no evidence.** A modpack that runs perfectly logs thousands of
+  errors. Blame comes from the crash report, never from an error in the log.
+- Mods often use libraries they do not declare, so a sound `check` can still
+  end in a `NoClassDefFoundError`.
+- Where an error surfaces is often a library that was used wrongly; the mod
+  that called it is the better suspect.
+- Mixin names the methods it adds after their mod
+  (`handler$bjb000$omegaconfig$onReturn`), though they show up in the game's
+  own classes.
+- Java skips missing classpath entries in silence. When the game's own files
+  are not there, nothing else in the crash means anything.
+- The exit code proves little: NeoForge's error screen writes a crash report
+  and then ends normally.
+
+What loading time teaches:
+
+- **Measure first.** Guesses about what is slow are wrong. Profile a real
+  modpack with Java Flight Recorder before and after, one run at a time.
+- Minecraft already loads on many threads. The time goes to steps where one
+  works while the others wait.
+- `FilePackResources.listResources` reads through a whole zip on every call.
+- Mods are written for one thread. NeoForge never runs a mod alongside itself,
+  and neither may kubers.
+- FerriteCore's shape cache is not safe to use from several threads.
+- A mod may already have a fix but keep it off: ModernFix's zip index needs
+  `stability_level=BETA`.
+
+Check a loader's behaviour in its source or bytecode, never from memory, and
+add what you learn here.
+
+## Architecture: one crate per feature
+
+Every feature is its own crate, owning its types, logic, errors and tests. A
+change to a feature should land in its crate and nowhere else.
+
+- **The binary crate** (`crates/kubers`) only wires feature crates together:
+  arguments, startup, and handing one feature's result to the next. It holds
+  no feature logic.
+- **Shared crates** hold only what several features need, and must be more
+  stable than the crates using them. Never move code there "just in case".
+- **Dependency direction:** `kubers` → feature crates → shared crates. A
+  feature crate never depends on another; what passes between them is a plain
+  type in `kubers-core`.
+- **Public surface:** a small, documented API in `lib.rs`; the rest is
+  `pub(crate)` or private.
+
+| Crate             | Kind    | Role                                                       |
+| ----------------- | ------- | ---------------------------------------------------------- |
+| `kubers`          | binary  | The command line; wires the feature crates together.       |
+| `kubers-boost`    | feature | Makes the game load faster, from inside the game.           |
+| `kubers-crash`    | feature | Works out from a crash report which mod is behind it.       |
+| `kubers-instance` | feature | Finds the game, loader and overrides of a launcher's instance. |
+| `kubers-jars`     | feature | Reads a mods folder: jars, bundled jars and their manifests. |
+| `kubers-launch`   | feature | Runs the game, stays beside it and gathers what it leaves.  |
+| `kubers-resolve`  | feature | Decides whether mods can run together and finds root causes. |
+| `kubers-report`   | feature | Puts a diagnosis in the player's language.                 |
+| `kubers-core`     | shared  | Common types: mods, environment, diagnosis, crash.         |
+| `kubers-version`  | shared  | Versions and ranges, by Maven's rules and Fabric's.        |
+
+Keep this table current when a crate is added, renamed or removed.
+
+A check flows one way: `kubers-instance` tells the `Environment`,
+`kubers-jars` reads the folder into a `ModFolder`, `kubers-resolve` turns both
+into a `Diagnosis`, and `kubers-report` puts it in words.
+
+A run checks the mods first, but opens the game whatever it finds.
+`kubers-launch` then follows the game to its end and gives an `Outcome`;
+`kubers-crash` reads the crash report, `kubers-jars` finds who holds the
+classes it names, and `kubers-crash` turns both into a `Crash`.
+
+`kubers-resolve`, `kubers-crash` and `kubers-report` do no I/O, so every case
+can be tested with plain values.
+
+`kubers run` stands between a launcher and the game, so:
+
+- Nothing that goes wrong in kubers may keep the game from opening.
+- The game must see what it would without kubers: same folder, input, output
+  and exit code.
+- The game must end when kubers is killed, since that is how launchers stop
+  it. On Linux kubers starts itself again as `become-game`, which ties itself
+  to its parent and then turns into the game. That needs no `unsafe`; macOS
+  and Windows have no equivalent yet.
+
+`kubers-boost` is the one crate with Java in it, for what has to run inside the
+game: an agent added to the game's command, which edits classes as they load.
+
+- Each edit is small, comes after the mods' own, and leaves the class alone
+  when it does not find what it expects.
+- What an edit calls must fall back to the game's own way when it fails, and
+  give the same results in the same order.
+- It needs Java 24, which Minecraft has from 26.1 on. On an older one the
+  agent does nothing.
+
+`kubers-report` keeps each language in its own file implementing `Phrases`.
+Languages own whole sentences: never build one by joining translated pieces.
+
+Jars are untrusted input: read them, never run anything in them, and a broken
+one must become a problem in the report, not an error that stops the check.
+
+## Workspace conventions
+
+Cargo workspace (resolver 3, edition 2024); every crate lives in `crates/`.
+
+- Shared metadata is inherited with `x.workspace = true`.
+- Every dependency is declared once in the root `[workspace.dependencies]` and
+  pulled in with `dep.workspace = true`.
+- Every crate has `[lints] workspace = true`. Do not weaken lints per crate; if
+  an exception is truly needed, use a narrow `#[expect(lint, reason = "...")]`
+  at the item.
+- Do not create crates, modules or traits for features that do not exist yet.
+
+## Design rules (untangle principles)
+
+The guiding question for every change is: **should these pieces change
+together?** Pieces that change together live together; pieces that do not are
+not tied; everything depends on what changes less.
+
+- **No copies** of logic, constants or lists. One source of truth.
+- **No global mutable state.** Pass dependencies explicitly.
+- **Colocate by domain, not by layer.** No `utils/`, `models/`, `services/`.
+- **Explicit over implicit.** Encode required call orders and conventions in
+  the type system instead of documenting them.
+- **Encapsulate.** Expose the smallest surface that works.
+- **Caller vocabulary.** A general function must not take parameters only one
+  caller understands.
+- **Deep modules.** Small interface, substantial behavior.
+- **No surplus:** no pass-through wrappers, no speculative extension points,
+  no dead code. Git remembers.
+- **Special cases are design feedback.** Before adding an `if` for one value,
+  look for the design change that makes it unnecessary. If it must stay,
+  comment on the external reason.
+
+## Rust practices
+
+- Before every commit, all of these must pass with zero warnings:
+
+  ```sh
+  cargo fmt --all --check
+  cargo clippy --workspace --all-targets -- -D warnings
+  cargo test --workspace
+  ```
+
+- **Errors:** library crates define typed errors with `thiserror`; the binary
+  may use `anyhow`. Propagate with `?` and add context. Never swallow an error
+  silently.
+- **No panics in normal paths:** no `unwrap`/`expect` outside tests. When an
+  invariant truly cannot fail, use `expect` with a message stating it, under
+  `#[expect(clippy::expect_used, reason = "...")]`.
+- **No `unsafe`** (forbidden at workspace level). Should a later stage need
+  some, it goes in one crate made for it.
+- **Types over primitives:** use newtypes and enums to make invalid states
+  unrepresentable; prefer `&str`/`&[T]` in parameters.
+- **Dependencies:** add one only when it earns its weight; enable only the
+  features you use.
+
+## File size
+
+Keep source files at **500 lines or fewer**. Going well beyond (roughly 600+)
+means the file holds more than one concern: split it by responsibility.
+
+## Comments and documentation
+
+- Every `pub` item gets a `///` doc comment saying what it is for and any
+  contract the type system cannot express (`# Errors`, `# Panics`).
+- Every crate root has a `//!` comment describing the crate's role.
+- Comments explain **why**, never **what**: loader quirks, workarounds and
+  their cause.
+
+## Tests
+
+- Test behavior through public interfaces, not internals.
+- A test must be able to fail on a real regression.
+- Unit tests live next to the code; end-to-end tests live in the crate's
+  `tests/` directory.
+- Build jars inside the tests; never commit a real mod, which belongs to its
+  author.
+- After changing `kubers-version`, `kubers-jars` or `kubers-resolve`, also run
+  `kubers check` on a real modpack that is known to start: it must report no
+  problems. If it does, compare with NeoForge's own `logs/latest.log`.
+- After changing `kubers-boost`, load a real modpack with and without
+  `--no-boost`: the counts of recipes, advancements and errors in the log must
+  be the same.
+- After changing `kubers-crash`, run `kubers explain` on real crash reports.
+- Never disable a test to get a change through; fix the cause.
+
+## Commits
+
+Follow [Conventional Commits](https://www.conventionalcommits.org/):
+`<type>(<optional scope>): <imperative summary>`, with a body saying why.
+
+- **Types:** `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `style`,
+  `build`, `ci`, `chore`, `revert`.
+- **Scope:** the crate without its prefix, e.g. `feat(resolve): ...`.
+- **Imperative mood**, lowercase, no trailing period, at most ~72 characters.
+- **Atomic:** one logical change per commit, which builds and passes the
+  checks above on its own.
+- Breaking changes use `!` and a `BREAKING CHANGE:` footer.

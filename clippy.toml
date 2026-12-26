@@ -1,0 +1,3 @@
+doc-valid-idents = ["NeoForge", "CurseForge", "PolyMC", ".."]
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

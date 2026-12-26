@@ -1,0 +1,65 @@
+import java.util.ArrayList;
+import java.util.List;
+import java.util.zip.ZipFile;
+import malte0811.ferritecore.impl.BlockStateCacheImpl;
+import net.minecraft.core.Registry;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.FilePackResources;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.neoforged.neoforge.registries.NeoForgeRegistryCallbacks.BlockCallbacks;
+
+/** Stands in for the game: the classes kubers edits, with the same shape as the real ones. */
+public class Game {
+    public static void main(String[] arguments) throws Exception {
+        if (arguments[0].equals("list")) {
+            list(arguments[1]);
+        } else {
+            bake(arguments);
+        }
+    }
+
+    private static void list(String file) throws Exception {
+        try (ZipFile zip = new ZipFile(file)) {
+            int looked = 0;
+            for (String prefix : List.of("", "overlay")) {
+                for (String path : List.of("tags", "tags/block", "recipe", "missing")) {
+                    FilePackResources pack = new FilePackResources(zip, prefix);
+                    List<String> found = new ArrayList<>();
+                    pack.listResources(PackType.SERVER_DATA, "mod", path, found::add);
+                    System.out.println(prefix + ":" + path + "=" + found);
+                    looked += pack.looked;
+                }
+            }
+            System.out.println("looked=" + looked);
+        }
+    }
+
+    private static void bake(String[] mods) {
+        BlockCallbacks callbacks = new BlockCallbacks();
+        for (int i = 0; i < 200; i++) {
+            for (String mod : mods) {
+                callbacks.addedBlocks.add(new Block(mod));
+            }
+        }
+        Registry<Block> registry = new Registry<>() {
+            @Override
+            public Identifier getKey(Block block) {
+                return new Identifier(block.mod);
+            }
+        };
+        try {
+            callbacks.onBake(registry);
+        } catch (IllegalStateException error) {
+            System.out.println("error=" + error.getMessage());
+            return;
+        }
+        boolean ready = callbacks.addedBlocks.stream()
+                .flatMap(block -> block.getStateDefinition().getPossibleStates().stream())
+                .allMatch(state -> state.ready);
+        System.out.println("ready=" + ready);
+        System.out.println("clashes=" + BlockBehaviour.CLASHES + " " + BlockStateCacheImpl.clashed);
+        System.out.println("alone=" + (BlockBehaviour.THREADS.size() == 1));
+    }
+}

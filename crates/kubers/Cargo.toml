@@ -1,0 +1,25 @@
+[package]
+name = "kubers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+kubers-boost.workspace = true
+kubers-core.workspace = true
+kubers-crash.workspace = true
+kubers-instance.workspace = true
+kubers-jars.workspace = true
+kubers-launch.workspace = true
+kubers-report.workspace = true
+kubers-resolve.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+zip.workspace = true
+
+[lints]
+workspace = true

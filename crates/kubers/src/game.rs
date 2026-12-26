@@ -1,0 +1,190 @@
+//! Running the game, and explaining why it stopped.
+
+use std::ffi::OsString;
+use std::path::Path;
+use std::process::ExitCode;
+use std::{env, fs};
+
+use anyhow::Context;
+use kubers_boost::Boost;
+use kubers_core::{ClassHolders, Crash, Environment, Finding, Side};
+use kubers_crash::CrashReport;
+use kubers_instance::Game;
+use kubers_launch::{Ending, Outcome};
+use kubers_report::Language;
+
+use crate::arguments::{Explain, Run};
+use crate::{diagnose, print};
+
+/// Runs the game in place of the launcher, passing on its exit code.
+///
+/// Whatever goes wrong on kubers' side is only mentioned: it must never be
+/// the reason a game does not open.
+pub(crate) fn run(run: &Run) -> anyhow::Result<ExitCode> {
+    let language = run.language.get();
+    let folder = env::current_dir().context("cannot tell the game's folder")?;
+    let problems = mention(find_problems(&folder, language)).flatten();
+    if let Some(problems) = &problems {
+        mention(print(&framed(problems)));
+    }
+
+    // Kept until the game ends, for the game reads from it.
+    let boost = if run.no_boost {
+        None
+    } else {
+        mention(Boost::prepare().context("cannot speed the game up"))
+    };
+    let command = boost
+        .as_ref()
+        .map_or_else(|| run.command.clone(), |boost| boost.add_to(&run.command));
+    let outcome = kubers_launch::run(&command, &wrapper()?)?;
+    if let Some(crash) = mention(explain_outcome(&folder, &outcome)).flatten() {
+        // What was wrong from the start has scrolled away by now, and is
+        // the likeliest cause.
+        let problems = problems.map_or_default(|problems| problems + "\n");
+        let explained = kubers_report::render_crash(&crash, language);
+        let file = outcome.report.as_ref().or(outcome.native_log.as_ref());
+        let file = file.map_or_default(|file| format!("\n{}\n", file.display()));
+        mention(print(&framed(&(problems + &explained + &file))));
+    }
+    Ok(ExitCode::from(outcome.code))
+}
+
+/// Explains a crash that already happened.
+pub(crate) fn explain(explain: &Explain) -> anyhow::Result<ExitCode> {
+    let path = explain
+        .path
+        .canonicalize()
+        .with_context(|| format!("cannot open {}", explain.path.display()))?;
+    let file = if path.is_dir() {
+        let game = kubers_instance::game_folder(&path);
+        kubers_launch::newest_report(&game)
+            .with_context(|| format!("no crash report in {}", game.display()))?
+    } else {
+        path
+    };
+    let crash = if is_native_log(&file) {
+        kubers_crash::explain_native(&read(&file)?)
+    } else {
+        // `<game>/crash-reports/<file>`
+        let game = file.ancestors().nth(2).unwrap_or(&file);
+        explain_report(game, &CrashReport::parse(&read(&file)?))?
+    };
+    let report = kubers_report::render_crash(&crash, explain.language.get());
+    print(&format!("{}\n\n{report}", file.display()))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn is_native_log(file: &Path) -> bool {
+    file.file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with("hs_err_pid"))
+}
+
+/// Checks the mods before the game opens, giving the report on what is
+/// wrong, if anything is.
+fn find_problems(folder: &Path, language: Language) -> anyhow::Result<Option<String>> {
+    let mods = kubers_instance::mods_folder(folder);
+    let Game {
+        minecraft,
+        loader,
+        loader_version,
+    } = kubers_instance::detect(&mods)?;
+    let waivers = kubers_instance::waivers(&mods, loader)?;
+    let environment = Environment {
+        minecraft,
+        loader,
+        loader_version,
+        side: Side::Client,
+        waivers,
+    };
+    let diagnosis = diagnose(&mods, &environment)?;
+    Ok((!diagnosis.problems.is_empty())
+        .then(|| kubers_report::render(&diagnosis, &environment, language)))
+}
+
+/// Explains how the game ended, or gives nothing when it ended well.
+fn explain_outcome(folder: &Path, outcome: &Outcome) -> anyhow::Result<Option<Crash>> {
+    let mut crash = explain_ending(folder, outcome)?;
+    if let Some(crash) = crash.as_mut().filter(|_| !outcome.missing_files.is_empty()) {
+        // Without its files the game fails in all sorts of ways, none of
+        // which means anything until they are there.
+        crash.findings = vec![Finding::IncompleteGame {
+            missing: outcome.missing_files.clone(),
+        }];
+        crash.technical = None;
+    }
+    Ok(crash)
+}
+
+fn explain_ending(folder: &Path, outcome: &Outcome) -> anyhow::Result<Option<Crash>> {
+    // The loader's own error screen writes a report and then ends normally.
+    if let Some(file) = &outcome.report {
+        return explain_report(folder, &CrashReport::parse(&read(file)?)).map(Some);
+    }
+    if let Some(file) = &outcome.native_log {
+        return Ok(Some(kubers_crash::explain_native(&read(file)?)));
+    }
+    match outcome.ending {
+        Ending::Normal => Ok(None),
+        Ending::Killed => Ok(Some(Crash {
+            findings: vec![Finding::Killed],
+            technical: None,
+        })),
+        Ending::Failed => match CrashReport::parse_output(&outcome.output) {
+            Some(report) => explain_report(folder, &report).map(Some),
+            None => Ok(Some(Crash::default())),
+        },
+    }
+}
+
+fn explain_report(folder: &Path, report: &CrashReport) -> anyhow::Result<Crash> {
+    let mods = kubers_instance::mods_folder(folder);
+    // Without knowing the loader the mods cannot be read, but the report
+    // still says something by itself.
+    let Some(game) = mention(kubers_instance::detect(&mods).map_err(Into::into)) else {
+        return Ok(kubers_crash::explain(report, &[], &ClassHolders::new()));
+    };
+    let installed = kubers_jars::read_folder(&mods, game.loader)?.mods;
+    let holders = kubers_jars::find_holders(&mods, game.loader, &report.classes())?;
+    Ok(kubers_crash::explain(report, &installed, &holders))
+}
+
+fn read(file: &Path) -> anyhow::Result<String> {
+    let bytes = fs::read(file).with_context(|| format!("cannot read {}", file.display()))?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Sets a report apart from the game's own output around it.
+fn framed(report: &str) -> String {
+    let rule = "═".repeat(72);
+    format!("\n{rule}\n kubers\n{rule}\n\n{report}\n{rule}\n")
+}
+
+/// Gives the value, or says why there is none and goes on without it.
+fn mention<T>(result: anyhow::Result<T>) -> Option<T> {
+    result
+        .inspect_err(|error| {
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr(), "kubers: {error:#}");
+        })
+        .ok()
+}
+
+/// The command that turns into the game, tied to this process.
+#[cfg(target_os = "linux")]
+fn wrapper() -> anyhow::Result<Vec<OsString>> {
+    let kubers = env::current_exe().context("cannot find kubers' own program")?;
+    let parent = std::process::id().to_string();
+    Ok(vec![
+        kubers.into(),
+        "become-game".into(),
+        parent.into(),
+        "--".into(),
+    ])
+}
+
+#[cfg(not(target_os = "linux"))]
+#[expect(clippy::unnecessary_wraps, reason = "it can fail on Linux")]
+fn wrapper() -> anyhow::Result<Vec<OsString>> {
+    Ok(Vec::new())
+}

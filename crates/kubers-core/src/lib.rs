@@ -1,0 +1,14 @@
+//! The vocabulary kubers' features share: mods, the game they run in and
+//! what is wrong with them. No I/O and no logic of any one feature.
+
+mod crash;
+mod diagnosis;
+mod environment;
+mod mods;
+
+pub use crash::{ClassHolders, Crash, Culprit, Finding, Holder};
+pub use diagnosis::{Demand, Diagnosis, ModRef, Platform, Problem, Remedy, Warning};
+pub use environment::{Environment, Loader, Side, Waiver};
+pub use mods::{
+    Dependency, DependencyKind, ForeignJar, Mod, ModFolder, ModId, Source, UnreadableJar,
+};
