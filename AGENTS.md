@@ -84,9 +84,14 @@ What loading time teaches:
   modpack with Java Flight Recorder before and after, one run at a time.
 - Minecraft already loads on many threads. The time goes to steps where one
   works while the others wait.
+- What the loader does for each class it loads runs some 50,000 times, in
+  whatever thread needs the class, during play too.
 - `FilePackResources.listResources` reads through a whole zip on every call.
 - Mods are written for one thread. NeoForge never runs a mod alongside itself,
   and neither may kubers.
+- JEI's twelve seconds are mostly other mods' tooltips and anvil events, all
+  mixed together: they cannot be spread over workers without running mods
+  alongside themselves.
 - FerriteCore's shape cache is not safe to use from several threads.
 - A mod may already have a fix but keep it off: ModernFix's zip index needs
   `stability_level=BETA`.

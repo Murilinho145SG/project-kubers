@@ -122,3 +122,10 @@ fn an_old_java_still_opens_the_game() {
     assert!(output.status.success(), "{output:?}");
     assert!(!String::from_utf8_lossy(&output.stderr).contains("kubers"));
 }
+
+#[test]
+fn the_loader_asks_about_one_class_without_listing_them_all() {
+    let [plain, boosted] = Game::build().run(&["access"]);
+    assert_eq!(plain, "true false false\nbuilt=2\n");
+    assert_eq!(boosted, "true false false\nbuilt=0\n");
+}

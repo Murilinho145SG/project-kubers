@@ -12,10 +12,14 @@ public class NeoForgeRegistryCallbacks {
         public final Set<Block> addedBlocks = new LinkedHashSet<>();
 
         public void onBake(Registry<Block> registry) {
-            Iterator<Block> blocks = addedBlocks.iterator();
-            while (blocks.hasNext()) {
-                blocks.next().getStateDefinition().getPossibleStates().forEach(BlockStateBase::initCache);
-            }
+            // Minecraft 26.3 does it from a lambda, 26.1 did not.
+            Runnable work = () -> {
+                Iterator<Block> blocks = addedBlocks.iterator();
+                while (blocks.hasNext()) {
+                    blocks.next().getStateDefinition().getPossibleStates().forEach(BlockStateBase::initCache);
+                }
+            };
+            work.run();
         }
     }
 }

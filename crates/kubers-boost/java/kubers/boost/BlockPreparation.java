@@ -22,6 +22,7 @@ public final class BlockPreparation {
     /** The game's own blocks run no mod's code, so they need not wait for each other. */
     private static final int GAME_BLOCKS_PER_GROUP = 64;
 
+    private final Object registry;
     private final MethodHandle getKey;
     private final MethodHandle getNamespace;
     private final MethodHandle getStateDefinition;
@@ -31,6 +32,9 @@ public final class BlockPreparation {
 
     private BlockPreparation(ClassLoader loader) throws ReflectiveOperationException {
         Class<?> block = Class.forName("net.minecraft.world.level.block.Block", false, loader);
+        registry = Class.forName("net.minecraft.core.registries.BuiltInRegistries", true, loader)
+                .getField("BLOCK")
+                .get(null);
         getKey = method(loader, "net.minecraft.core.Registry", "getKey", Object.class);
         getNamespace = method(loader, "net.minecraft.resources.Identifier", "getNamespace");
         getStateDefinition = method(loader, block.getName(), "getStateDefinition");
@@ -52,16 +56,18 @@ public final class BlockPreparation {
      * Prepares the blocks and gives back those the game still has to go through: none, or all of
      * them if anything went wrong. Doing it twice does no harm, and lets an error show up just as it
      * would without kubers.
+     *
+     * @param caller any object of the game, to find its other classes from
      */
-    public static Iterator<?> prepare(Set<?> blocks, Object registry) {
+    public static Iterator<?> prepare(Set<?> blocks, Object caller) {
         try {
-            ClassLoader loader = registry.getClass().getClassLoader();
-            if (!isFerriteCoreReady(loader)) {
+            ClassLoader loader = caller.getClass().getClassLoader();
+            if (blocks.isEmpty() || !isFerriteCoreReady(loader)) {
                 return blocks.iterator();
             }
             long start = System.nanoTime();
             BlockPreparation preparation = new BlockPreparation(loader);
-            List<List<Object>> groups = preparation.group(blocks, registry);
+            List<List<Object>> groups = preparation.group(blocks);
             Throwable failure = Workers.run(groups.stream().map(preparation::task).toList());
             if (failure != null) {
                 System.err.println("kubers: preparing the blocks one by one instead: " + failure);
@@ -96,7 +102,7 @@ public final class BlockPreparation {
     }
 
     /** Splits the blocks by mod, the largest groups first so that none is left for the end. */
-    private List<List<Object>> group(Set<?> blocks, Object registry) throws Throwable {
+    private List<List<Object>> group(Set<?> blocks) throws Throwable {
         Links links = new Links();
         Map<Object, String> namespaces = new HashMap<>();
         for (Object block : blocks) {

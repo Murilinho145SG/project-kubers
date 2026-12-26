@@ -1,20 +1,25 @@
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.zip.ZipFile;
 import malte0811.ferritecore.impl.BlockStateCacheImpl;
-import net.minecraft.core.Registry;
-import net.minecraft.resources.Identifier;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.packs.FilePackResources;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.neoforged.accesstransformer.api.AccessTransformerEngine;
+import net.neoforged.fml.common.asm.AccessTransformerService;
 import net.neoforged.neoforge.registries.NeoForgeRegistryCallbacks.BlockCallbacks;
+import org.objectweb.asm.Type;
 
 /** Stands in for the game: the classes kubers edits, with the same shape as the real ones. */
 public class Game {
     public static void main(String[] arguments) throws Exception {
         if (arguments[0].equals("list")) {
             list(arguments[1]);
+        } else if (arguments[0].equals("access")) {
+            access();
         } else {
             bake(arguments);
         }
@@ -36,6 +41,26 @@ public class Game {
         }
     }
 
+    private static void access() {
+        int[] built = {0};
+        AccessTransformerService service = new AccessTransformerService(new AccessTransformerEngine() {
+            @Override
+            public Set<Type> getTargets() {
+                built[0]++;
+                return Set.of(new Type("wanted"));
+            }
+
+            @Override
+            public boolean containsClassTarget(Type type) {
+                return type.name().equals("wanted");
+            }
+        });
+        System.out.println(service.handlesClass(new Type("wanted"), false)
+                + " " + service.handlesClass(new Type("other"), false)
+                + " " + service.handlesClass(new Type("wanted"), true));
+        System.out.println("built=" + built[0]);
+    }
+
     private static void bake(String[] mods) {
         BlockCallbacks callbacks = new BlockCallbacks();
         for (int i = 0; i < 200; i++) {
@@ -43,14 +68,8 @@ public class Game {
                 callbacks.addedBlocks.add(new Block(mod));
             }
         }
-        Registry<Block> registry = new Registry<>() {
-            @Override
-            public Identifier getKey(Block block) {
-                return new Identifier(block.mod);
-            }
-        };
         try {
-            callbacks.onBake(registry);
+            callbacks.onBake(BuiltInRegistries.BLOCK);
         } catch (IllegalStateException error) {
             System.out.println("error=" + error.getMessage());
             return;
