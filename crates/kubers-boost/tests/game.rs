@@ -67,14 +67,22 @@ impl Game {
     }
 }
 
-/// The one in use, and what others are around.
+/// The one in use, and what others are around that can run the game.
 fn javas() -> Vec<String> {
     let homes = fs::read_dir("/usr/lib/jvm").into_iter().flatten().flatten();
     let installed = homes
         .map(|home| home.path())
         .filter(|home| !home.is_symlink() && home.join("bin/java").exists())
+        .filter(|home| release(home).is_some_and(|release| release >= 21))
         .map(|home| home.join("bin/java").to_str().unwrap().to_owned());
     ["java".to_owned()].into_iter().chain(installed).collect()
+}
+
+/// Which Java is in a folder: 21 for one that calls itself `21.0.10`.
+fn release(home: &Path) -> Option<u32> {
+    let about = fs::read_to_string(home.join("release")).ok()?;
+    let (_, version) = about.split_once("JAVA_VERSION=\"")?;
+    version.split(['.', '"']).next()?.parse().ok()
 }
 
 fn zip(folder: &Path) -> PathBuf {
