@@ -244,6 +244,7 @@ dependencies = [
  "kubers-boost",
  "kubers-core",
  "kubers-crash",
+ "kubers-fabric",
  "kubers-instance",
  "kubers-jars",
  "kubers-launch",
@@ -275,6 +276,20 @@ version = "0.1.0"
 dependencies = [
  "kubers-core",
  "kubers-version",
+]
+
+[[package]]
+name = "kubers-fabric"
+version = "0.1.0"
+dependencies = [
+ "kubers-core",
+ "kubers-java",
+ "kubers-version",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "zip",
 ]
 
 [[package]]

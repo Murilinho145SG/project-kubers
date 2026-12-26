@@ -11,6 +11,7 @@ clap.workspace = true
 kubers-boost.workspace = true
 kubers-core.workspace = true
 kubers-crash.workspace = true
+kubers-fabric.workspace = true
 kubers-instance.workspace = true
 kubers-jars.workspace = true
 kubers-launch.workspace = true

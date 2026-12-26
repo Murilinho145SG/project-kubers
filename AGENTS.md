@@ -27,7 +27,8 @@ finds the root cause and says what to do about it.
    which outlives it, catch crashes and trace them to the mod at fault.
 3. **Load faster** (started): remove the work the game repeats while loading,
    and spread what it does in one thread over workers.
-4. **Load Fabric mods** with kubers' own loader.
+4. **Load Fabric mods** with kubers' own loader (started: the game a player
+   opens, from Minecraft 26.1 on; not dedicated servers).
 5. **Load NeoForge mods**, alongside Fabric ones.
 
 Do not build for a later stage before its turn.
@@ -108,6 +109,21 @@ What loading time teaches:
 - A mod may already have a fix but keep it off: ModernFix's zip index needs
   `stability_level=BETA`.
 
+What loading Fabric mods teaches:
+
+- Minecraft has its real names since 26.1. Mods for older versions are written
+  against Fabric's own names and would need translating, which kubers does not
+  do.
+- PolyMC tells the main class to its own launcher, not on the command line. So
+  kubers' loader enters as an agent and takes the main class's place.
+- A bundled mod loads only if the mod around it does, unlike with NeoForge.
+- Mixin works for old mods the way it did when they were made, by the Fabric
+  Loader version they ask for (`MixinSetup`).
+- Mixin learns its ASM's version from the jar's manifest, and refuses newer
+  Java without it.
+- Mods look for `FabricLoaderImpl` and `VersionPredicateParser` by name, though
+  neither is public API.
+
 Check a loader's behaviour in its source or bytecode, never from memory, and
 add what you learn here.
 
@@ -132,6 +148,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers`          | binary  | The command line; wires the feature crates together.       |
 | `kubers-boost`    | feature | Makes the game load faster, from inside the game.           |
 | `kubers-crash`    | feature | Works out from a crash report which mod is behind it.       |
+| `kubers-fabric`   | feature | Loads Fabric mods without Fabric Loader.                    |
 | `kubers-instance` | feature | Finds the game, loader and overrides of a launcher's instance. |
 | `kubers-jars`     | feature | Reads a mods folder: jars, bundled jars and their manifests. |
 | `kubers-launch`   | feature | Runs the game, stays beside it and gathers what it leaves.  |
@@ -152,6 +169,11 @@ A run checks the mods first, but opens the game whatever it finds.
 `kubers-crash` reads the crash report, `kubers-jars` finds who holds the
 classes it names, and `kubers-crash` turns both into a `Crash`.
 
+An instance that has Fabric mods but no loader gets kubers' own. Then
+`kubers-resolve` selects the mods, `kubers-jars` unpacks the bundled ones, and
+`kubers-fabric` adds the loader to the command. An instance with a loader keeps
+it.
+
 `kubers-resolve`, `kubers-crash` and `kubers-report` do no I/O, so every case
 can be tested with plain values.
 
@@ -165,8 +187,11 @@ can be tested with plain values.
   to its parent and then turns into the game. That needs no `unsafe`; macOS
   and Windows have no equivalent yet.
 
-`kubers-boost` is the one crate with Java in it, for what has to run inside the
-game: an agent added to the game's command, which edits classes as they load.
+`kubers-boost` and `kubers-fabric` have Java in them, for what has to run inside
+the game: agents added to the game's command. Third-party jars sit in `vendor/`,
+each listed in its README with its origin, checksum and license.
+
+`kubers-boost` edits classes as they load:
 
 - Each edit is small, comes after the mods' own, and leaves the class alone
   when it does not find what it expects.
@@ -178,6 +203,15 @@ game: an agent added to the game's command, which edits classes as they load.
   it (`EditorLoader`), since the game brings an ASM of its own. What the edits
   call sits in `kubers.boost`, which every class of the game can see.
 - An edit replaces calls and adds no branches, so that stack frames stay valid.
+
+`kubers-fabric` is a loader of its own:
+
+- `GameClassLoader` holds the game, its libraries and the mods. Only what the
+  loader itself runs on comes from Java's own class loader.
+- A class goes through kubers' hooks, then access wideners, then Mixin.
+- What mods can see behaves, and words its errors, as Fabric Loader does.
+  `vendor/fabric-loader` is its public API, unchanged; do not edit it.
+- Its files go in `.kubers` in the game's folder. Nothing else is touched.
 
 `kubers-report` keeps each language in its own file implementing `Phrases`.
 Languages own whole sentences: never build one by joining translated pieces.
@@ -268,6 +302,8 @@ means the file holds more than one concern: split it by responsibility.
 - After changing `kubers-boost`, load a real modpack with and without
   `--no-boost`: the counts of recipes, advancements and errors in the log must
   be the same.
+- After changing `kubers-fabric`, open a clean Minecraft with real mods, Fabric
+  API and one with mixins among them, and enter a world.
 - After changing `kubers-crash`, run `kubers explain` on real crash reports.
 - Never disable a test to get a change through; fix the cause.
 

@@ -9,7 +9,8 @@ use std::process::ExitCode;
 
 use anyhow::Context;
 use clap::Parser;
-use kubers_core::{Diagnosis, Environment};
+use kubers_core::{Diagnosis, Environment, Loader};
+use kubers_instance::{Game, Instance};
 
 use crate::arguments::{Arguments, Check, Command};
 
@@ -34,7 +35,7 @@ fn run_check(check: &Check) -> anyhow::Result<ExitCode> {
     let mods = kubers_instance::mods_folder(&path);
     let game = match check.game() {
         Some(game) => game,
-        None => kubers_instance::detect(&mods).context(
+        None => detect(&mods).context(
             "cannot tell which game these mods are for; \
              say it with --minecraft 1.21.1 --loader neoforge@21.1.224",
         )?,
@@ -58,6 +59,22 @@ fn run_check(check: &Check) -> anyhow::Result<ExitCode> {
     } else {
         ExitCode::FAILURE
     })
+}
+
+/// Finds the game of an instance. One without a loader gets kubers' own.
+fn detect(mods: &Path) -> anyhow::Result<Game> {
+    match kubers_instance::detect(mods)? {
+        Instance::Modded(game) => Ok(game),
+        Instance::Vanilla { minecraft } if kubers_fabric::supports(&minecraft) => Ok(Game {
+            minecraft,
+            loader: Loader::Fabric,
+            loader_version: kubers_fabric::VERSION.to_owned(),
+        }),
+        Instance::Vanilla { minecraft } => anyhow::bail!(
+            "this instance has no mod loader, and kubers loads mods by itself \
+             only from Minecraft 26.1 on, not {minecraft}"
+        ),
+    }
 }
 
 fn diagnose(mods: &Path, environment: &Environment) -> anyhow::Result<Diagnosis> {

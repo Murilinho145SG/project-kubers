@@ -6,7 +6,7 @@ use kubers_core::Loader;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use crate::{Game, InstanceError, read_optional};
+use crate::{Game, Instance, InstanceError, read_optional};
 
 /// `CurseForge`'s `minecraftinstance.json`.
 #[derive(Deserialize)]
@@ -22,8 +22,13 @@ struct CurseForgeLoader {
 }
 
 impl CurseForge {
-    fn game(self) -> Option<Game> {
-        let name = self.base_mod_loader?.name;
+    fn instance(self) -> Option<Instance> {
+        let Some(loader) = self.base_mod_loader else {
+            return Some(Instance::Vanilla {
+                minecraft: self.game_version,
+            });
+        };
+        let name = loader.name;
         let (loader, version) = name.split_once('-')?;
         let (loader, version) = match loader {
             "neoforge" => (Loader::NeoForge, version),
@@ -36,11 +41,11 @@ impl CurseForge {
             ),
             _ => return None,
         };
-        Some(Game {
+        Some(Instance::Modded(Game {
             loader,
             loader_version: version.to_owned(),
             minecraft: self.game_version,
-        })
+        }))
     }
 }
 
@@ -57,7 +62,7 @@ struct Component {
 }
 
 impl MultiMc {
-    fn game(self) -> Option<Game> {
+    fn instance(self) -> Option<Instance> {
         let version = |uid: &str| {
             self.components
                 .iter()
@@ -65,6 +70,14 @@ impl MultiMc {
                 .version
                 .clone()
         };
+        let minecraft = version("net.minecraft")?;
+        // Anything else there may be a loader kubers does not know.
+        let is_vanilla = self.components.iter().all(|component| {
+            component.uid == "net.minecraft" || component.uid.starts_with("org.lwjgl")
+        });
+        if is_vanilla {
+            return Some(Instance::Vanilla { minecraft });
+        }
         let (loader, loader_version) = [
             (Loader::NeoForge, "net.neoforged"),
             (Loader::NeoForge, "net.neoforged.neoforge"),
@@ -72,26 +85,28 @@ impl MultiMc {
         ]
         .into_iter()
         .find_map(|(loader, uid)| Some((loader, version(uid)?)))?;
-        Some(Game {
-            minecraft: version("net.minecraft")?,
+        Some(Instance::Modded(Game {
+            minecraft,
             loader,
             loader_version,
-        })
+        }))
     }
 }
 
-/// Reads the game an instance's folder describes, or `None` when the folder
-/// is not an instance.
-pub(crate) fn read(folder: &Path) -> Result<Option<Game>, InstanceError> {
-    let game = if let Some(file) = parse::<CurseForge>(&folder.join("minecraftinstance.json"))? {
-        file.game()
+/// Reads what an instance's folder describes, or `None` when the folder is
+/// not an instance.
+pub(crate) fn read(folder: &Path) -> Result<Option<Instance>, InstanceError> {
+    let instance = if let Some(file) = parse::<CurseForge>(&folder.join("minecraftinstance.json"))?
+    {
+        file.instance()
     } else if let Some(file) = parse::<MultiMc>(&folder.join("mmc-pack.json"))? {
-        file.game()
+        file.instance()
     } else {
         return Ok(None);
     };
-    game.map(Some)
-        .ok_or_else(|| InstanceError::NoLoader(folder.to_owned()))
+    instance
+        .map(Some)
+        .ok_or_else(|| InstanceError::UnknownLoader(folder.to_owned()))
 }
 
 fn parse<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, InstanceError> {

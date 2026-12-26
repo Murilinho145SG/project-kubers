@@ -24,6 +24,18 @@ pub struct Game {
     pub loader_version: String,
 }
 
+/// An instance, by whether the launcher put a mod loader in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Instance {
+    /// It has a loader.
+    Modded(Game),
+    /// It is Minecraft and nothing else.
+    Vanilla {
+        /// The Minecraft version.
+        minecraft: String,
+    },
+}
+
 /// Why the game could not be found out.
 #[derive(Debug, Error)]
 pub enum InstanceError {
@@ -46,9 +58,9 @@ pub enum InstanceError {
         /// What went wrong.
         reason: String,
     },
-    /// The instance has no mod loader kubers knows.
-    #[error("{} has no Fabric or NeoForge installed", .0.display())]
-    NoLoader(PathBuf),
+    /// The instance has a mod loader kubers does not know.
+    #[error("{} has a mod loader other than Fabric and NeoForge", .0.display())]
+    UnknownLoader(PathBuf),
 }
 
 /// Finds the mods folder of an instance, which may be the path itself.
@@ -72,16 +84,17 @@ pub fn game_folder(path: &Path) -> PathBuf {
         .to_owned()
 }
 
-/// Finds the game of the instance a path is, or is inside of.
+/// Finds out about the instance a path is, or is inside of.
 ///
 /// # Errors
 ///
-/// Fails when no launcher's file is there, or it names no known loader.
-pub fn detect(path: &Path) -> Result<Game, InstanceError> {
+/// Fails when no launcher's file is there, or the loader it
+/// names is not known.
+pub fn detect(path: &Path) -> Result<Instance, InstanceError> {
     // The mods sit at most two folders deep: `<instance>/minecraft/mods`.
     for folder in path.ancestors().take(3) {
-        if let Some(game) = launchers::read(folder)? {
-            return Ok(game);
+        if let Some(instance) = launchers::read(folder)? {
+            return Ok(instance);
         }
     }
     Err(InstanceError::NotAnInstance(path.to_owned()))
@@ -141,8 +154,9 @@ mod tests {
             loader: Loader::NeoForge,
             loader_version: "21.1.224".into(),
         };
-        assert_eq!(detect(&mods).unwrap(), game);
-        assert_eq!(detect(folder.path()).unwrap(), game);
+        let instance = Instance::Modded(game);
+        assert_eq!(detect(&mods).unwrap(), instance);
+        assert_eq!(detect(folder.path()).unwrap(), instance);
     }
 
     #[test]
@@ -156,12 +170,34 @@ mod tests {
                 "minecraftinstance.json",
                 &format!(r#"{{"gameVersion":"1.21.1","baseModLoader":{{"name":"{name}"}}}}"#),
             );
-            let game = detect(folder.path()).unwrap();
+            let Instance::Modded(game) = detect(folder.path()).unwrap() else {
+                panic!("{name} is a loader");
+            };
             assert_eq!(
                 (game.loader, game.loader_version.as_str()),
                 (loader, version)
             );
         }
+    }
+
+    #[test]
+    fn a_game_without_a_loader_is_told_from_one_with_a_strange_one() {
+        let pack = |more: &str| {
+            let text = format!(
+                r#"{{"components":[{{"uid":"org.lwjgl3"}},{{"uid":"net.minecraft","version":"26.3"}}{more}]}}"#
+            );
+            detect(instance("mmc-pack.json", &text).path())
+        };
+        let vanilla = Instance::Vanilla {
+            minecraft: "26.3".into(),
+        };
+        assert_eq!(pack("").unwrap(), vanilla);
+        assert!(matches!(
+            pack(r#",{"uid":"org.quiltmc.quilt-loader","version":"0.30"}"#),
+            Err(InstanceError::UnknownLoader(_))
+        ));
+        let bare = instance("minecraftinstance.json", r#"{"gameVersion":"26.3"}"#);
+        assert_eq!(detect(bare.path()).unwrap(), vanilla);
     }
 
     #[test]
@@ -172,7 +208,7 @@ mod tests {
         );
         assert!(matches!(
             detect(folder.path()),
-            Err(InstanceError::NoLoader(_))
+            Err(InstanceError::UnknownLoader(_))
         ));
         let empty = TempDir::new().unwrap();
         assert!(matches!(

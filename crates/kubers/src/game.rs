@@ -9,12 +9,13 @@ use anyhow::Context;
 use kubers_boost::Boost;
 use kubers_core::{ClassHolders, Crash, Environment, Finding, Side};
 use kubers_crash::CrashReport;
-use kubers_instance::Game;
+use kubers_fabric::Loader;
+use kubers_instance::{Game, Instance};
 use kubers_launch::{Ending, Outcome};
 use kubers_report::Language;
 
 use crate::arguments::{Explain, Run};
-use crate::{diagnose, print};
+use crate::{detect, diagnose, print};
 
 /// Runs the game in place of the launcher, passing on its exit code.
 ///
@@ -23,7 +24,11 @@ use crate::{diagnose, print};
 pub(crate) fn run(run: &Run) -> anyhow::Result<ExitCode> {
     let language = run.language.get();
     let folder = env::current_dir().context("cannot tell the game's folder")?;
-    let problems = mention(find_problems(&folder, language)).flatten();
+    let mods = kubers_instance::mods_folder(&folder);
+    let environment = mention(environment(&mods));
+    let problems = environment
+        .as_ref()
+        .and_then(|environment| mention(find_problems(&mods, environment, language)).flatten());
     if let Some(problems) = &problems {
         mention(print(&framed(problems)));
     }
@@ -37,6 +42,12 @@ pub(crate) fn run(run: &Run) -> anyhow::Result<ExitCode> {
     let mut command = run.command.clone();
     if let Some(boost) = &boost {
         command = kubers_launch::add_agent(&command, boost.agent());
+    }
+    let loader = environment
+        .as_ref()
+        .and_then(|environment| mention(own_loader(&folder, &mods, environment)).flatten());
+    if let Some(loader) = &loader {
+        command = kubers_launch::add_agent(&command, &loader.agent());
     }
     let outcome = kubers_launch::run(&command, &wrapper()?)?;
     if let Some(crash) = mention(explain_outcome(&folder, &outcome)).flatten() {
@@ -81,26 +92,61 @@ fn is_native_log(file: &Path) -> bool {
         .is_some_and(|name| name.to_string_lossy().starts_with("hs_err_pid"))
 }
 
-/// Checks the mods before the game opens, giving the report on what is
-/// wrong, if anything is.
-fn find_problems(folder: &Path, language: Language) -> anyhow::Result<Option<String>> {
-    let mods = kubers_instance::mods_folder(folder);
+/// What the mods are to run in.
+fn environment(mods: &Path) -> anyhow::Result<Environment> {
     let Game {
         minecraft,
         loader,
         loader_version,
-    } = kubers_instance::detect(&mods)?;
-    let waivers = kubers_instance::waivers(&mods, loader)?;
-    let environment = Environment {
+    } = detect(mods)?;
+    Ok(Environment {
+        waivers: kubers_instance::waivers(mods, loader)?,
         minecraft,
         loader,
         loader_version,
         side: Side::Client,
-        waivers,
-    };
-    let diagnosis = diagnose(&mods, &environment)?;
+    })
+}
+
+/// Checks the mods before the game opens, giving the report on what is
+/// wrong, if anything is.
+fn find_problems(
+    mods: &Path,
+    environment: &Environment,
+    language: Language,
+) -> anyhow::Result<Option<String>> {
+    let diagnosis = diagnose(mods, environment)?;
     Ok((!diagnosis.problems.is_empty())
-        .then(|| kubers_report::render(&diagnosis, &environment, language)))
+        .then(|| kubers_report::render(&diagnosis, environment, language)))
+}
+
+/// Gets kubers' own loader ready, for an instance that has mods but nothing
+/// to load them.
+fn own_loader(
+    folder: &Path,
+    mods: &Path,
+    environment: &Environment,
+) -> anyhow::Result<Option<Loader>> {
+    if matches!(kubers_instance::detect(mods)?, Instance::Modded(_)) {
+        return Ok(None);
+    }
+    let found = kubers_jars::read_folder(mods, environment.loader)?.mods;
+    let chosen = kubers_resolve::select(found, environment);
+    if chosen.is_empty() {
+        return Ok(None);
+    }
+    let own = Path::new(".kubers");
+    let unpacked = kubers_jars::unpack(mods, chosen, &folder.join(own).join("mods"))?;
+    let loader = kubers_fabric::prepare(
+        folder,
+        own,
+        &environment.minecraft,
+        environment.side,
+        &unpacked,
+    );
+    loader
+        .map(Some)
+        .context("cannot load the mods, so the game opens without them")
 }
 
 /// Explains how the game ended, or gives nothing when it ended well.
@@ -142,7 +188,7 @@ fn explain_report(folder: &Path, report: &CrashReport) -> anyhow::Result<Crash> 
     let mods = kubers_instance::mods_folder(folder);
     // Without knowing the loader the mods cannot be read, but the report
     // still says something by itself.
-    let Some(game) = mention(kubers_instance::detect(&mods).map_err(Into::into)) else {
+    let Some(game) = mention(detect(&mods)) else {
         return Ok(kubers_crash::explain(report, &[], &ClassHolders::new()));
     };
     let installed = kubers_jars::read_folder(&mods, game.loader)?.mods;
