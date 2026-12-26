@@ -1,10 +1,6 @@
 package kubers.fabric;
 
-import java.io.File;
 import net.fabricmc.api.EnvType;
-import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.api.ModInitializer;
-import net.fabricmc.loader.impl.FabricLoaderImpl;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -27,14 +23,6 @@ public final class GameHooks implements ClassChange {
 
     GameHooks(EnvType side) {
         this.side = side;
-    }
-
-    /** Called by the game once it knows its folder, and before it has made anything of its own. */
-    public static void startClient(File folder, Object game) {
-        FabricLoaderImpl fabric = FabricLoaderImpl.INSTANCE;
-        fabric.gameIs(game);
-        fabric.invokeEntrypoints("main", ModInitializer.class, ModInitializer::onInitialize);
-        fabric.invokeEntrypoints("client", ClientModInitializer.class, ClientModInitializer::onInitializeClient);
     }
 
     /** What the game calls itself. Servers and mods tell by it that there are mods. */
@@ -93,7 +81,11 @@ public final class GameHooks implements ClassChange {
         start.add(new FieldInsnNode(Opcodes.GETFIELD, CLIENT, folder, FILE));
         start.add(new VarInsnNode(Opcodes.ALOAD, 0));
         start.add(new MethodInsnNode(
-                Opcodes.INVOKESTATIC, HOOKS, "startClient", "(" + FILE + "Ljava/lang/Object;)V", false));
+                Opcodes.INVOKESTATIC,
+                "net/fabricmc/loader/impl/game/minecraft/Hooks",
+                "startClient",
+                "(" + FILE + "Ljava/lang/Object;)V",
+                false));
         constructor.instructions.insertBefore(place, start);
     }
 
