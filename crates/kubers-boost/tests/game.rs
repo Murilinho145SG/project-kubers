@@ -140,6 +140,13 @@ fn mods_see_the_same_mods_for_less_work() {
 }
 
 #[test]
+fn threads_reading_the_games_data_do_not_trip_over_each_other() {
+    let [plain, boosted] = Game::build().run(&["listen"]);
+    assert_eq!(plain, "lost=true\n");
+    assert_eq!(boosted, "lost=false\n");
+}
+
+#[test]
 fn blocks_that_another_mod_leaves_for_later_are_not_prepared() {
     // What ModernFix does: the loop finds no states to go through.
     let file = "NeoForgeRegistryCallbacks.java";

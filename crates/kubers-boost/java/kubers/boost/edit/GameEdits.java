@@ -47,7 +47,8 @@ public final class GameEdits implements ClassFileTransformer {
             "net/neoforged/neoforge/registries/NeoForgeRegistryCallbacks$BlockCallbacks",
                     GameEdits::prepareBlocksOnWorkers,
             "net/neoforged/fml/common/asm/AccessTransformerService", GameEdits::askForOneClass,
-            "malte0811/ferritecore/impl/BlockStateCacheImpl", (outline, loader) -> locking("deduplicateCachePost"));
+            "malte0811/ferritecore/impl/BlockStateCacheImpl", (outline, loader) -> locking("deduplicateCachePost"),
+            "net/minecraft/core/HolderSet$Named", (outline, loader) -> locking("addInvalidationListener"));
 
     private GameEdits() {}
 
@@ -206,7 +207,8 @@ public final class GameEdits implements ClassFileTransformer {
      * several. It must not wait for anything itself, or the threads could end up waiting for each
      * other.
      *
-     * <p>FerriteCore shares equal shapes through a plain map.
+     * <p>FerriteCore shares equal shapes through a plain map. NeoForge adds to a plain list while the
+     * game reads its data on many threads, which now and then keeps a world from opening.
      */
     private static Change locking(String method) {
         return next -> new ClassVisitor(Opcodes.ASM9, next) {

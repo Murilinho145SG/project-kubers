@@ -1,8 +1,10 @@
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipFile;
 import malte0811.ferritecore.impl.BlockStateCacheImpl;
+import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.packs.FilePackResources;
 import net.minecraft.server.packs.PackType;
@@ -20,6 +22,8 @@ public class Game {
             list(arguments[1]);
         } else if (arguments[0].equals("access")) {
             access();
+        } else if (arguments[0].equals("listen")) {
+            listen();
         } else if (arguments[0].equals("modules")) {
             Modules.resolve();
         } else {
@@ -41,6 +45,34 @@ public class Game {
             }
             System.out.println("looked=" + looked);
         }
+    }
+
+    private static void listen() throws InterruptedException {
+        int lost = 0;
+        for (int round = 0; round < 50; round++) {
+            HolderSet.Named set = new HolderSet.Named();
+            AtomicInteger failed = new AtomicInteger();
+            List<Thread> threads = new ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                threads.add(new Thread(() -> {
+                    try {
+                        for (int j = 0; j < 1000; j++) {
+                            set.addInvalidationListener(() -> {});
+                        }
+                    } catch (ArrayIndexOutOfBoundsException error) {
+                        failed.incrementAndGet();
+                    }
+                }));
+            }
+            threads.forEach(Thread::start);
+            for (Thread thread : threads) {
+                thread.join();
+            }
+            if (failed.get() > 0 || set.invalidationCallbacks.size() != 8000) {
+                lost++;
+            }
+        }
+        System.out.println("lost=" + (lost > 0));
     }
 
     private static void access() {
