@@ -50,7 +50,9 @@ impl Game {
     }
 
     fn run_on(&self, java: &str, arguments: &[&str]) -> [String; 2] {
-        let mut command: Vec<OsString> = vec![java.into()];
+        // With fewer than three, kubers has nothing to share the work with.
+        let cores = "-XX:ActiveProcessorCount=4";
+        let mut command: Vec<OsString> = vec![java.into(), cores.into()];
         command.extend(["-cp".into(), self.classes.path().into(), "Game".into()]);
         command.extend(arguments.iter().map(OsString::from));
         let boost = Boost::prepare().unwrap();
