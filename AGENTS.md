@@ -139,6 +139,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-report`   | feature | Puts a diagnosis in the player's language.                 |
 | `kubers-core`     | shared  | Common types: mods, environment, diagnosis, crash.         |
 | `kubers-version`  | shared  | Versions and ranges, by Maven's rules and Fabric's.        |
+| `kubers-java`     | build   | Compiles and packs the Java parts, for build scripts only.  |
 
 Keep this table current when a crate is added, renamed or removed.
 

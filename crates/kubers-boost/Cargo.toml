@@ -12,7 +12,7 @@ tempfile.workspace = true
 zip.workspace = true
 
 [build-dependencies]
-zip.workspace = true
+kubers-java.workspace = true
 
 [lints]
 workspace = true

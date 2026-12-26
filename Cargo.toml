@@ -25,6 +25,7 @@ kubers-core = { path = "crates/kubers-core" }
 kubers-crash = { path = "crates/kubers-crash" }
 kubers-instance = { path = "crates/kubers-instance" }
 kubers-jars = { path = "crates/kubers-jars" }
+kubers-java = { path = "crates/kubers-java" }
 kubers-launch = { path = "crates/kubers-launch" }
 kubers-report = { path = "crates/kubers-report" }
 kubers-resolve = { path = "crates/kubers-resolve" }
