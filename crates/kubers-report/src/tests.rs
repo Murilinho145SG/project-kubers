@@ -159,3 +159,9 @@ fn memory_is_shown_in_gigabytes() {
         assert!(text.contains(shown), "{text}");
     }
 }
+
+#[test]
+fn mods_that_could_not_be_made_ready_are_told_in_the_players_language() {
+    let report = render_not_loaded("cannot download x", Language::Portuguese);
+    assert!(report.contains("internet") && report.contains("cannot download x"));
+}

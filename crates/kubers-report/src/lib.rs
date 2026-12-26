@@ -57,6 +57,20 @@ pub fn render_crash(crash: &Crash, language: Language) -> String {
     report.text
 }
 
+/// Says that the game was not opened, because kubers could not get its mods
+/// ready.
+#[must_use]
+pub fn render_not_loaded(reason: &str, language: Language) -> String {
+    let phrases = language.phrases();
+    format!(
+        "✗ {}\n  {}\n  → {}\n\n  {}\n",
+        phrases.not_loaded(),
+        phrases.why_not_opened(),
+        phrases.check_connection(),
+        phrases.detail(reason)
+    )
+}
+
 /// Writes the report on a diagnosis.
 #[must_use]
 pub fn render(diagnosis: &Diagnosis, environment: &Environment, language: Language) -> String {

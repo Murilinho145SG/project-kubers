@@ -7,9 +7,8 @@ use std::{env, fs};
 
 use anyhow::Context;
 use kubers_boost::Boost;
-use kubers_core::{ClassHolders, Crash, Environment, Finding, Side};
+use kubers_core::{ClassHolders, Crash, Environment, Finding, Loader, Side};
 use kubers_crash::CrashReport;
-use kubers_fabric::Loader;
 use kubers_instance::{Game, Instance};
 use kubers_launch::{Ending, Outcome};
 use kubers_report::Language;
@@ -43,11 +42,17 @@ pub(crate) fn run(run: &Run) -> anyhow::Result<ExitCode> {
     if let Some(boost) = &boost {
         command = kubers_launch::add_options(&command, &boost.options());
     }
-    let loader = environment
-        .as_ref()
-        .and_then(|environment| mention(own_loader(&folder, &mods, environment)).flatten());
-    if let Some(loader) = &loader {
-        command = kubers_launch::add_options(&command, &loader.options());
+    if let Some(environment) = &environment {
+        match own_loader(&folder, &mods, environment, &run.command) {
+            Ok(options) => command = kubers_launch::add_options(&command, &options),
+            Err(error) => {
+                // Opened without its mods, the game would drop all that is
+                // theirs from the player's worlds.
+                let report = kubers_report::render_not_loaded(&format!("{error:#}"), language);
+                print(&framed(&report))?;
+                return Ok(ExitCode::FAILURE);
+            }
+        }
     }
     let outcome = kubers_launch::run(&command, &wrapper()?)?;
     if let Some(crash) = mention(explain_outcome(&folder, &outcome)).flatten() {
@@ -120,33 +125,37 @@ fn find_problems(
         .then(|| kubers_report::render(&diagnosis, environment, language)))
 }
 
-/// Gets kubers' own loader ready, for an instance that has mods but nothing
-/// to load them.
+/// Gets a loader ready for an instance that has mods but nothing to load
+/// them, giving what Java is to be told.
 fn own_loader(
     folder: &Path,
     mods: &Path,
     environment: &Environment,
-) -> anyhow::Result<Option<Loader>> {
+    command: &[OsString],
+) -> anyhow::Result<Vec<OsString>> {
     if matches!(kubers_instance::detect(mods)?, Instance::Modded(_)) {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     let found = kubers_jars::read_folder(mods, environment.loader)?.mods;
     let chosen = kubers_resolve::select(found, environment);
     if chosen.is_empty() {
-        return Ok(None);
+        return Ok(Vec::new());
     }
+    let program = kubers_launch::java(command).context("the game's command does not run Java")?;
     let own = Path::new(".kubers");
+    let minecraft = &environment.minecraft;
+    if environment.loader == Loader::NeoForge {
+        let class_path = kubers_launch::class_path(command)
+            .context("the game's command does not say where its files are")?;
+        let java = kubers_neoforge::Java {
+            program,
+            class_path,
+        };
+        return Ok(kubers_neoforge::prepare(folder, own, minecraft, java)?.options());
+    }
     let unpacked = kubers_jars::unpack(mods, chosen, &folder.join(own).join("mods"))?;
-    let loader = kubers_fabric::prepare(
-        folder,
-        own,
-        &environment.minecraft,
-        environment.side,
-        &unpacked,
-    );
-    loader
-        .map(Some)
-        .context("cannot load the mods, so the game opens without them")
+    let loader = kubers_fabric::prepare(folder, own, minecraft, environment.side, &unpacked)?;
+    Ok(loader.options())
 }
 
 /// Explains how the game ended, or gives nothing when it ended well.

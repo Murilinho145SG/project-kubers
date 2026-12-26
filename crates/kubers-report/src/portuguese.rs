@@ -232,6 +232,16 @@ impl Phrases for Portuguese {
         format!("{file} não é um mod e será ignorado")
     }
 
+    fn not_loaded(&self) -> &'static str {
+        "O jogo não foi aberto: não deu para preparar os mods"
+    }
+    fn why_not_opened(&self) -> &'static str {
+        "Sem eles, o jogo apagaria dos seus mundos tudo o que é dos mods."
+    }
+    fn check_connection(&self) -> &'static str {
+        "Confira sua conexão com a internet e tente de novo"
+    }
+
     fn any_version(&self) -> &'static str {
         "qualquer versão"
     }

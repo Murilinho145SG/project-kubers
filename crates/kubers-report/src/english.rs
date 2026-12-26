@@ -230,6 +230,16 @@ impl Phrases for English {
         format!("{file} is not a mod and is ignored")
     }
 
+    fn not_loaded(&self) -> &'static str {
+        "The game was not opened: its mods could not be made ready"
+    }
+    fn why_not_opened(&self) -> &'static str {
+        "Without them, the game would remove everything of theirs from your worlds."
+    }
+    fn check_connection(&self) -> &'static str {
+        "Check your internet connection and try again"
+    }
+
     fn any_version(&self) -> &'static str {
         "any version"
     }

@@ -1,0 +1,22 @@
+[package]
+name = "kubers-neoforge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+kubers-files.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+sha1.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+zip.workspace = true
+
+[build-dependencies]
+kubers-java.workspace = true
+
+[lints]
+workspace = true

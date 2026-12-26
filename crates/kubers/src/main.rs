@@ -61,20 +61,31 @@ fn run_check(check: &Check) -> anyhow::Result<ExitCode> {
     })
 }
 
-/// Finds the game of an instance. One without a loader gets kubers' own.
+/// Finds the game of an instance. One without a loader gets the one its
+/// mods need, which kubers brings.
 fn detect(mods: &Path) -> anyhow::Result<Game> {
-    match kubers_instance::detect(mods)? {
-        Instance::Modded(game) => Ok(game),
-        Instance::Vanilla { minecraft } if kubers_fabric::supports(&minecraft) => Ok(Game {
-            minecraft,
-            loader: Loader::Fabric,
-            loader_version: kubers_fabric::VERSION.to_owned(),
-        }),
-        Instance::Vanilla { minecraft } => anyhow::bail!(
-            "this instance has no mod loader, and kubers loads mods by itself \
-             only from Minecraft 26.1 on, not {minecraft}"
+    let minecraft = match kubers_instance::detect(mods)? {
+        Instance::Modded(game) => return Ok(game),
+        Instance::Vanilla { minecraft } => minecraft,
+    };
+    let (loader, version) = match kubers_jars::main_loader(mods)? {
+        Some(Loader::NeoForge) => (Loader::NeoForge, kubers_neoforge::version_for(&minecraft)),
+        _ => (
+            Loader::Fabric,
+            kubers_fabric::supports(&minecraft).then_some(kubers_fabric::VERSION),
         ),
-    }
+    };
+    let version = version.with_context(|| {
+        format!(
+            "this instance has no mod loader, and kubers cannot load \
+             {loader} mods by itself on Minecraft {minecraft}"
+        )
+    })?;
+    Ok(Game {
+        minecraft,
+        loader,
+        loader_version: version.to_owned(),
+    })
 }
 
 fn diagnose(mods: &Path, environment: &Environment) -> anyhow::Result<Diagnosis> {

@@ -29,7 +29,8 @@ finds the root cause and says what to do about it.
    and spread what it does in one thread over workers.
 4. **Load Fabric mods** with kubers' own loader (started: the game a player
    opens, from Minecraft 26.1 on; not dedicated servers).
-5. **Load NeoForge mods**, alongside Fabric ones.
+5. **Load NeoForge mods** (started: without NeoForge installed, but with its own
+   code), later alongside Fabric ones in the same game.
 
 Do not build for a later stage before its turn.
 
@@ -124,6 +125,16 @@ What loading Fabric mods teaches:
 - Mods look for `FabricLoaderImpl` and `VersionPredicateParser` by name, though
   neither is public API.
 
+What loading NeoForge mods teaches:
+
+- NeoForge is a changed Minecraft, which may not be passed around: every player's
+  has to be made from their own copy, with NeoForge's own tool.
+- FML finds the changed game and NeoForge through the `libraryDirectory` property,
+  and leaves the plain game on the class path alone.
+- Mods bring their own tests: AE2 with `-Dappeng.tests=true`, those on
+  CyclopsCore with `-Dcyclopsmc.enabledGameTestsGlobal=true`. Some fail on plain
+  NeoForge too, so always compare with it.
+
 Check a loader's behaviour in its source or bytecode, never from memory, and
 add what you learn here.
 
@@ -153,6 +164,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-jars`     | feature | Reads a mods folder: jars, bundled jars and their manifests. |
 | `kubers-launch`   | feature | Runs the game, stays beside it and gathers what it leaves.  |
 | `kubers-resolve`  | feature | Decides whether mods can run together and finds root causes. |
+| `kubers-neoforge` | feature | Gets NeoForge and starts the game with it.                  |
 | `kubers-report`   | feature | Puts a diagnosis in the player's language.                 |
 | `kubers-core`     | shared  | Common types: mods, environment, diagnosis, crash.         |
 | `kubers-files`    | shared  | Writes the files kubers keeps in the game's folder.         |
@@ -170,7 +182,8 @@ A run checks the mods first, but opens the game whatever it finds.
 `kubers-crash` reads the crash report, `kubers-jars` finds who holds the
 classes it names, and `kubers-crash` turns both into a `Crash`.
 
-An instance that has Fabric mods but no loader gets kubers' own. Then
+An instance that has mods but no loader gets one from kubers, of the kind most of
+its mods need. For NeoForge, `kubers-neoforge` adds it to the command. For Fabric,
 `kubers-resolve` selects the mods, `kubers-jars` unpacks the bundled ones, and
 `kubers-fabric` adds the loader to the command. An instance with a loader keeps
 it.
@@ -180,7 +193,9 @@ can be tested with plain values.
 
 `kubers run` stands between a launcher and the game, so:
 
-- Nothing that goes wrong in kubers may keep the game from opening.
+- Nothing that goes wrong in kubers may keep the game from opening. The one
+  exception: when kubers itself has to load the mods and cannot, since without
+  them the game would drop all that is theirs from the player's worlds.
 - The game must see what it would without kubers: same folder, input, output
   and exit code.
 - The game must end when kubers is killed, since that is how launchers stop
@@ -188,9 +203,10 @@ can be tested with plain values.
   to its parent and then turns into the game. That needs no `unsafe`; macOS
   and Windows have no equivalent yet.
 
-`kubers-boost` and `kubers-fabric` have Java in them, for what has to run inside
-the game: agents added to the game's command. Third-party jars sit in `vendor/`,
-each listed in its README with its origin, checksum and license.
+`kubers-boost`, `kubers-fabric` and `kubers-neoforge` have Java in them, for what
+has to run inside the game: agents added to the game's command. Third-party jars
+sit in `vendor/`, each listed in its README with its origin, checksum and
+license.
 
 `kubers-boost` edits classes as they load:
 
@@ -213,6 +229,13 @@ each listed in its README with its origin, checksum and license.
 - What mods can see behaves, and words its errors, as Fabric Loader does.
   `vendor/fabric-loader` is its public API, unchanged; do not edit it.
 - Its files go in `.kubers` in the game's folder. Nothing else is touched.
+
+`kubers-neoforge` runs NeoForge's own code, unchanged:
+
+- The releases it uses are fixed in `releases.rs`, with their checksums. What the
+  installer lists is checked against the checksums it gives.
+- It installs into `.kubers/neoforge/<version>`, under another name until done.
+- Its agent takes the main class's place, for the same reason as Fabric's.
 
 `kubers-report` keeps each language in its own file implementing `Phrases`.
 Languages own whole sentences: never build one by joining translated pieces.
@@ -305,6 +328,9 @@ means the file holds more than one concern: split it by responsibility.
   be the same.
 - After changing `kubers-fabric`, open a clean Minecraft with real mods, Fabric
   API and one with mixins among them, and enter a world.
+- After changing `kubers-neoforge`, open a clean Minecraft with big mods, enter a
+  world, and compare the mods' own tests with plain NeoForge.
+- Open one game at a time: several at once have overheated a computer.
 - After changing `kubers-crash`, run `kubers explain` on real crash reports.
 - Never disable a test to get a change through; fix the cause.
 

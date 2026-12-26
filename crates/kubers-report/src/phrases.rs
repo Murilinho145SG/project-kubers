@@ -70,6 +70,10 @@ pub(crate) trait Phrases {
     fn discouraged(&self, by: &str, with: &str) -> String;
     fn not_a_mod(&self, file: &str) -> String;
 
+    fn not_loaded(&self) -> &'static str;
+    fn why_not_opened(&self) -> &'static str;
+    fn check_connection(&self) -> &'static str;
+
     fn any_version(&self) -> &'static str;
     fn or_newer(&self, version: &str) -> String;
     fn newer_than(&self, version: &str) -> String;
