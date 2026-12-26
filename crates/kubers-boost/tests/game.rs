@@ -19,25 +19,39 @@ struct Game {
 
 impl Game {
     fn build() -> Self {
+        Self::build_with(&[])
+    }
+
+    /// Builds the game with some of its files changed, as a mod would.
+    fn build_with(changed: &[&Path]) -> Self {
         let classes = TempDir::new().unwrap();
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/game");
         let done = Command::new("javac")
-            .args(["-Xlint:-options", "--release", "24", "-d"])
+            .args(["-Xlint:-options", "--release", "21", "-d"])
             .arg(classes.path())
             .arg("-sourcepath")
             .arg(&root)
             .arg(root.join("Game.java"))
+            .args(changed)
             .status()
             .unwrap();
         assert!(done.success());
         Self { classes }
     }
 
-    /// Gives what the game printed without the agent, and with it.
+    /// Gives what the game printed without the agent, and with it, having
+    /// made sure that every Java around agrees.
     fn run(&self, arguments: &[&str]) -> [String; 2] {
-        let mut command: Vec<OsString> = vec!["java".into(), "-cp".into()];
-        command.push(self.classes.path().into());
-        command.push("Game".into());
+        let printed = self.run_on("java", arguments);
+        for java in javas() {
+            assert_eq!(self.run_on(&java, arguments), printed, "{java}");
+        }
+        printed
+    }
+
+    fn run_on(&self, java: &str, arguments: &[&str]) -> [String; 2] {
+        let mut command: Vec<OsString> = vec![java.into()];
+        command.extend(["-cp".into(), self.classes.path().into(), "Game".into()]);
         command.extend(arguments.iter().map(OsString::from));
         let boost = Boost::prepare().unwrap();
         [command.clone(), boost.add_to(&command)].map(|command| {
@@ -49,6 +63,16 @@ impl Game {
             String::from_utf8(output.stdout).unwrap()
         })
     }
+}
+
+/// The one in use, and what others are around.
+fn javas() -> Vec<String> {
+    let homes = fs::read_dir("/usr/lib/jvm").into_iter().flatten().flatten();
+    let installed = homes
+        .map(|home| home.path())
+        .filter(|home| !home.is_symlink() && home.join("bin/java").exists())
+        .map(|home| home.join("bin/java").to_str().unwrap().to_owned());
+    ["java".to_owned()].into_iter().chain(installed).collect()
 }
 
 fn zip(folder: &Path) -> PathBuf {
@@ -101,26 +125,33 @@ fn a_mod_that_fails_does_so_just_as_without_kubers() {
 }
 
 #[test]
-fn an_old_java_still_opens_the_game() {
-    // Only where one is around to try.
-    let Some(java) = fs::read_dir("/usr/lib/jvm").ok().and_then(|folder| {
-        let mut homes = folder.flatten().filter(|home| {
-            home.file_name().to_string_lossy().contains("21")
-                && home.path().join("bin/java").exists()
-        });
-        Some(homes.next()?.path().join("bin/java"))
-    }) else {
-        return;
-    };
-    let command = [java.into(), OsString::from("-version")];
-    let boost = Boost::prepare().unwrap();
-    let command = boost.add_to(&command);
-    let output = Command::new(&command[0])
-        .args(&command[1..])
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    assert!(!String::from_utf8_lossy(&output.stderr).contains("kubers"));
+fn blocks_that_another_mod_leaves_for_later_are_not_prepared() {
+    // What ModernFix does: the loop finds no states to go through.
+    let file = "NeoForgeRegistryCallbacks.java";
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/game/net/neoforged/neoforge/registries")
+        .join(file);
+    let source = fs::read_to_string(source).unwrap();
+    let lazy = source
+        .replace(
+            "block.getStateDefinition().getPossibleStates()",
+            "none(block.getStateDefinition())",
+        )
+        .replace(
+            "        public void onBake",
+            "        private static com.google.common.collect.ImmutableList<BlockStateBase> none(Object of) {
+            return com.google.common.collect.ImmutableList.of();
+        }
+
+        public void onBake",
+        );
+    let folder = TempDir::new().unwrap();
+    let changed = folder.path().join(file);
+    fs::write(&changed, lazy).unwrap();
+
+    let [plain, boosted] = Game::build_with(&[&changed]).run(&["one"]);
+    assert!(plain.starts_with("ready=false\n"), "{plain}");
+    assert_eq!(plain, boosted);
 }
 
 #[test]

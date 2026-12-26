@@ -93,6 +93,15 @@ What loading time teaches:
   mixed together: they cannot be spread over workers without running mods
   alongside themselves.
 - FerriteCore's shape cache is not safe to use from several threads.
+- NeoForge itself has races: `HolderSet.addInvalidationListener` fills a plain
+  list from the threads that read datapacks, and at times ATM11's world does not
+  open. A method like that can be made `synchronized` only if it waits for
+  nothing else.
+- ModernFix for 1.21.1 already puts off each block's shapes until they are
+  needed. Working them out ahead of time, even on workers, only loses time.
+- In play, a tick of a big ATM10 base takes 40 to 50 ms, and all other
+  dimensions together 1 to 2 ms of it: ticking dimensions side by side would
+  gain next to nothing. Half goes to entities and a third to block entities.
 - A mod may already have a fix but keep it off: ModernFix's zip index needs
   `stability_level=BETA`.
 
@@ -159,8 +168,12 @@ game: an agent added to the game's command, which edits classes as they load.
   when it does not find what it expects.
 - What an edit calls must fall back to the game's own way when it fails, and
   give the same results in the same order.
-- It needs Java 24, which Minecraft has from 26.1 on. On an older one the
+- It needs Java 21, which Minecraft has from 1.20.5 on. On an older one the
   agent does nothing.
+- ASM does the editing, from `vendor/`. It is loaded where the game cannot see
+  it (`EditorLoader`), since the game brings an ASM of its own. What the edits
+  call sits in `kubers.boost`, which every class of the game can see.
+- An edit replaces calls and adds no branches, so that stack frames stay valid.
 
 `kubers-report` keeps each language in its own file implementing `Phrases`.
 Languages own whole sentences: never build one by joining translated pieces.

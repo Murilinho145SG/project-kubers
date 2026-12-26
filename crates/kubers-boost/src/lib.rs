@@ -78,4 +78,15 @@ mod tests {
         let command = ["sh", "-c", "exit"].map(OsString::from);
         assert_eq!(Boost::prepare().unwrap().add_to(&command), command);
     }
+
+    #[test]
+    fn every_java_can_load_the_way_in() {
+        let mut jar = zip::ZipArchive::new(io::Cursor::new(JAR)).unwrap();
+        let mut class = Vec::new();
+        let mut agent = jar.by_name("kubers/boost/Agent.class").unwrap();
+        io::Read::read_to_end(&mut agent, &mut class).unwrap();
+        // The class file version, which is 52 for Java 8. A newer one would
+        // keep a game on an older Java from starting at all.
+        assert_eq!(class[6..8], [0, 52]);
+    }
 }

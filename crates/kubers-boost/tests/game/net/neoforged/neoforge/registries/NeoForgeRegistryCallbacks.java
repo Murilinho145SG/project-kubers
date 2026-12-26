@@ -16,8 +16,12 @@ public class NeoForgeRegistryCallbacks {
             Runnable work = () -> {
                 Iterator<Block> blocks = addedBlocks.iterator();
                 while (blocks.hasNext()) {
-                    blocks.next().getStateDefinition().getPossibleStates().forEach(BlockStateBase::initCache);
+                    Block block = blocks.next();
+                    block.getStateDefinition().getPossibleStates().forEach(BlockStateBase::initCache);
+                    // Only Minecraft 1.21.1 has this one.
+                    block.getLootTable();
                 }
+                addedBlocks.clear();
             };
             work.run();
         }

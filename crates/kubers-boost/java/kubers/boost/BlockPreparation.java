@@ -28,6 +28,7 @@ public final class BlockPreparation {
     private final MethodHandle getStateDefinition;
     private final MethodHandle getPossibleStates;
     private final MethodHandle initCache;
+    private final MethodHandle getLootTable;
     private final Module game;
 
     private BlockPreparation(ClassLoader loader) throws ReflectiveOperationException {
@@ -35,21 +36,26 @@ public final class BlockPreparation {
         registry = Class.forName("net.minecraft.core.registries.BuiltInRegistries", true, loader)
                 .getField("BLOCK")
                 .get(null);
-        getKey = method(loader, "net.minecraft.core.Registry", "getKey", Object.class);
-        getNamespace = method(loader, "net.minecraft.resources.Identifier", "getNamespace");
+        // What it gives is an Identifier, which was a ResourceLocation before Minecraft 1.21.11.
+        Method key = Class.forName("net.minecraft.core.Registry", false, loader).getMethod("getKey", Object.class);
+        getKey = MethodHandles.publicLookup().unreflect(key).asType(MethodType.genericMethodType(2));
+        getNamespace = getter(key.getReturnType().getMethod("getNamespace"));
         getStateDefinition = method(loader, block.getName(), "getStateDefinition");
         getPossibleStates =
                 method(loader, "net.minecraft.world.level.block.state.StateDefinition", "getPossibleStates");
         initCache = method(
                 loader, "net.minecraft.world.level.block.state.BlockBehaviour$BlockStateBase", "initCache");
+        getLootTable = method(loader, block.getName(), "getLootTable");
         game = block.getModule();
     }
 
-    private static MethodHandle method(ClassLoader loader, String owner, String name, Class<?>... parameters)
+    private static MethodHandle method(ClassLoader loader, String owner, String name)
             throws ReflectiveOperationException {
-        Method method = Class.forName(owner, false, loader).getMethod(name, parameters);
-        MethodHandle handle = MethodHandles.publicLookup().unreflect(method);
-        return handle.asType(MethodType.genericMethodType(1 + parameters.length));
+        return getter(Class.forName(owner, false, loader).getMethod(name));
+    }
+
+    private static MethodHandle getter(Method method) throws IllegalAccessException {
+        return MethodHandles.publicLookup().unreflect(method).asType(MethodType.genericMethodType(1));
     }
 
     /**
@@ -153,6 +159,8 @@ public final class BlockPreparation {
                     for (Object state : states(block)) {
                         Object nothing = initCache.invokeExact(state);
                     }
+                    // Minecraft 1.21.1 has each block remember it here; later ones know it already.
+                    Object remembered = getLootTable.invokeExact(block);
                 }
             } catch (RuntimeException | Error error) {
                 throw error;

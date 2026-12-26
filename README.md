@@ -52,7 +52,7 @@ kubers explain ./crash-reports/crash.txt
 
 ## Loading faster
 
-`kubers run` also makes the game load faster, on Minecraft 26.1 or newer with
+`kubers run` also makes the game load faster, on Minecraft 1.21.1 or newer with
 NeoForge: it stops the game from reading through every mod's files again and
 again, and prepares the blocks of different mods at the same time. The mods and
 the instance are not changed. `kubers run --no-boost --` turns it off.
@@ -61,7 +61,7 @@ Every command takes `--lang en|pt`; the system's language is the default.
 
 ## Building
 
-Needs a JDK, 24 or newer, besides Rust.
+Needs a JDK, 21 or newer, besides Rust.
 
 ```sh
 cargo build --release   # target/release/kubers

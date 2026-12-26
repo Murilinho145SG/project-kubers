@@ -68,15 +68,17 @@ public class Game {
                 callbacks.addedBlocks.add(new Block(mod));
             }
         }
+        List<Block> blocks = List.copyOf(callbacks.addedBlocks);
         try {
             callbacks.onBake(BuiltInRegistries.BLOCK);
         } catch (IllegalStateException error) {
             System.out.println("error=" + error.getMessage());
             return;
         }
-        boolean ready = callbacks.addedBlocks.stream()
+        boolean ready = blocks.stream()
                 .flatMap(block -> block.getStateDefinition().getPossibleStates().stream())
                 .allMatch(state -> state.ready);
+        ready &= blocks.stream().allMatch(block -> block.lootTable != null);
         System.out.println("ready=" + ready);
         System.out.println("clashes=" + BlockBehaviour.CLASHES + " " + BlockStateCacheImpl.clashed);
         System.out.println("alone=" + (BlockBehaviour.THREADS.size() == 1));
