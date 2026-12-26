@@ -12,7 +12,9 @@ exception is the text of `kubers-report`, which speaks the player's language.
 
 ## Project overview
 
-kubers is a Minecraft: Java Edition mod loader written in Rust.
+kubers is a Minecraft: Java Edition mod loader written in Rust. It is a loader in
+its own right, as NeoForge and Fabric are. The mods of those two run on
+compatibility layers; mods made for kubers itself are to come.
 
 **Why it exists:** when mods fail, today's loaders answer with a Java stack
 trace. Average and new players cannot read it, cannot tell which mod is at
@@ -33,6 +35,8 @@ finds the root cause and says what to do about it.
    code).
 6. **Load both kinds in one game**, and have them work with each other (started:
    Fabric mods beside NeoForge's, on Minecraft 26.1.2).
+7. **Load mods of kubers' own**, written in `.krs` (not started, and what `.krs`
+   is has yet to be decided).
 
 Do not build for a later stage before its turn.
 
@@ -284,6 +288,10 @@ Languages own whole sentences: never build one by joining translated pieces.
 
 Jars are untrusted input: read them, never run anything in them, and a broken
 one must become a problem in the report, not an error that stops the check.
+
+The README's images are in `docs/images`. `source/render.sh` draws those with text
+from the pages beside it. Pictures of the game show what really ran, and what
+kubers says in them is its real output.
 
 ## Workspace conventions
 

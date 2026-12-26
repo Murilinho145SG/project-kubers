@@ -1,0 +1,4 @@
+*{box-sizing:border-box;margin:0}
+body{font-family:Poppins,sans-serif;color:#eef2f5;background:#10151b;overflow:hidden;position:relative}
+:root{--fabric:#e6d6b0;--neo:#f2884a;--krs:#4fe0d1;--panel:#1a212a;--line:#2c3743;--soft:#a9b6c2}
+.mono{font-family:"JetBrainsMono Nerd Font Mono","JetBrains Mono",monospace;font-variant-ligatures:none}

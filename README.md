@@ -1,28 +1,129 @@
-# kubers
+<h1 align="center"><img src="docs/images/banner.jpg" alt="kubers: the Minecraft mod loader that runs Fabric and NeoForge mods together"></h1>
 
-A Minecraft mod loader, written in Rust, that tells players what is wrong
-in words they can act on, instead of a stack trace.
+<p align="center">
+  <a href="https://github.com/Murilinho145SG/kubers/actions/workflows/check.yml"><img src="https://github.com/Murilinho145SG/kubers/actions/workflows/check.yml/badge.svg" alt="Check"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-LGPL--2.1--or--later-blue" alt="License: LGPL-2.1-or-later"></a>
+</p>
 
-It loads Fabric and NeoForge mods by itself, from Minecraft 26.1 on, and on
-26.1.2 both in the same game. For everything else it works beside NeoForge
-(Minecraft 1.20.5 or newer) or Fabric Loader, before and after the game runs.
+<p align="center">
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#what-works">What works</a> ·
+  <a href="#how-it-is-built">How it is built</a> ·
+  <a href="#explaining-crashes">Crashes</a> ·
+  <a href="#mixing-fabric-and-neoforge">Mixing mods</a> ·
+  <a href="#roadmap">Roadmap</a> ·
+  <a href="#contributing">Contributing</a>
+</p>
 
-kubers is young: expect rough edges, and keep backups of your worlds.
+kubers is a mod loader for Minecraft: Java Edition, written in Rust. It is a
+loader in its own right, as NeoForge and Fabric are, with **compatibility layers**
+that load the mods made for those two, **even in the same game**. Mods of its own,
+written in `.krs`, are [planned](#roadmap).
 
-## Before the game opens
+- **Needs no other loader installed:** put the mods in the folder and play.
+- **Finds problems before the game opens:** what is missing, outdated or in
+  conflict, all at once, and what to download.
+- **Explains crashes:** which mod is behind it, and the way out.
+- **Loads faster:** with NeoForge's mods, the game no longer repeats the same work
+  while it starts.
 
-`kubers check` says what keeps the mods from running together:
+![A workshop in the game: a power cell from Powah and a pipe from Pipez, both NeoForge mods, run a grinder from Tech Reborn, a Fabric mod. Another pipe from Pipez takes what it grinds to a drawer from Extended Drawers, a Fabric mod.](docs/images/together.jpg)
+
+*One production line out of four mods, two of each kind. The drawer is filling
+with dust ground from a crystal of a fifth, Applied Energistics 2.*
+
+> [!WARNING]
+> kubers is young. Expect rough edges, and keep backups of your worlds.
+
+## Why
+
+When mods fail, today's loaders answer with a Java stack trace. Most players
+cannot read it, cannot tell which mod is at fault, and get lost when one failure
+drags dozens of others behind it. kubers looks for the root cause: one cause is
+one problem, however many mods it takes down.
+
+This is a real crash, and what kubers says about it:
+
+![Left, a crash report full of Java class names. Right, the words of kubers: 2 mods, Naturalist and TerraBlender, were made for another version of NeoForge, and the mod Cloth Config API, needed by More Culling, is not installed. Each comes with what to do.](docs/images/crash.png)
+
+## Getting started
+
+There is nothing to download yet, so kubers has to be built. That needs
+[Rust](https://rustup.rs) and a JDK, 21 or newer:
+
+```sh
+git clone https://github.com/Murilinho145SG/kubers.git
+cd kubers
+cargo build --release
+```
+
+The program is then `target/release/kubers`. To play with it, in
+[Prism Launcher](https://prismlauncher.org) or PolyMC:
+
+1. Create an instance of plain Minecraft 26.1.2, **without** a mod loader.
+2. In its settings, under *Custom commands*, set the wrapper command, with the
+   full path to the program:
+
+   ```
+   /path/to/kubers run --
+   ```
+
+3. Put mods in its `mods` folder, and launch it.
+
+An instance that has a loader installed keeps it. kubers then checks its mods,
+explains its crashes and, with NeoForge, makes it load faster.
+
+## What works
+
+| | Minecraft |
+| --- | --- |
+| Fabric mods, without Fabric Loader | 26.1 or newer |
+| NeoForge mods, without installing NeoForge | 26.1.2, 26.2, 26.3 and 26.4.1 |
+| Both in one game | 26.1.2 |
+| Checks and crash explanations, with NeoForge installed | 1.20.5 or newer |
+| Checks and crash explanations, with Fabric Loader installed | any |
+| Faster loading | 1.21.1 or newer, with NeoForge |
+
+Not there yet:
+
+- **Dedicated servers** need a loader of their own. `kubers check --server` works
+  for them.
+- **Windows and macOS** are untested. Stopping the game from the launcher may
+  stop kubers there, but leave the game open.
+- **Forge and Quilt** mods are not loaded.
+
+## How it is built
+
+![Fabric mods sit on the Fabric layer, NeoForge mods on the NeoForge layer, and the planned kubers mods need no layer. All of them sit on kubers, which runs Minecraft.](docs/images/layers.png)
+
+- **kubers** is a program that starts the game and outlives it. That is why it can
+  check the mods before, and still explain what happened after a crash.
+- **The Fabric layer** is a loader written for kubers. It behaves as Fabric Loader
+  does, and offers mods the same API.
+- **The NeoForge layer** runs NeoForge's own code, which kubers downloads and puts
+  together with your copy of the game.
+- **Between the two**, kubers passes on power, items and fluids, so that mods which
+  know nothing of each other work together.
+
+## Checking mods
 
 ```sh
 kubers check ~/path/to/instance
 ```
 
 ```
-✗ Falta instalar o mod "create"
-  • Create Addons precisa de: 6.0 ou mais nova
-  Outros 14 mods não carregam só por causa disso.
-  → Baixe "create", versão: 6.0 ou mais nova
-    https://modrinth.com/mods?q=create
+Minecraft 26.1.2 · NeoForge 26.1.2.130 + Fabric · 60 mods
+
+The game will not start because of 3 problems:
+
+✗ The mod "cyclopscore" is not installed
+  • CommonCapabilities needs: 1.31.10 or newer
+  • IntegratedDynamics needs: 1.32.0 or newer
+  • IntegratedDynamics-Compat needs: 1.31.0 or newer
+  → Download "cyclopscore", version: 1.32.0 or newer
+    https://modrinth.com/mods?q=cyclopscore
+
+…
 ```
 
 CurseForge, Prism Launcher and PolyMC instances are recognized. For any other
@@ -32,70 +133,76 @@ folder, say which game it is for:
 kubers check ./mods --minecraft 1.21.1 --loader neoforge@21.1.224
 ```
 
-`--server` checks for a dedicated server. The exit code is 0 when the mods can
-run, 1 when they cannot or the check itself failed.
+The exit code is 0 when the mods can run, and 1 when they cannot or the check
+itself failed.
 
-## When the game crashes
+## Explaining crashes
 
-`kubers run` runs the game and, if it crashes, says which mod is behind it. In
-Prism Launcher or PolyMC, set it as the wrapper command (Settings → Custom
-Commands), with the full path to the program:
-
-```
-/path/to/kubers run --
-```
-
-The explanation shows at the end of the instance's log window. To explain a
-crash that already happened, in any launcher:
+With `kubers run` as the wrapper command, the explanation shows at the end of the
+instance's log window. It can also explain a crash that already happened, in any
+launcher:
 
 ```sh
 kubers explain ~/path/to/instance        # its latest crash
 kubers explain ./crash-reports/crash.txt
 ```
 
-## Loading mods without installing a loader
+Reports are in English or Portuguese, by the system's language. Every command
+takes `--lang en` or `--lang pt` to choose.
 
-With `kubers run` as the wrapper command, an instance of plain Minecraft 26.1 or
-newer needs no mod loader: put Fabric or NeoForge mods in its `mods` folder and
-play. Mods that need Fabric API still need it there too.
+## Mixing Fabric and NeoForge
 
-On Minecraft 26.1.2 the two kinds also run together, and work with each other:
-power, items and fluids go from the machines of one to those of the other. Put
-[Forgified Fabric API](https://modrinth.com/mod/forgified-fabric-api) in the
-folder instead of Fabric API.
+On Minecraft 26.1.2, mods of both kinds go in the same `mods` folder. Put
+[Forgified Fabric API](https://modrinth.com/mod/forgified-fabric-api) there
+instead of Fabric API.
+
+The mods work with each other, too: power, items and fluids go from the machines
+of one kind to those of the other, both ways.
+
+| | |
+| --- | --- |
+| ![The screen of Tech Reborn's grinder, full of power and grinding fluix crystals, with the item list of JEI beside it](docs/images/grinder.jpg) | ![A machine, a pipe and a tank full of water standing on a beach, connected to each other](docs/images/mixed-mods.png) |
+| A Fabric machine, on NeoForge power, grinding a NeoForge mod's crystals | Water going from a machine to a tank, in a player's world |
+
+Some Fabric mods change parts of the game that NeoForge has changed as well.
+Where such a change no longer fits, kubers leaves it out and names it in the log,
+so a detail of a mod may be missing.
 
 NeoForge mods need NeoForge's own code. The first time, kubers downloads it and
-puts it together with your copy of the game, in `.kubers`. This works with
-Minecraft 26.1.2, 26.2, 26.3 and 26.4.1.
-
-This is new. Dedicated servers and older versions of Minecraft are not supported
-this way. An instance with a loader installed keeps using it.
+puts it together with your copy of the game, in the `.kubers` folder inside the
+game's.
 
 ## Loading faster
 
-`kubers run` also makes the game load faster, on Minecraft 1.21.1 or newer with
-NeoForge: it stops the game from reading through every mod's files again and
-again, prepares the blocks of different mods at the same time, and spares Java
-from comparing every mod with all others. The mods and
-the instance are not changed. `kubers run --no-boost --` turns it off.
+`kubers run` also spares the game work that it repeats while loading. The mods
+and the instance are not changed:
 
-Every command takes `--lang en|pt`; the system's language is the default.
+- it no longer reads through every mod's files again and again;
+- it prepares the blocks of different mods at the same time, without ever running
+  a mod alongside itself;
+- it keeps older versions of Java from comparing every mod with all others.
 
-## Building
+`kubers run --no-boost --` turns this off.
 
-Needs a JDK, 21 or newer, besides Rust.
+## Roadmap
 
-```sh
-cargo build --release   # target/release/kubers
-```
-
-Tested on Linux. On Windows and macOS, stopping the game from the launcher may
-stop kubers but leave the game open.
+- [x] Check mods before the game opens
+- [x] Run the game and explain its crashes
+- [ ] Load faster: *works with NeoForge, more to come*
+- [ ] Fabric layer: *works, but not on dedicated servers*
+- [ ] NeoForge layer: *works, but not on dedicated servers*
+- [ ] Both kinds in one game: *works on Minecraft 26.1.2*
+- [ ] **Mods of kubers' own**, written in `.krs`: *planned, nothing to try yet*
 
 ## Contributing
 
-[AGENTS.md](AGENTS.md) holds the rules of the project: how it is divided, what
-is known about the loaders, and what has to pass before a commit.
+[AGENTS.md](AGENTS.md) holds the rules of the project: how it is divided, what is
+known about the loaders, and what has to pass before a commit.
+
+When a mod does not work, open an
+[issue](https://github.com/Murilinho145SG/kubers/issues) with the versions of
+Minecraft and of the mod, what kubers said, and `logs/latest.log` or the crash
+report.
 
 ## License
 

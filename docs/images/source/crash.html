@@ -1,0 +1,47 @@
+<!doctype html><meta charset=utf-8><link rel=stylesheet href=style.css>
+<style>body{width:1600px;height:680px;padding:44px 48px;display:grid;grid-template-columns:650px 1fr;gap:36px}
+h3{font-size:29px;font-weight:600;margin-bottom:16px}.w{border-radius:14px;height:526px;overflow:hidden;position:relative;border:2px solid var(--line)}
+pre{padding:26px 28px;white-space:pre}.a{background:#171b20}.a pre{font-size:15px;line-height:1.62;color:#8d98a3}.a .w2{position:absolute;inset:auto 0 0;height:190px;background:linear-gradient(#171b2000,#171b20)}
+.k{background:#0d2526;border-color:#1c9b8f}.k pre{font-size:21px;line-height:1.6;color:#e8f3f2}.k b{color:#ff8d78}.k u{color:var(--krs);text-decoration:none}</style>
+<div><h3 style="color:var(--soft)">The crash report</h3><div class="w a"><pre class=mono>Description: Bootstrap
+
+net.neoforged.fml.ModLoadingException: Loading errors encountered:
+    - Naturalist (naturalist) has failed to load correctly
+      java.lang.NoClassDefFoundError: net/neoforged/neoforge/registries/DataPackRegistryEvent$NewRegistry
+    - TerraBlender (terrablender) has failed to load correctly
+      java.lang.NoClassDefFoundError: net/neoforged/neoforge/registries/DataPackRegistryEvent$NewRegistry
+    - More Culling (moreculling) has failed to load correctly
+      java.lang.NoClassDefFoundError: me/shedaniel/autoconfig/serializer/ConfigSerializer
+
+    at net.neoforged.fml.ModLoader.waitForFuture(ModLoader.java:253) ~[loader-12.0.0.jar:12.0] {}
+    at net.neoforged.fml.ModLoader.dispatchParallelTask(ModLoader.java:216) ~[loader-12.0.0.jar:12.0] {}
+    at net.neoforged.fml.ModLoader.constructMods(ModLoader.java:124) ~[loader-12.0.0.jar:12.0] {}
+    at net.neoforged.fml.ModLoader.gatherAndInitializeMods(ModLoader.java:101) ~[loader-12.0.0.jar:12.0] {}
+    at TRANSFORMER/neoforge@26.3.0.23-beta/net.neoforged.neoforge.internal.CommonModLoader.begin(CommonModLoader.java:49) ~[neoforge-26.3.0.23-beta-universal.jar:?] {}
+    at TRANSFORMER/neoforge@26.3.0.23-beta/net.neoforged.neoforge.client.loading.ClientModLoader.begin(ClientModLoader.java:56) ~[neoforge-26.3.0.23-beta-universal.jar:?] {}
+    at TRANSFORMER/minecraft@26.3/net.minecraft.client.main.Main.main(Main.java:167) [minecraft-client-patched-26.3.0.23-beta.jar:?] {}
+    at net.neoforged.fml.startup.Client.main(Client.java:19) [loader-12.0.0.jar:12.0] {}
+    at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104) ~[?:?] {}
+    at java.base/java.lang.reflect.Method.invoke(Method.java:565) ~[?:?] {}
+    at io.github.zekerzhayard.forgewrapper.installer.Main.main(Main.java:67) [ForgeWrapper-mmc7.jar:mmc7] {}
+    at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:104) ~[?:?] {}
+    at java.base/java.lang.reflect.Method.invoke(Method.java:565) ~[?:?] {}
+    at org.polymc.impl.OneSixLauncher.invokeMain(OneSixLauncher.java:104) [NewLaunch.jar:?] {}
+    at org.polymc.impl.OneSixLauncher.launchWithMainClass(OneSixLauncher.java:176) [NewLaunch.jar:?] {}
+    at org.polymc.impl.OneSixLauncher.launch(OneSixLauncher.java:186) [NewLaunch.jar:?] {}
+    at org.polymc.EntryPoint.listen(EntryPoint.java:144) [NewLaunch.jar:?] {}
+    at org.polymc.EntryPoint.main(EntryPoint.java:74) [NewLaunch.jar:?] {}
+</pre><div class=w2></div></div></div>
+<div><h3 style="color:var(--krs)">What kubers says about it</h3><div class="w k"><pre class=mono>The game stopped because of an error:
+
+<b>✗ 2 mods were made for another version of NeoForge</b>
+  • Naturalist
+  • TerraBlender
+<u>  → Look for a version of these mods made for your
+    NeoForge, or remove them</u>
+
+<b>✗ The mod "Cloth Config API" is not installed</b>
+  Needed by: More Culling
+<u>  → Download "Cloth Config API", version: the one
+    for your Minecraft and loader
+    https://modrinth.com/mods?q=Cloth+Config+API</u></pre></div></div>
