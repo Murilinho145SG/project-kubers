@@ -283,6 +283,7 @@ name = "kubers-fabric"
 version = "0.1.0"
 dependencies = [
  "kubers-core",
+ "kubers-files",
  "kubers-java",
  "kubers-version",
  "serde",
@@ -290,6 +291,13 @@ dependencies = [
  "tempfile",
  "thiserror",
  "zip",
+]
+
+[[package]]
+name = "kubers-files"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
 ]
 
 [[package]]

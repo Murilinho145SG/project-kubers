@@ -2,19 +2,12 @@ use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use crate::java::class_path;
+
 /// Finds the files the command gives Java that are not there. Java skips
 /// them without a word, and the game then fails in ways that tell nothing.
 pub(crate) fn missing_files(command: &[OsString]) -> Vec<PathBuf> {
-    let is_flag = |argument: &OsString| {
-        ["-cp", "-classpath", "--class-path"]
-            .iter()
-            .any(|flag| argument == flag)
-    };
-    let Some(classpath) = command
-        .iter()
-        .position(is_flag)
-        .and_then(|index| command.get(index + 1))
-    else {
+    let Some(classpath) = class_path(command) else {
         return Vec::new();
     };
     env::split_paths(classpath)

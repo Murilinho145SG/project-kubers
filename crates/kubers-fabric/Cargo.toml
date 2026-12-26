@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 kubers-core.workspace = true
+kubers-files.workspace = true
 kubers-version.workspace = true
 serde.workspace = true
 serde_json.workspace = true

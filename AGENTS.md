@@ -155,6 +155,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-resolve`  | feature | Decides whether mods can run together and finds root causes. |
 | `kubers-report`   | feature | Puts a diagnosis in the player's language.                 |
 | `kubers-core`     | shared  | Common types: mods, environment, diagnosis, crash.         |
+| `kubers-files`    | shared  | Writes the files kubers keeps in the game's folder.         |
 | `kubers-version`  | shared  | Versions and ranges, by Maven's rules and Fabric's.        |
 | `kubers-java`     | build   | Compiles and packs the Java parts, for build scripts only.  |
 

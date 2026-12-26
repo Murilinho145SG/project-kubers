@@ -54,10 +54,8 @@ impl Game {
         command.extend(["-cp".into(), self.classes.path().into(), "Game".into()]);
         command.extend(arguments.iter().map(OsString::from));
         let boost = Boost::prepare().unwrap();
-        let mut agent = OsString::from("-javaagent:");
-        agent.push(boost.agent());
         let mut boosted = command.clone();
-        boosted.insert(1, agent);
+        boosted.splice(1..1, boost.options());
         [command, boosted].map(|command| {
             let output = Command::new(&command[0])
                 .args(&command[1..])

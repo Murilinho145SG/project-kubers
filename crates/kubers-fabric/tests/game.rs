@@ -55,12 +55,12 @@ impl Game {
         self.root.path().join(of)
     }
 
-    fn prepare(&self) -> OsString {
+    fn prepare(&self) -> Vec<OsString> {
         let play = self.root.path().join("play");
         let own = Path::new(".kubers");
         kubers_fabric::prepare(&play, own, "26.3", Side::Client, &self.mods)
             .unwrap()
-            .agent()
+            .options()
     }
 
     /// Adds a mod, which came inside another when `inside` says how.
@@ -89,12 +89,10 @@ impl Game {
 
     /// Runs the game, giving whether it ended well and what it printed.
     fn run(&self) -> (bool, String, String) {
-        let mut agent = OsString::from("-javaagent:");
-        agent.push(self.prepare());
         let class_path = LIBRARIES.map(vendored).into_iter();
         let output = Command::new(tool("java"))
             .current_dir(self.root.path().join("play"))
-            .arg(agent)
+            .args(self.prepare())
             .arg("-cp")
             .arg(env::join_paths(class_path.chain([self.classes("game")])).unwrap())
             .args(["net.minecraft.client.main.Main", "--gameDir", "."])

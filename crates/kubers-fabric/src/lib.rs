@@ -9,10 +9,11 @@
 mod plan;
 
 use std::ffi::OsString;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::{fs, io};
 
 use kubers_core::{Mod, Side};
+use kubers_files::write_whole;
 use thiserror::Error;
 
 use crate::plan::Plan;
@@ -82,18 +83,8 @@ pub fn prepare(
     })
 }
 
-/// Leaves a file that is right already alone: another game may be using it.
 fn write(path: &Path, bytes: &[u8]) -> Result<(), PrepareError> {
-    if fs::read(path).is_ok_and(|there| there == bytes) {
-        return Ok(());
-    }
-    let write = || {
-        fs::create_dir_all(path.parent().unwrap_or(path))?;
-        let unfinished = path.with_extension("new");
-        fs::write(&unfinished, bytes)?;
-        fs::rename(unfinished, path)
-    };
-    write().map_err(|source| PrepareError::Write {
+    write_whole(path, bytes).map_err(|source| PrepareError::Write {
         path: path.to_owned(),
         source,
     })
@@ -108,12 +99,13 @@ pub struct Loader {
 impl Loader {
     /// What Java is to be told to load it, when it runs in the game's folder.
     #[must_use]
-    pub fn agent(&self) -> OsString {
+    pub fn options(&self) -> Vec<OsString> {
         // Not the whole path: Java would trip over a `=` in it.
-        let mut agent = self.folder.join("loader.jar").into_os_string();
+        let mut agent = OsString::from("-javaagent:");
+        agent.push(self.folder.join("loader.jar"));
         agent.push("=");
         agent.push(self.folder.join("plan.json"));
-        agent
+        vec![agent]
     }
 }
 

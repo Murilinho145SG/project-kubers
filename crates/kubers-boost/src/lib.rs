@@ -4,7 +4,7 @@
 //! edits a few of the game's methods as they are loaded: some to stop
 //! repeating work, others to spread it over worker threads.
 
-use std::ffi::OsStr;
+use std::ffi::OsString;
 use std::io::{self, Write};
 
 use tempfile::{Builder, TempPath};
@@ -38,8 +38,10 @@ impl Boost {
 
     /// What Java is to be told to load it.
     #[must_use]
-    pub fn agent(&self) -> &OsStr {
-        self.jar.as_os_str()
+    pub fn options(&self) -> Vec<OsString> {
+        let mut agent = OsString::from("-javaagent:");
+        agent.push(&self.jar);
+        vec![agent]
     }
 }
 

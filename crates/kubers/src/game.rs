@@ -41,13 +41,13 @@ pub(crate) fn run(run: &Run) -> anyhow::Result<ExitCode> {
     };
     let mut command = run.command.clone();
     if let Some(boost) = &boost {
-        command = kubers_launch::add_agent(&command, boost.agent());
+        command = kubers_launch::add_options(&command, &boost.options());
     }
     let loader = environment
         .as_ref()
         .and_then(|environment| mention(own_loader(&folder, &mods, environment)).flatten());
     if let Some(loader) = &loader {
-        command = kubers_launch::add_agent(&command, &loader.agent());
+        command = kubers_launch::add_options(&command, &loader.options());
     }
     let outcome = kubers_launch::run(&command, &wrapper()?)?;
     if let Some(crash) = mention(explain_outcome(&folder, &outcome)).flatten() {

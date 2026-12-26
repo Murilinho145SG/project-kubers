@@ -24,6 +24,7 @@ kubers-boost = { path = "crates/kubers-boost" }
 kubers-core = { path = "crates/kubers-core" }
 kubers-crash = { path = "crates/kubers-crash" }
 kubers-fabric = { path = "crates/kubers-fabric" }
+kubers-files = { path = "crates/kubers-files" }
 kubers-instance = { path = "crates/kubers-instance" }
 kubers-jars = { path = "crates/kubers-jars" }
 kubers-java = { path = "crates/kubers-java" }

@@ -1,9 +1,9 @@
 //! Runs the game and stays beside it until it ends, keeping what is needed
 //! to tell why: the game cannot be counted on to explain its own death.
 
-mod agent;
 mod classpath;
 mod evidence;
+mod java;
 mod output;
 #[cfg(unix)]
 mod unix;
@@ -15,8 +15,8 @@ use std::process::{Command, ExitStatus, Stdio};
 
 use thiserror::Error;
 
-pub use agent::add_agent;
 pub use evidence::newest_report;
+pub use java::{add_options, class_path, java};
 #[cfg(target_os = "linux")]
 pub use unix::become_game;
 
