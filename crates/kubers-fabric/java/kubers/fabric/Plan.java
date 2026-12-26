@@ -16,10 +16,11 @@ public record Plan(String minecraft, String loader, EnvType side, List<PlannedMo
     /**
      * One mod's jar.
      *
+     * @param mixin the version of Mixin whose ways it was made for
      * @param parent the mod that brought it inside its own jar, or null
      * @param location where it was in there, or null
      */
-    public record PlannedMod(String jar, String parent, String location) {
+    public record PlannedMod(String jar, String mixin, String parent, String location) {
         /** The jar's path. */
         public Path path() {
             return Path.of(jar);

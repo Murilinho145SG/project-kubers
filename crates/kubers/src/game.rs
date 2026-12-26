@@ -7,14 +7,14 @@ use std::{env, fs};
 
 use anyhow::Context;
 use kubers_boost::Boost;
-use kubers_core::{ClassHolders, Crash, Environment, Finding, Loader, Side};
+use kubers_core::{ClassHolders, Crash, Environment, Finding, Loader, Mod, Side};
 use kubers_crash::CrashReport;
-use kubers_instance::{Game, Instance};
+use kubers_instance::Instance;
 use kubers_launch::{Ending, Outcome};
 use kubers_report::Language;
 
 use crate::arguments::{Explain, Run};
-use crate::{detect, diagnose, print};
+use crate::{detect, diagnose, print, read_mods};
 
 /// Runs the game in place of the launcher, passing on its exit code.
 ///
@@ -24,7 +24,7 @@ pub(crate) fn run(run: &Run) -> anyhow::Result<ExitCode> {
     let language = run.language.get();
     let folder = env::current_dir().context("cannot tell the game's folder")?;
     let mods = kubers_instance::mods_folder(&folder);
-    let environment = mention(environment(&mods));
+    let environment = mention(detect(&mods, Side::Client));
     let problems = environment
         .as_ref()
         .and_then(|environment| mention(find_problems(&mods, environment, language)).flatten());
@@ -97,22 +97,6 @@ fn is_native_log(file: &Path) -> bool {
         .is_some_and(|name| name.to_string_lossy().starts_with("hs_err_pid"))
 }
 
-/// What the mods are to run in.
-fn environment(mods: &Path) -> anyhow::Result<Environment> {
-    let Game {
-        minecraft,
-        loader,
-        loader_version,
-    } = detect(mods)?;
-    Ok(Environment {
-        waivers: kubers_instance::waivers(mods, loader)?,
-        minecraft,
-        loader,
-        loader_version,
-        side: Side::Client,
-    })
-}
-
 /// Checks the mods before the game opens, giving the report on what is
 /// wrong, if anything is.
 fn find_problems(
@@ -136,7 +120,8 @@ fn own_loader(
     if matches!(kubers_instance::detect(mods)?, Instance::Modded(_)) {
         return Ok(Vec::new());
     }
-    let found = kubers_jars::read_folder(mods, environment.loader)?.mods;
+    let found = read_mods(mods, environment)?.mods;
+    let guest_files = guest_files(&found, environment);
     let chosen = kubers_resolve::select(found, environment);
     if chosen.is_empty() {
         return Ok(Vec::new());
@@ -151,11 +136,34 @@ fn own_loader(
             program,
             class_path,
         };
-        return Ok(kubers_neoforge::prepare(folder, own, minecraft, java)?.options());
+        let mut options = kubers_neoforge::prepare(folder, own, minecraft, java)?.options();
+        if environment.guest.is_some() {
+            let guests = chosen
+                .into_iter()
+                .filter(|each| guest_files.contains(&each.source.file))
+                .collect();
+            let guests = kubers_jars::unpack(mods, guests, &folder.join(own).join("mods"))?;
+            let guests = kubers_bridge::Guests {
+                mods: &guests,
+                hidden: &guest_files,
+            };
+            let bridge = kubers_bridge::prepare(folder, own, environment.side, guests)?;
+            options.extend(bridge.options());
+        }
+        return Ok(options);
     }
     let unpacked = kubers_jars::unpack(mods, chosen, &folder.join(own).join("mods"))?;
     let loader = kubers_fabric::prepare(folder, own, minecraft, environment.side, &unpacked)?;
     Ok(loader.options())
+}
+
+/// The jars in the mods folder that the installed loader cannot load.
+fn guest_files(found: &[Mod], environment: &Environment) -> Vec<String> {
+    found
+        .iter()
+        .filter(|each| !each.source.is_bundled() && each.loader != environment.loader)
+        .map(|each| each.source.file.clone())
+        .collect()
 }
 
 /// Explains how the game ended, or gives nothing when it ended well.
@@ -197,11 +205,11 @@ fn explain_report(folder: &Path, report: &CrashReport) -> anyhow::Result<Crash> 
     let mods = kubers_instance::mods_folder(folder);
     // Without knowing the loader the mods cannot be read, but the report
     // still says something by itself.
-    let Some(game) = mention(detect(&mods)) else {
+    let Some(environment) = mention(detect(&mods, Side::Client)) else {
         return Ok(kubers_crash::explain(report, &[], &ClassHolders::new()));
     };
-    let installed = kubers_jars::read_folder(&mods, game.loader)?.mods;
-    let holders = kubers_jars::find_holders(&mods, game.loader, &report.classes())?;
+    let installed = read_mods(&mods, &environment)?.mods;
+    let holders = kubers_jars::find_holders(&mods, &environment.loaders(), &report.classes())?;
     Ok(kubers_crash::explain(report, &installed, &holders))
 }
 

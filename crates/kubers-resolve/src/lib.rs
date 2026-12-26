@@ -5,6 +5,7 @@
 //! library fifteen mods lack is one problem, and the mods that only stop
 //! because those fifteen do are counted, never listed as errors.
 
+mod fabric_api;
 mod platform;
 mod rewrites;
 mod selection;
@@ -35,11 +36,12 @@ pub fn select(mods: Vec<Mod>, environment: &Environment) -> Vec<Mod> {
 #[must_use]
 pub fn diagnose(folder: ModFolder, environment: &Environment) -> Diagnosis {
     let ModFolder {
-        mods,
+        mut mods,
         foreign,
         unreadable,
         not_mods,
     } = folder;
+    fabric_api::ask_by_name(&mut mods, environment);
     let (selection, duplicates) = Selection::new(mods, environment);
     let mut waivers = rewrites::waivers(|id| selection.find(id).is_some());
     waivers.extend_from_slice(&environment.waivers);
@@ -100,10 +102,11 @@ impl<'a> Checker<'a> {
                 by,
                 range: &dependency.range,
             };
-            if platform::is_unchecked(&dependency.id, self.environment.loader) {
+            let loader = self.selection.mods()[by].loader;
+            if platform::is_unchecked(&dependency.id, loader) {
                 continue;
             }
-            if let Some(platform) = platform::named(&dependency.id, self.environment.loader) {
+            if let Some(platform) = platform::named(&dependency.id, loader) {
                 let accepted = platform::accepts(platform, self.environment, &dependency.range);
                 if needs(dependency) && !accepted {
                     match on_platform.iter_mut().find(|(known, _)| *known == platform) {

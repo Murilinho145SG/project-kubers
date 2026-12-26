@@ -8,6 +8,7 @@ fn module(id: &str, needs: &[&str]) -> Mod {
         id: ModId::new(id),
         name: id.to_uppercase(),
         version: "1".into(),
+        loader: Loader::NeoForge,
         source: Source {
             file: format!("{id}.jar"),
             inside: Vec::new(),

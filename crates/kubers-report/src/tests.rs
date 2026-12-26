@@ -1,5 +1,5 @@
 use kubers_core::{
-    Crash, Culprit, Demand, Finding, Loader, ModId, ModRef, Problem, Remedy, Side, Source,
+    Crash, Culprit, Demand, Finding, Guest, Loader, ModId, ModRef, Problem, Remedy, Side, Source,
 };
 use kubers_version::{Scheme, VersionRange};
 
@@ -10,6 +10,7 @@ fn environment() -> Environment {
         minecraft: "1.21.1".into(),
         loader: Loader::NeoForge,
         loader_version: "21.1.224".into(),
+        guest: None,
         side: Side::Client,
         waivers: Vec::new(),
     }
@@ -164,4 +165,31 @@ fn memory_is_shown_in_gigabytes() {
 fn mods_that_could_not_be_made_ready_are_told_in_the_players_language() {
     let report = render_not_loaded("cannot download x", Language::Portuguese);
     assert!(report.contains("internet") && report.contains("cannot download x"));
+}
+
+#[test]
+fn fabrics_api_goes_by_the_name_it_has_for_neoforge() {
+    let mut diagnosis = missing(vec![demand("Tech Reborn", "[0,)")], 0);
+    if let Problem::Missing { id, .. } = &mut diagnosis.problems[0] {
+        *id = ModId::new("fabric_api");
+    }
+    let text = render(&diagnosis, &environment(), Language::Portuguese);
+    assert!(text.contains("\"Forgified Fabric API\""), "{text}");
+    assert!(text.contains("?q=Forgified+Fabric+API"), "{text}");
+}
+
+#[test]
+fn a_game_with_mods_of_two_kinds_names_both() {
+    let environment = Environment {
+        guest: Some(Guest {
+            loader: Loader::Fabric,
+            version: "0.19.5".into(),
+        }),
+        ..environment()
+    };
+    let text = render(&missing(Vec::new(), 0), &environment, Language::English);
+    assert!(
+        text.contains("NeoForge 21.1.224 + Fabric · 20 mods"),
+        "{text}"
+    );
 }

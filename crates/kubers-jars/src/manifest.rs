@@ -40,10 +40,29 @@ pub(crate) fn read(
 ) -> Result<JarManifest, JarError> {
     match loader {
         Loader::Fabric => fabric::read(archive, source),
-        Loader::NeoForge => neoforge::read(archive, source, neoforge::PATH),
-        Loader::Forge => neoforge::read(archive, source, neoforge::FORGE_PATH),
+        Loader::NeoForge | Loader::Forge => neoforge::read(archive, source, loader),
         // Quilt's own format is only recognized, to tell it apart.
         Loader::Quilt => Ok(JarManifest::default()),
+    }
+}
+
+/// The loader to read a jar for, out of the ones whose mods load: the first
+/// it is made for.
+pub(crate) fn choose(archive: &Archive, among: &[Loader]) -> Loader {
+    let made_for = loaders(archive);
+    let fitting = among.iter().find(|loader| made_for.contains(loader));
+    // Jars with no manifest at all can still be libraries of the installed
+    // loader, or bring some.
+    *fitting.unwrap_or(&among[0])
+}
+
+/// The loaders to read the jars inside of one for. The installed loader
+/// takes care of its own mods, and does not know the guest's.
+pub(crate) fn inside(around: Loader, among: &[Loader]) -> &[Loader] {
+    if around == among[0] {
+        &among[..1]
+    } else {
+        among
     }
 }
 

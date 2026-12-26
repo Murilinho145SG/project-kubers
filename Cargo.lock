@@ -290,6 +290,7 @@ dependencies = [
  "anyhow",
  "clap",
  "kubers-boost",
+ "kubers-bridge",
  "kubers-core",
  "kubers-crash",
  "kubers-fabric",
@@ -309,6 +310,22 @@ version = "0.1.0"
 dependencies = [
  "kubers-java",
  "tempfile",
+ "zip",
+]
+
+[[package]]
+name = "kubers-bridge"
+version = "0.1.0"
+dependencies = [
+ "kubers-core",
+ "kubers-files",
+ "kubers-java",
+ "kubers-manifest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "toml",
  "zip",
 ]
 
@@ -334,6 +351,7 @@ dependencies = [
  "kubers-core",
  "kubers-files",
  "kubers-java",
+ "kubers-manifest",
  "kubers-version",
  "serde",
  "serde_json",
@@ -366,6 +384,7 @@ name = "kubers-jars"
 version = "0.1.0"
 dependencies = [
  "kubers-core",
+ "kubers-manifest",
  "kubers-version",
  "serde",
  "serde_json",
@@ -390,6 +409,16 @@ dependencies = [
  "signal-hook",
  "tempfile",
  "thiserror",
+]
+
+[[package]]
+name = "kubers-manifest"
+version = "0.1.0"
+dependencies = [
+ "kubers-core",
+ "kubers-version",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

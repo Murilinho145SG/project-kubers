@@ -83,6 +83,8 @@ pub struct Mod {
     pub name: String,
     /// Its version.
     pub version: String,
+    /// The loader it is read as a mod for.
+    pub loader: Loader,
     /// Where it was found.
     pub source: Source,
     /// Other identifiers it answers to.
@@ -116,7 +118,7 @@ pub struct UnreadableJar {
 /// Everything found in a mods folder.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ModFolder {
-    /// The mods for the installed loader, bundled ones included.
+    /// The mods for the loaders that load any, bundled ones included.
     pub mods: Vec<Mod>,
     /// The jars made for other loaders.
     pub foreign: Vec<ForeignJar>,

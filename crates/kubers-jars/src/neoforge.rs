@@ -1,6 +1,6 @@
 //! NeoForge's `neoforge.mods.toml`, and Forge's `mods.toml` it grew from.
 
-use kubers_core::{Dependency, DependencyKind, Mod, ModId, Side, Source};
+use kubers_core::{Dependency, DependencyKind, Loader, Mod, ModId, Side, Source};
 use kubers_version::{Scheme, VersionRange};
 use serde::Deserialize;
 use toml::{Table, Value};
@@ -32,8 +32,13 @@ struct BundledJar {
 pub(crate) fn read(
     archive: &mut Archive,
     source: &Source,
-    path: &'static str,
+    loader: Loader,
 ) -> Result<JarManifest, JarError> {
+    let path = if loader == Loader::Forge {
+        FORGE_PATH
+    } else {
+        PATH
+    };
     let mut declared = Declared::default();
     let attributes = archive.attributes()?;
 
@@ -43,7 +48,7 @@ pub(crate) fn read(
             .map_err(|error: toml::de::Error| malformed(path, error.message()))?;
         // The build tool writes the real version in the jar's attributes.
         let jar_version = attributes.get("Implementation-Version").map(String::as_str);
-        declared.mods = read_mods(&manifest, source, jar_version)
+        declared.mods = read_mods(&manifest, source, loader, jar_version)
             .ok_or_else(|| malformed(path, "a mod has no modId"))?;
         declared.language = manifest
             .get("modLoader")
@@ -73,7 +78,12 @@ fn malformed(path: &'static str, reason: &str) -> JarError {
 }
 
 /// Reads the `[[mods]]`, or `None` when one lacks its identifier.
-fn read_mods(manifest: &Table, source: &Source, jar_version: Option<&str>) -> Option<Vec<Mod>> {
+fn read_mods(
+    manifest: &Table,
+    source: &Source,
+    loader: Loader,
+    jar_version: Option<&str>,
+) -> Option<Vec<Mod>> {
     tables(manifest.get("mods"))
         .map(|table| {
             let id = text(table, "modId")?;
@@ -81,13 +91,27 @@ fn read_mods(manifest: &Table, source: &Source, jar_version: Option<&str>) -> Op
             Some(Mod {
                 name: text(table, "displayName").unwrap_or_else(|| id.clone()),
                 version: version.replace("${file.jarVersion}", jar_version.unwrap_or("0.0NONE")),
+                loader,
                 source: source.clone(),
-                provides: Vec::new(),
+                provides: read_provides(manifest, &id),
                 dependencies: read_dependencies(manifest, &id),
                 side: None,
                 id: ModId::new(id),
             })
         })
+        .collect()
+}
+
+/// The identifiers that Fabric mods know a mod by, which the port of
+/// Fabric's API to `NeoForge` came up with.
+fn read_provides(manifest: &Table, id: &str) -> Vec<ModId> {
+    manifest
+        .get("modproperties")
+        .and_then(|properties| properties.get(id)?.get("fabric:provides")?.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(ModId::new)
         .collect()
 }
 

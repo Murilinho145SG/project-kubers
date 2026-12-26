@@ -11,7 +11,8 @@ use crate::{ReadFolderError, file_name, list_jars, manifest, on_every_core};
 /// The classes looked for, by the folder they sit in within a jar.
 type Wanted<'a> = HashMap<String, Vec<&'a str>>;
 
-/// Finds which mods hold some classes, given by name with dots.
+/// Finds which mods hold some classes, given by name with dots. The loaders
+/// are the ones whose mods load, the installed one first.
 ///
 /// Jars that cannot be read are passed over: something else reports them.
 ///
@@ -20,7 +21,7 @@ type Wanted<'a> = HashMap<String, Vec<&'a str>>;
 /// Fails when the folder itself cannot be listed.
 pub fn find_holders(
     folder: &Path,
-    loader: Loader,
+    loaders: &[Loader],
     classes: &BTreeSet<String>,
 ) -> Result<ClassHolders, ReadFolderError> {
     let mut wanted = Wanted::new();
@@ -46,8 +47,9 @@ pub fn find_holders(
         };
         let mut found = ClassHolders::new();
         // What was found before an error still holds.
-        let _ = Archive::open(path)
-            .and_then(|mut archive| search(&mut archive, &whole_file, loader, &wanted, &mut found));
+        let _ = Archive::open(path).and_then(|mut archive| {
+            search(&mut archive, &whole_file, loaders, &wanted, &mut found)
+        });
         found
     });
 
@@ -63,10 +65,11 @@ pub fn find_holders(
 fn search(
     archive: &mut Archive,
     around: &ModRef,
-    loader: Loader,
+    loaders: &[Loader],
     wanted: &Wanted<'_>,
     found: &mut ClassHolders,
 ) -> Result<(), JarError> {
+    let loader = manifest::choose(archive, loaders);
     let declared = manifest::read(archive, &around.source, loader)?.declared;
     let owner = declared.mods.into_iter().next().map_or_else(
         || around.clone(),
@@ -98,11 +101,12 @@ fn search(
         }
     }
 
+    let loaders = manifest::inside(loader, loaders);
     for path in declared.bundled {
         let mut inner = archive.open_inner(&path)?;
         let mut around = owner.clone();
         around.source.inside.push(path);
-        search(&mut inner, &around, loader, wanted, found)?;
+        search(&mut inner, &around, loaders, wanted, found)?;
     }
     Ok(())
 }

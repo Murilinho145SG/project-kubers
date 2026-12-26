@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use kubers_core::{Dependency, DependencyKind, Mod, ModId, Side, Source};
+use kubers_core::{Dependency, DependencyKind, Loader, Mod, ModId, Side, Source};
 use kubers_version::{Scheme, VersionRange};
 use serde::Deserialize;
 
@@ -10,7 +10,7 @@ use crate::Declared;
 use crate::archive::{Archive, JarError};
 use crate::manifest::JarManifest;
 
-pub(crate) const PATH: &str = "fabric.mod.json";
+pub(crate) const PATH: &str = kubers_manifest::PATH;
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -64,11 +64,10 @@ pub(crate) fn read(archive: &mut Archive, source: &Source) -> Result<JarManifest
     let Some(text) = archive.read_text(PATH)? else {
         return Ok(JarManifest::default());
     };
-    let manifest: Manifest =
-        serde_json::from_str(&escape_controls(&text)).map_err(|error| JarError::Manifest {
-            path: PATH,
-            reason: error.to_string(),
-        })?;
+    let manifest: Manifest = kubers_manifest::parse(&text).map_err(|error| JarError::Manifest {
+        path: PATH,
+        reason: error.to_string(),
+    })?;
 
     let related = |to: &BTreeMap<String, Predicates>, kind: DependencyKind| {
         to.iter()
@@ -96,6 +95,7 @@ pub(crate) fn read(archive: &mut Archive, source: &Source) -> Result<JarManifest
                 name: manifest.name.unwrap_or_else(|| manifest.id.clone()),
                 id: ModId::new(manifest.id),
                 version: manifest.version,
+                loader: Loader::Fabric,
                 source: source.clone(),
                 provides: manifest.provides.into_iter().map(ModId::new).collect(),
                 dependencies,
@@ -110,24 +110,4 @@ pub(crate) fn read(archive: &mut Archive, source: &Source) -> Result<JarManifest
         },
         ..JarManifest::default()
     })
-}
-
-/// Escapes line breaks and tabs inside strings: JSON forbids them, but
-/// Fabric's parser lets them through and mods in the wild rely on it.
-fn escape_controls(json: &str) -> String {
-    let mut escaped = String::with_capacity(json.len());
-    let (mut in_string, mut after_backslash) = (false, false);
-    for character in json.chars() {
-        match character {
-            '\n' if in_string => escaped.push_str("\\n"),
-            '\r' if in_string => escaped.push_str("\\r"),
-            '\t' if in_string => escaped.push_str("\\t"),
-            _ => escaped.push(character),
-        }
-        if character == '"' && !after_backslash {
-            in_string = !in_string;
-        }
-        after_backslash = character == '\\' && !after_backslash;
-    }
-    escaped
 }

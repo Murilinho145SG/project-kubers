@@ -65,3 +65,48 @@ fn a_sound_set_passes() {
         String::from_utf8_lossy(&output.stdout)
     );
 }
+
+/// An instance of plain Minecraft with a mod of each kind.
+fn plain_with_both_kinds(minecraft: &str) -> TempDir {
+    let folder = TempDir::new().unwrap();
+    let pack = format!(r#"{{"components":[{{"uid":"net.minecraft","version":"{minecraft}"}}]}}"#);
+    fs::write(folder.path().join("mmc-pack.json"), pack).unwrap();
+    let jars = folder.path().join("minecraft/mods");
+    fs::create_dir_all(&jars).unwrap();
+    for (name, path, manifest) in [
+        (
+            "powah.jar",
+            "META-INF/neoforge.mods.toml",
+            "[[mods]]\nmodId='powah'",
+        ),
+        (
+            "api.jar",
+            "META-INF/neoforge.mods.toml",
+            "[[mods]]\nmodId='fabric_api'",
+        ),
+        (
+            "drawers.jar",
+            "fabric.mod.json",
+            r#"{"schemaVersion":1,"id":"big-drawers","version":"1"}"#,
+        ),
+    ] {
+        let mut jar = ZipWriter::new(File::create(jars.join(name)).unwrap());
+        jar.start_file(path, SimpleFileOptions::default()).unwrap();
+        jar.write_all(manifest.as_bytes()).unwrap();
+        jar.finish().unwrap();
+    }
+    folder
+}
+
+#[test]
+fn mods_of_both_kinds_go_together_where_that_was_tried() {
+    let text = |minecraft| {
+        let output = check(&plain_with_both_kinds(minecraft));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let mixed = text("26.1.2");
+    assert!(mixed.contains("+ Fabric · 3 mods"), "{mixed}");
+    let apart = text("26.2");
+    assert!(!apart.contains("+ Fabric"), "{apart}");
+    assert!(apart.contains("· NeoForge "), "{apart}");
+}

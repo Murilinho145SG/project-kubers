@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 use anyhow::Context;
 use clap::Parser;
-use kubers_core::{Diagnosis, Environment, Loader};
+use kubers_core::{Diagnosis, Environment, Guest, Loader, ModFolder, Side};
 use kubers_instance::{Game, Instance};
 
 use crate::arguments::{Arguments, Check, Command};
@@ -33,19 +33,12 @@ fn run_check(check: &Check) -> anyhow::Result<ExitCode> {
         .canonicalize()
         .with_context(|| format!("cannot open {}", check.path.display()))?;
     let mods = kubers_instance::mods_folder(&path);
-    let game = match check.game() {
-        Some(game) => game,
-        None => detect(&mods).context(
+    let environment = match check.game() {
+        Some(game) => environment(&mods, game, None, check.side())?,
+        None => detect(&mods, check.side()).context(
             "cannot tell which game these mods are for; \
              say it with --minecraft 1.21.1 --loader neoforge@21.1.224",
         )?,
-    };
-    let environment = Environment {
-        waivers: kubers_instance::waivers(&mods, game.loader)?,
-        minecraft: game.minecraft,
-        loader: game.loader,
-        loader_version: game.loader_version,
-        side: check.side(),
     };
 
     let diagnosis = diagnose(&mods, &environment)?;
@@ -62,35 +55,68 @@ fn run_check(check: &Check) -> anyhow::Result<ExitCode> {
 }
 
 /// Finds the game of an instance. One without a loader gets the one its
-/// mods need, which kubers brings.
-fn detect(mods: &Path) -> anyhow::Result<Game> {
+/// mods need, which kubers brings, or both when they are of two kinds.
+fn detect(mods: &Path, side: Side) -> anyhow::Result<Environment> {
     let minecraft = match kubers_instance::detect(mods)? {
-        Instance::Modded(game) => return Ok(game),
+        Instance::Modded(game) => return environment(mods, game, None, side),
         Instance::Vanilla { minecraft } => minecraft,
     };
-    let (loader, version) = match kubers_jars::main_loader(mods)? {
-        Some(Loader::NeoForge) => (Loader::NeoForge, kubers_neoforge::version_for(&minecraft)),
-        _ => (
-            Loader::Fabric,
-            kubers_fabric::supports(&minecraft).then_some(kubers_fabric::VERSION),
-        ),
-    };
-    let version = version.with_context(|| {
+    let mut needed = kubers_jars::needed_loaders(mods)?;
+    if !kubers_bridge::supports(&minecraft) {
+        // Those that most of the mods need come first.
+        needed.truncate(1);
+    }
+    let neoforge = kubers_neoforge::version_for(&minecraft)
+        .filter(|_| needed.contains(&Loader::NeoForge))
+        .map(|version| (Loader::NeoForge, version));
+    let fabric = kubers_fabric::supports(&minecraft)
+        .then_some((Loader::Fabric, kubers_fabric::VERSION))
+        .filter(|_| neoforge.is_none() && needed.first() != Some(&Loader::NeoForge));
+    let (loader, version) = neoforge.or(fabric).with_context(|| {
+        let loader = needed.first().unwrap_or(&Loader::Fabric);
         format!(
             "this instance has no mod loader, and kubers cannot load \
              {loader} mods by itself on Minecraft {minecraft}"
         )
     })?;
-    Ok(Game {
+    let guest = (loader == Loader::NeoForge && needed.contains(&Loader::Fabric)).then(|| Guest {
+        loader: Loader::Fabric,
+        version: kubers_bridge::FABRIC_VERSION.to_owned(),
+    });
+    let game = Game {
         minecraft,
         loader,
         loader_version: version.to_owned(),
+    };
+    environment(mods, game, guest, side)
+}
+
+fn environment(
+    mods: &Path,
+    game: Game,
+    guest: Option<Guest>,
+    side: Side,
+) -> anyhow::Result<Environment> {
+    Ok(Environment {
+        waivers: kubers_instance::waivers(mods, game.loader)?,
+        minecraft: game.minecraft,
+        loader: game.loader,
+        loader_version: game.loader_version,
+        guest,
+        side,
     })
 }
 
+fn read_mods(mods: &Path, environment: &Environment) -> anyhow::Result<ModFolder> {
+    let guest = environment.guest.as_ref().map(|guest| guest.loader);
+    Ok(kubers_jars::read_folder(mods, environment.loader, guest)?)
+}
+
 fn diagnose(mods: &Path, environment: &Environment) -> anyhow::Result<Diagnosis> {
-    let folder = kubers_jars::read_folder(mods, environment.loader)?;
-    Ok(kubers_resolve::diagnose(folder, environment))
+    Ok(kubers_resolve::diagnose(
+        read_mods(mods, environment)?,
+        environment,
+    ))
 }
 
 fn print(report: &str) -> anyhow::Result<()> {

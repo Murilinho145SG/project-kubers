@@ -1,0 +1,16 @@
+modLoader = "javafml"
+loaderVersion = "*"
+license = "Unknown"
+
+[[mods]]
+modId = "kubers_bridge"
+version = "1"
+displayName = "kubers"
+description = "Runs the Fabric mods of this game and connects them with NeoForge's."
+
+[[dependencies.kubers_bridge]]
+modId = "fabric_api"
+type = "required"
+versionRange = "*"
+ordering = "AFTER"
+side = "BOTH"

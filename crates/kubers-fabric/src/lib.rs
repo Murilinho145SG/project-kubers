@@ -26,6 +26,8 @@ const LOADER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/loader.jar"));
 /// Fabric Loader brings it, so mods count on it being there.
 const MIXIN_EXTRAS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/mixinextras.jar"));
 const MIXIN_EXTRAS_VERSION: &str = "0.5.5";
+/// The version of Mixin whose ways it was made for.
+const MIXIN_EXTRAS_WAYS: &str = "0.10.0";
 
 /// The first Minecraft whose code has its real names, which is all that
 /// kubers can load mods into.

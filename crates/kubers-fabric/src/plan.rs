@@ -7,7 +7,7 @@ use kubers_core::{Mod, Side};
 use kubers_version::Scheme;
 use serde::Serialize;
 
-use crate::{MIXIN_EXTRAS_VERSION, PrepareError, VERSION};
+use crate::{MIXIN_EXTRAS_VERSION, MIXIN_EXTRAS_WAYS, PrepareError, VERSION};
 
 #[derive(Debug, Serialize)]
 pub(crate) struct Plan<'a> {
@@ -20,6 +20,8 @@ pub(crate) struct Plan<'a> {
 #[derive(Debug, Serialize)]
 struct PlannedMod<'a> {
     jar: &'a str,
+    /// The version of Mixin whose ways it was made for.
+    mixin: &'a str,
     /// The mod whose jar it came in, and where in there.
     #[serde(skip_serializing_if = "Option::is_none")]
     parent: Option<&'a str>,
@@ -47,6 +49,7 @@ impl<'a> Plan<'a> {
             let location = each.source.inside.last();
             planned.push(PlannedMod {
                 jar: text(jar)?,
+                mixin: kubers_manifest::mixin_version(each),
                 parent: location.map(|_| parent(each, mods)),
                 location: location.map(String::as_str),
             });
@@ -54,6 +57,7 @@ impl<'a> Plan<'a> {
         if let Some(jar) = extras {
             planned.push(PlannedMod {
                 jar: text(jar)?,
+                mixin: MIXIN_EXTRAS_WAYS,
                 parent: Some("fabricloader"),
                 location: Some("META-INF/jars/mixinextras.jar"),
             });

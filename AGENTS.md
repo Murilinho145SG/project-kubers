@@ -30,7 +30,9 @@ finds the root cause and says what to do about it.
 4. **Load Fabric mods** with kubers' own loader (started: the game a player
    opens, from Minecraft 26.1 on; not dedicated servers).
 5. **Load NeoForge mods** (started: without NeoForge installed, but with its own
-   code), later alongside Fabric ones in the same game.
+   code).
+6. **Load both kinds in one game**, and have them work with each other (started:
+   Fabric mods beside NeoForge's, on Minecraft 26.1.2).
 
 Do not build for a later stage before its turn.
 
@@ -135,6 +137,30 @@ What loading NeoForge mods teaches:
   CyclopsCore with `-Dcyclopsmc.enabledGameTestsGlobal=true`. Some fail on plain
   NeoForge too, so always compare with it.
 
+What loading both kinds in one game teaches:
+
+- NeoForge starts its mods before `Minecraft` exists, Fabric while it is made.
+  So Fabric's `main` runs with the last registry, and `client` from a call to
+  `Hooks.startClient` in the game's constructor. Mods such as owo-lib look for
+  that very call, with Fabric alone too.
+- The port of Fabric's API (Forgified Fabric API) keeps some things for an event
+  that is over by then: command arguments, the blocks of block entities. They
+  need a second turn. It gives fluids a type only for mods that ask for it.
+- NeoForge drops few of the game's own members, but moves code to overloads and
+  lambdas. Mixins that no longer find their place are moved along where that is
+  certain, and are otherwise left out and named in the log.
+- Mixin's `behaviorVersion` may be neither older than 0.17.1 nor newer than the
+  Mixin that FML has. Identifiers may have no dashes in NeoForge.
+- NeoForge has rules that only it knows, and stops when they are broken: enums it
+  extends itself, listeners without a name, components that can be compared,
+  settings read too early, overriding methods that a class tweaker opened.
+- A block's container is open to all with Fabric. With NeoForge a mod has to offer
+  it, so kubers does that for the blocks of Fabric's mods, and for no others.
+- One unit of Fabric's energy is one of NeoForge's. Each side asks the other for
+  what it does not know, so a question must not be passed back.
+- The parts of Fabric's API are mods of their own. A missing one is the API
+  missing.
+
 Check a loader's behaviour in its source or bytecode, never from memory, and
 add what you learn here.
 
@@ -158,6 +184,7 @@ change to a feature should land in its crate and nowhere else.
 | ----------------- | ------- | ---------------------------------------------------------- |
 | `kubers`          | binary  | The command line; wires the feature crates together.       |
 | `kubers-boost`    | feature | Makes the game load faster, from inside the game.           |
+| `kubers-bridge`   | feature | Loads Fabric mods beside NeoForge's and connects the two.   |
 | `kubers-crash`    | feature | Works out from a crash report which mod is behind it.       |
 | `kubers-fabric`   | feature | Loads Fabric mods without Fabric Loader.                    |
 | `kubers-instance` | feature | Finds the game, loader and overrides of a launcher's instance. |
@@ -168,6 +195,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-report`   | feature | Puts a diagnosis in the player's language.                 |
 | `kubers-core`     | shared  | Common types: mods, environment, diagnosis, crash.         |
 | `kubers-files`    | shared  | Writes the files kubers keeps in the game's folder.         |
+| `kubers-manifest` | shared  | Reads `fabric.mod.json` the way Fabric does.                |
 | `kubers-version`  | shared  | Versions and ranges, by Maven's rules and Fabric's.        |
 | `kubers-java`     | build   | Compiles and packs the Java parts, for build scripts only.  |
 
@@ -185,8 +213,9 @@ classes it names, and `kubers-crash` turns both into a `Crash`.
 An instance that has mods but no loader gets one from kubers, of the kind most of
 its mods need. For NeoForge, `kubers-neoforge` adds it to the command. For Fabric,
 `kubers-resolve` selects the mods, `kubers-jars` unpacks the bundled ones, and
-`kubers-fabric` adds the loader to the command. An instance with a loader keeps
-it.
+`kubers-fabric` adds the loader to the command. An instance with mods of both
+kinds gets NeoForge, with Fabric as its `Guest`: `kubers-bridge` turns the Fabric
+mods into ones that NeoForge loads. An instance with a loader keeps it.
 
 `kubers-resolve`, `kubers-crash` and `kubers-report` do no I/O, so every case
 can be tested with plain values.
@@ -203,8 +232,8 @@ can be tested with plain values.
   to its parent and then turns into the game. That needs no `unsafe`; macOS
   and Windows have no equivalent yet.
 
-`kubers-boost`, `kubers-fabric` and `kubers-neoforge` have Java in them, for what
-has to run inside the game: agents added to the game's command. Third-party jars
+`kubers-boost`, `kubers-bridge`, `kubers-fabric` and `kubers-neoforge` have Java in
+them, for what has to run inside the game: agents added to the game's command. Third-party jars
 sit in `vendor/`, each listed in its README with its origin, checksum and
 license.
 
@@ -236,6 +265,19 @@ license.
   installer lists is checked against the checksums it gives.
 - It installs into `.kubers/neoforge/<version>`, under another name until done.
 - Its agent takes the main class's place, for the same reason as Fabric's.
+
+`kubers-bridge` has two jars, for FML keeps loading and the game apart:
+
+- `kubers.bridge` is an agent that takes part in FML's loading: it finds the mods
+  and edits classes. `kubers.bridge.game` is a mod, which starts Fabric's mods and
+  passes energy and items on.
+- Everything it does is for games that have Fabric mods. One with NeoForge's alone
+  never sees it.
+- Fabric's API comes from its port, which players install. Fluids, and items that
+  are not in a container, are passed on by it.
+- `stubs/` has just the signatures of the game, NeoForge and Fabric's API that the
+  Java part calls, since none of them may be in the repository. Check a new one
+  with `javap`.
 
 `kubers-report` keeps each language in its own file implementing `Phrases`.
 Languages own whole sentences: never build one by joining translated pieces.
@@ -330,6 +372,9 @@ means the file holds more than one concern: split it by responsibility.
   API and one with mixins among them, and enter a world.
 - After changing `kubers-neoforge`, open a clean Minecraft with big mods, enter a
   world, and compare the mods' own tests with plain NeoForge.
+- After changing `kubers-bridge`, open a clean Minecraft with big mods of both
+  kinds, enter a world and connect their machines: power, items and fluids, both
+  ways. Then open one with each kind alone.
 - Open one game at a time: several at once have overheated a computer.
 - After changing `kubers-crash`, run `kubers explain` on real crash reports.
 - Never disable a test to get a change through; fix the cause.

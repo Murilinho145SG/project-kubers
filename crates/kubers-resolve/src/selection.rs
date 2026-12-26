@@ -5,7 +5,6 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use kubers_core::{Environment, Loader, Mod, ModId, ModRef, Source, Warning};
-use kubers_version::Scheme;
 
 /// The mods that load, findable by every identifier they answer to.
 #[derive(Debug)]
@@ -25,14 +24,17 @@ impl Selection {
         }
 
         let mut warnings = Vec::new();
-        let scheme = environment.loader.scheme();
-        if environment.loader == Loader::Fabric {
-            drop_strays(&mut copies, scheme);
+        for copies in copies.values_mut() {
+            // The installed loader's own copy of a mod needs no adapting.
+            if copies.iter().any(|each| each.loader == environment.loader) {
+                copies.retain(|each| each.loader == environment.loader);
+            }
         }
+        drop_strays(&mut copies);
         let mods: Vec<_> = copies
             .into_values()
             .filter_map(|copies| {
-                let (used, others) = take_newest(copies, scheme)?;
+                let (used, others) = take_newest(copies)?;
                 // Mods bundling the same library is how things should be;
                 // only copies the player put there are worth a word.
                 let ignored: Vec<_> = others
@@ -82,15 +84,18 @@ impl Selection {
     }
 }
 
-/// Drops the mods whose jar came inside one that does not load, as Fabric
-/// does. Dropping one may let an older copy load, and so on.
-fn drop_strays(copies: &mut BTreeMap<ModId, Vec<Mod>>, scheme: Scheme) {
+/// Drops the Fabric mods whose jar came inside one that does not load, as
+/// Fabric does. Dropping one may let an older copy load, and so on.
+fn drop_strays(copies: &mut BTreeMap<ModId, Vec<Mod>>) {
     loop {
         let loaded: HashSet<_> = copies
             .values()
-            .filter_map(|copies| newest(copies, scheme).map(|index| copies[index].source.clone()))
+            .filter_map(|copies| newest(copies).map(|index| copies[index].source.clone()))
             .collect();
-        let is_stray = |each: &Mod| around(&each.source).is_some_and(|it| !loaded.contains(&it));
+        let is_stray = |each: &Mod| {
+            each.loader == Loader::Fabric
+                && around(&each.source).is_some_and(|it| !loaded.contains(&it))
+        };
         // Those closest to the folder come first, for they settle the rest.
         let Some(depth) = copies
             .values()
@@ -116,7 +121,8 @@ fn around(source: &Source) -> Option<Source> {
     })
 }
 
-fn newest(copies: &[Mod], scheme: Scheme) -> Option<usize> {
+fn newest(copies: &[Mod]) -> Option<usize> {
+    let scheme = copies.first()?.loader.scheme();
     (0..copies.len()).reduce(|newest, index| {
         let order = scheme.compare(&copies[index].version, &copies[newest].version);
         if order == Some(Ordering::Greater) {
@@ -127,8 +133,8 @@ fn newest(copies: &[Mod], scheme: Scheme) -> Option<usize> {
     })
 }
 
-fn take_newest(mut copies: Vec<Mod>, scheme: Scheme) -> Option<(Mod, Vec<Mod>)> {
-    let newest = newest(&copies, scheme)?;
+fn take_newest(mut copies: Vec<Mod>) -> Option<(Mod, Vec<Mod>)> {
+    let newest = newest(&copies)?;
     Some((copies.remove(newest), copies))
 }
 

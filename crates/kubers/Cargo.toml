@@ -9,6 +9,7 @@ publish.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 kubers-boost.workspace = true
+kubers-bridge.workspace = true
 kubers-core.workspace = true
 kubers-crash.workspace = true
 kubers-fabric.workspace = true

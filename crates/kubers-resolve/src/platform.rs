@@ -3,11 +3,11 @@
 use kubers_core::{Environment, Loader, ModId, Platform};
 use kubers_version::VersionRange;
 
-/// The part of the game an identifier stands for.
+/// The part of the game an identifier stands for, to a mod for `loader`.
 pub(crate) fn named(id: &ModId, loader: Loader) -> Option<Platform> {
     match (id.as_str(), loader) {
         ("minecraft", _) => Some(Platform::Minecraft),
-        ("neoforge", Loader::NeoForge) | ("fabricloader", Loader::Fabric) => {
+        ("neoforge", Loader::NeoForge) | ("fabricloader" | "fabric_loader", Loader::Fabric) => {
             Some(Platform::Loader(loader))
         }
         _ => None,
@@ -23,7 +23,7 @@ pub(crate) fn is_unchecked(id: &ModId, loader: Loader) -> bool {
 pub(crate) fn version(platform: Platform, environment: &Environment) -> &str {
     match platform {
         Platform::Minecraft => &environment.minecraft,
-        Platform::Loader(_) => &environment.loader_version,
+        Platform::Loader(loader) => environment.version_of(loader).unwrap_or_default(),
     }
 }
 

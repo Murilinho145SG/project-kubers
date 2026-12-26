@@ -19,13 +19,15 @@ public final class LoadedMod implements ModContainer {
     private final Manifest manifest;
     private final List<Path> roots;
     private final ModOrigin origin;
+    private final String mixin;
     private LoadedMod parent;
     private final List<ModContainer> children = new ArrayList<>();
 
-    private LoadedMod(Manifest manifest, List<Path> roots, ModOrigin origin) {
+    private LoadedMod(Manifest manifest, List<Path> roots, ModOrigin origin, String mixin) {
         this.manifest = manifest;
         this.roots = roots;
         this.origin = origin;
+        this.mixin = mixin;
     }
 
     /** Opens a mod's jar, which stays open for as long as the game runs. */
@@ -34,7 +36,7 @@ public final class LoadedMod implements ModContainer {
             FileSystem jar = FileSystems.newFileSystem(planned.path());
             Path root = jar.getRootDirectories().iterator().next();
             Manifest manifest = Manifest.parse(Files.readString(root.resolve("fabric.mod.json")));
-            return new LoadedMod(manifest, List.of(root), new Origin(planned));
+            return new LoadedMod(manifest, List.of(root), new Origin(planned), planned.mixin());
         } catch (IOException error) {
             throw new UncheckedIOException("cannot open " + planned.jar(), error);
         }
@@ -42,13 +44,18 @@ public final class LoadedMod implements ModContainer {
 
     /** Something that is there without a jar of its own. */
     public static LoadedMod builtin(Manifest manifest, List<Path> roots) {
-        return new LoadedMod(manifest, roots, new Origin(new Plan.PlannedMod(null, null, null)));
+        return new LoadedMod(manifest, roots, new Origin(new Plan.PlannedMod(null, null, null, null)), null);
     }
 
     /** Notes that this mod came inside another. */
     public void cameWith(LoadedMod other) {
         parent = other;
         other.children.add(this);
+    }
+
+    /** The version of Mixin whose ways it was made for. */
+    public String mixin() {
+        return mixin;
     }
 
     /** Its identifier. */

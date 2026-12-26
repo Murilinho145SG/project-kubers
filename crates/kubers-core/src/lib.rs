@@ -8,7 +8,7 @@ mod mods;
 
 pub use crash::{ClassHolders, Crash, Culprit, Finding, Holder};
 pub use diagnosis::{Demand, Diagnosis, ModRef, Platform, Problem, Remedy, Warning};
-pub use environment::{Environment, Loader, Side, Waiver};
+pub use environment::{Environment, Guest, Loader, Side, Waiver};
 pub use mods::{
     Dependency, DependencyKind, ForeignJar, Mod, ModFolder, ModId, Source, UnreadableJar,
 };

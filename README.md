@@ -3,9 +3,9 @@
 A Minecraft mod loader, written in Rust, that tells players what is wrong
 in words they can act on, instead of a stack trace.
 
-It loads Fabric and NeoForge mods by itself, from Minecraft 26.1 on. For
-everything else it works beside NeoForge (Minecraft 1.20.5 or newer) or Fabric Loader, before and
-after the game runs.
+It loads Fabric and NeoForge mods by itself, from Minecraft 26.1 on, and on
+26.1.2 both in the same game. For everything else it works beside NeoForge
+(Minecraft 1.20.5 or newer) or Fabric Loader, before and after the game runs.
 
 ## Before the game opens
 
@@ -55,8 +55,12 @@ kubers explain ./crash-reports/crash.txt
 
 With `kubers run` as the wrapper command, an instance of plain Minecraft 26.1 or
 newer needs no mod loader: put Fabric or NeoForge mods in its `mods` folder and
-play. Mods that need Fabric API still need it there too. The two kinds do not
-run together yet: kubers loads the kind that most of the mods are.
+play. Mods that need Fabric API still need it there too.
+
+On Minecraft 26.1.2 the two kinds also run together, and work with each other:
+power, items and fluids go from the machines of one to those of the other. Put
+[Forgified Fabric API](https://modrinth.com/mod/forgified-fabric-api) in the
+folder instead of Fabric API.
 
 NeoForge mods need NeoForge's own code. The first time, kubers downloads it and
 puts it together with your copy of the game, in `.kubers`. This works with

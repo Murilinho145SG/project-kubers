@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use kubers_core::{Mod, ModId, Side, Source};
+use kubers_core::{Loader, Mod, ModId, Side, Source};
 use tempfile::TempDir;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
@@ -76,6 +76,7 @@ impl Game {
             id: ModId::new(id),
             name: id.into(),
             version: "1.0.0".into(),
+            loader: Loader::Fabric,
             source: Source {
                 file: "example.jar".into(),
                 inside: inside.iter().map(|&path| path.into()).collect(),

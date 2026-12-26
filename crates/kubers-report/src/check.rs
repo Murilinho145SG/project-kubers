@@ -1,8 +1,18 @@
 //! The words for what is wrong before the game opens.
 
-use kubers_core::{Demand, Platform, Problem, Remedy, Warning};
+use kubers_core::{Demand, ModId, Platform, Problem, Remedy, Warning};
 
 use crate::{NAMED_AT_MOST, Report};
+
+/// What a player finds a missing mod under. Most go by their identifier, but
+/// searching for this one's leads to Fabric API itself, which is no use to
+/// `NeoForge`.
+fn known_as(id: &ModId) -> &str {
+    match id.as_str() {
+        "fabric_api" => "Forgified Fabric API",
+        id => id,
+    }
+}
 
 impl Report {
     pub(crate) fn problem(&mut self, problem: &Problem) {
@@ -14,13 +24,14 @@ impl Report {
                 remedy,
                 blocked,
             } => {
-                self.title(&phrases.missing(id.as_str()));
+                let name = known_as(id);
+                self.title(&phrases.missing(name));
                 self.demands(demands, *blocked);
                 match remedy {
                     Remedy::Install(range) => {
-                        self.download(id.as_str(), &self.versions(range));
+                        self.download(name, &self.versions(range));
                     }
-                    Remedy::NoneFits => self.advice(&phrases.none_fits(id.as_str())),
+                    Remedy::NoneFits => self.advice(&phrases.none_fits(name)),
                 }
             }
             Problem::WrongVersion {

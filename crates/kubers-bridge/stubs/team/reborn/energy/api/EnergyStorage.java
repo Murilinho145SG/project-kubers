@@ -1,0 +1,22 @@
+package team.reborn.energy.api;
+
+import net.fabricmc.fabric.api.lookup.v1.block.BlockApiLookup;
+import net.fabricmc.fabric.api.lookup.v1.item.ItemApiLookup;
+import net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext;
+import net.fabricmc.fabric.api.transfer.v1.transaction.TransactionContext;
+import net.minecraft.core.Direction;
+
+public interface EnergyStorage {
+    BlockApiLookup<EnergyStorage, Direction> SIDED = Absent.value();
+    ItemApiLookup<EnergyStorage, ContainerItemContext> ITEM = Absent.value();
+    default boolean supportsInsertion() {
+        return true;
+    }
+    long insert(long maxAmount, TransactionContext transaction);
+    default boolean supportsExtraction() {
+        return true;
+    }
+    long extract(long maxAmount, TransactionContext transaction);
+    long getAmount();
+    long getCapacity();
+}

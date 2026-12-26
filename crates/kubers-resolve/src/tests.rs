@@ -1,4 +1,4 @@
-use kubers_core::{Loader, Mod, Side, Source, UnreadableJar};
+use kubers_core::{Guest, Loader, Mod, Side, Source, UnreadableJar};
 use kubers_version::Scheme;
 
 use super::*;
@@ -8,6 +8,7 @@ fn environment() -> Environment {
         minecraft: "1.21.1".into(),
         loader: Loader::NeoForge,
         loader_version: "21.1.224".into(),
+        guest: None,
         side: Side::Client,
         waivers: Vec::new(),
     }
@@ -32,6 +33,7 @@ fn module(id: &str, version: &str, needs: &[(&str, &str)]) -> Mod {
         id: ModId::new(id),
         name: id.to_uppercase(),
         version: version.into(),
+        loader: Loader::NeoForge,
         source: Source {
             file: format!("{id}-{version}.jar"),
             inside: Vec::new(),
@@ -330,11 +332,70 @@ fn fabric_loads_no_mod_from_inside_one_that_is_left_out() {
             loader,
             ..environment()
         };
-        select(mods(), &environment)
+        let mut mods = mods();
+        for each in &mut mods {
+            each.loader = loader;
+        }
+        select(mods, &environment)
             .into_iter()
             .map(|each| each.version)
             .collect::<Vec<_>>()
     };
     assert_eq!(parts(Loader::Fabric), ["2.0", "1.0"]);
     assert_eq!(parts(Loader::NeoForge), ["2.0", "9.0"]);
+}
+
+/// `NeoForge` with Fabric mods beside its own.
+fn mixed() -> Environment {
+    Environment {
+        guest: Some(Guest {
+            loader: Loader::Fabric,
+            version: "0.19.5".into(),
+        }),
+        ..environment()
+    }
+}
+
+fn fabric(mut each: Mod) -> Mod {
+    each.loader = Loader::Fabric;
+    each
+}
+
+#[test]
+fn fabric_mods_beside_neoforges_need_the_port_of_their_api() {
+    let check = |mods| {
+        let folder = ModFolder {
+            mods,
+            ..ModFolder::default()
+        };
+        diagnose(folder, &mixed()).problems
+    };
+    let part = ("fabric_transfer_api_v1", "[5,)");
+    let mods = vec![
+        module("powah", "7", &[("neoforge", "[21.1,)")]),
+        fabric(module("energy", "5", &[part, ("fabric_api", "[0.1,)")])),
+        fabric(module("reborn", "6", &[])),
+        fabric(module("drawers", "5", &[part])),
+    ];
+    let problems = check(mods.clone());
+    let [Problem::Missing { id, demands, .. }] = &problems[..] else {
+        panic!("{problems:?}");
+    };
+    assert_eq!(id.as_str(), "fabric_api");
+    assert_eq!(ids(demands), ["drawers", "energy", "reborn"]);
+
+    let api = module("fabric_api", "0.155", &[]);
+    let part = module("fabric_transfer_api_v1", "8", &[]);
+    assert_eq!(check([mods, vec![api, part]].concat()).len(), 0);
+}
+
+#[test]
+fn a_mod_there_for_both_loaders_is_taken_from_the_installed_one() {
+    let mods = vec![
+        fabric(module("library", "2.0", &[])),
+        module("library", "1.0", &[]),
+    ];
+    let selected = select(mods, &mixed());
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[0].loader, Loader::NeoForge);
 }

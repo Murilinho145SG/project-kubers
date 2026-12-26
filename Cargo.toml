@@ -23,6 +23,7 @@ toml = "1"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 kubers-boost = { path = "crates/kubers-boost" }
+kubers-bridge = { path = "crates/kubers-bridge" }
 kubers-core = { path = "crates/kubers-core" }
 kubers-crash = { path = "crates/kubers-crash" }
 kubers-fabric = { path = "crates/kubers-fabric" }
@@ -31,6 +32,7 @@ kubers-instance = { path = "crates/kubers-instance" }
 kubers-jars = { path = "crates/kubers-jars" }
 kubers-java = { path = "crates/kubers-java" }
 kubers-launch = { path = "crates/kubers-launch" }
+kubers-manifest = { path = "crates/kubers-manifest" }
 kubers-neoforge = { path = "crates/kubers-neoforge" }
 kubers-report = { path = "crates/kubers-report" }
 kubers-resolve = { path = "crates/kubers-resolve" }

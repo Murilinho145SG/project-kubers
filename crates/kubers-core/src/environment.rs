@@ -57,6 +57,15 @@ pub struct Waiver {
     pub on: ModId,
 }
 
+/// A loader whose mods load too, though another one is installed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Guest {
+    /// The loader they are made for.
+    pub loader: Loader,
+    /// The version it passes for to them.
+    pub version: String,
+}
+
 /// The game the mods are meant to run in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Environment {
@@ -66,8 +75,30 @@ pub struct Environment {
     pub loader: Loader,
     /// The loader's version, such as `21.1.224`.
     pub loader_version: String,
+    /// The other loader whose mods load along with the installed one's.
+    pub guest: Option<Guest>,
     /// The side being started.
     pub side: Side,
     /// The dependencies the player told the loader to disregard.
     pub waivers: Vec<Waiver>,
+}
+
+impl Environment {
+    /// The loaders whose mods load, in the order that a jar made for
+    /// several goes by.
+    #[must_use]
+    pub fn loaders(&self) -> Vec<Loader> {
+        let guest = self.guest.iter().map(|guest| guest.loader);
+        [self.loader].into_iter().chain(guest).collect()
+    }
+
+    /// The version of a loader, if mods for it load.
+    #[must_use]
+    pub fn version_of(&self, loader: Loader) -> Option<&str> {
+        if loader == self.loader {
+            return Some(&self.loader_version);
+        }
+        let guest = self.guest.as_ref()?;
+        (loader == guest.loader).then_some(&guest.version)
+    }
 }

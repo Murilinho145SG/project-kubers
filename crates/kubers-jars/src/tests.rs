@@ -21,7 +21,7 @@ fn read(loader: Loader, jars: &[(&str, Vec<u8>)]) -> ModFolder {
     for (name, bytes) in jars {
         fs::write(folder.path().join(name), bytes).unwrap();
     }
-    read_folder(folder.path(), loader).unwrap()
+    read_folder(folder.path(), loader, None).unwrap()
 }
 
 fn neoforge(manifest: &str) -> Vec<u8> {
@@ -192,7 +192,7 @@ fn classes_are_traced_to_their_mod_even_from_a_bundled_library() {
         "NoPackage",
     ];
     let wanted = wanted.map(str::to_owned).into();
-    let holders = find_holders(folder.path(), Loader::NeoForge, &wanted).unwrap();
+    let holders = find_holders(folder.path(), &[Loader::NeoForge], &wanted).unwrap();
 
     let found = |class: &str| {
         holders
@@ -224,7 +224,11 @@ fn bundled_mods_are_unpacked_once_and_cleaned_up_after() {
     fs::create_dir_all(&into).unwrap();
     fs::write(into.join("gone-00000000.jar"), "").unwrap();
 
-    let mods = || read_folder(folder.path(), Loader::Fabric).unwrap().mods;
+    let mods = || {
+        read_folder(folder.path(), Loader::Fabric, None)
+            .unwrap()
+            .mods
+    };
     let unpacked = unpack(folder.path(), mods(), &into).unwrap();
     let find = |id: &str| {
         let (_, jar) = unpacked
@@ -241,21 +245,94 @@ fn bundled_mods_are_unpacked_once_and_cleaned_up_after() {
 }
 
 #[test]
-fn the_loader_most_mods_need_is_found() {
+fn the_loaders_that_mods_need_are_found() {
     let folder = TempDir::new().unwrap();
     let write = |name: &str, manifests: &[&str]| {
         let files: Vec<_> = manifests.iter().map(|&path| (path, &b"{}"[..])).collect();
         fs::write(folder.path().join(name), jar(&files)).unwrap();
     };
-    assert_eq!(main_loader(folder.path()).unwrap(), None);
+    assert_eq!(needed_loaders(folder.path()).unwrap(), []);
     // Made for both, so it says nothing.
     for name in ["a.jar", "b.jar"] {
         write(name, &["fabric.mod.json", "META-INF/neoforge.mods.toml"]);
     }
-    assert_eq!(main_loader(folder.path()).unwrap(), None);
+    assert_eq!(needed_loaders(folder.path()).unwrap(), []);
     write("c.jar", &["META-INF/neoforge.mods.toml"]);
-    assert_eq!(main_loader(folder.path()).unwrap(), Some(Loader::NeoForge));
+    assert_eq!(needed_loaders(folder.path()).unwrap(), [Loader::NeoForge]);
     write("d.jar", &["fabric.mod.json"]);
     write("e.jar", &["fabric.mod.json"]);
-    assert_eq!(main_loader(folder.path()).unwrap(), Some(Loader::Fabric));
+    assert_eq!(
+        needed_loaders(folder.path()).unwrap(),
+        [Loader::Fabric, Loader::NeoForge]
+    );
+}
+
+#[test]
+fn mods_of_two_loaders_are_read_side_by_side() {
+    let guest = |id: &str, more: &str| {
+        let manifest = format!(r#"{{"id":"{id}","version":"1.0.0"{more}}}"#);
+        manifest.into_bytes()
+    };
+    let inner = jar(&[(fabric::PATH, &guest("some-library", ""))]);
+    let folder = TempDir::new().unwrap();
+    let write = |name: &str, bytes: Vec<u8>| fs::write(folder.path().join(name), bytes).unwrap();
+    write(
+        "guest.jar",
+        jar(&[
+            (
+                fabric::PATH,
+                &guest(
+                    "guest",
+                    r#","depends":{"fabric-api":"*"},"jars":[{"file":"inner.jar"}]"#,
+                ),
+            ),
+            ("inner.jar", &inner),
+        ]),
+    );
+    write(
+        "api.jar",
+        neoforge(
+            r#"
+            [[mods]]
+            modId = "fabric_api"
+            [modproperties.fabric_api]
+            "fabric:provides" = ["fabric-api-base"]
+            "#,
+        ),
+    );
+    // One made for both is the installed loader's.
+    write(
+        "both.jar",
+        jar(&[
+            (fabric::PATH, &guest("both", "")),
+            (neoforge::PATH, b"[[mods]]\nmodId = \"both\""),
+        ]),
+    );
+
+    let found = read_folder(folder.path(), Loader::NeoForge, Some(Loader::Fabric)).unwrap();
+    assert!(found.foreign.is_empty());
+    let mut mods: Vec<_> = found
+        .mods
+        .iter()
+        .map(|each| (each.id.as_str(), each.loader))
+        .collect();
+    mods.sort_unstable();
+    assert_eq!(
+        mods,
+        [
+            ("both", Loader::NeoForge),
+            ("fabric_api", Loader::NeoForge),
+            ("guest", Loader::Fabric),
+            ("some_library", Loader::Fabric),
+        ]
+    );
+    let find = |id: &str| found.mods.iter().find(|each| each.id.as_str() == id);
+    assert_eq!(
+        find("guest").unwrap().dependencies[0].id.as_str(),
+        "fabric_api"
+    );
+    assert_eq!(
+        find("fabric_api").unwrap().provides,
+        [ModId::new("fabric_api_base")]
+    );
 }

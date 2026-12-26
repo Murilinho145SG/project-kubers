@@ -79,10 +79,14 @@ pub fn render(diagnosis: &Diagnosis, environment: &Environment, language: Langua
         text: String::new(),
         phrases,
     };
+    let guest = match &environment.guest {
+        Some(guest) => format!(" + {}", guest.loader),
+        None => String::new(),
+    };
     report.line(
         0,
         &format!(
-            "Minecraft {} · {} {} · {}",
+            "Minecraft {} · {} {}{guest} · {}",
             environment.minecraft,
             environment.loader,
             environment.loader_version,

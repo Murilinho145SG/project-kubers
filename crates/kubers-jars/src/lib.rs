@@ -56,43 +56,68 @@ enum Jar {
 pub use classes::find_holders;
 pub use unpack::{UnpackError, unpack};
 
-/// Finds which loader most of a folder's mods are made for, counting only
-/// those that leave no choice.
+/// Finds the loaders that a folder's mods are made for, the one that most
+/// need first, going only by the mods that leave no choice.
 ///
 /// # Errors
 ///
 /// Fails when the folder itself cannot be listed.
-pub fn main_loader(folder: &Path) -> Result<Option<Loader>, ReadFolderError> {
+pub fn needed_loaders(folder: &Path) -> Result<Vec<Loader>, ReadFolderError> {
     let jars = list_jars(folder)?;
     let loaders = on_every_core(&jars, |jar| {
         // One that cannot be read has its place in the report on the mods.
         Archive::open(jar).map_or_default(|archive| manifest::loaders(&archive))
     });
-    let mut count = BTreeMap::new();
+    let mut count: BTreeMap<_, usize> = BTreeMap::new();
     for loaders in loaders {
         if let [loader] = loaders[..] {
-            *count.entry(loader).or_insert(0) += 1;
+            *count.entry(loader).or_default() += 1;
         }
     }
-    Ok(count
-        .into_iter()
-        .max_by_key(|(_, mods): &(_, usize)| *mods)
-        .map(|(loader, _)| loader))
+    let mut needed: Vec<_> = count.into_iter().collect();
+    needed.sort_by_key(|(_, mods)| std::cmp::Reverse(*mods));
+    Ok(needed.into_iter().map(|(loader, _)| loader).collect())
 }
 
-/// Reads every jar of a mods folder for the loader installed.
+/// Reads every jar of a mods folder for the loaders whose mods load: the
+/// installed one, and any that it has as a guest. A jar made for several is
+/// read for the first of them.
+///
+/// With a guest, identifiers have `_` for every `-`: `NeoForge` allows no
+/// other, and mods have to find each other by them.
 ///
 /// Jars that cannot be read are reported in the result, not as an error.
 ///
 /// # Errors
 ///
 /// Fails when the folder itself cannot be listed.
-pub fn read_folder(folder: &Path, loader: Loader) -> Result<ModFolder, ReadFolderError> {
+pub fn read_folder(
+    folder: &Path,
+    installed: Loader,
+    guest: Option<Loader>,
+) -> Result<ModFolder, ReadFolderError> {
     let jars = list_jars(folder)?;
-    Ok(gather(
-        on_every_core(&jars, |jar| read_jar(jar, loader)),
-        loader,
-    ))
+    let loaders: Vec<_> = [installed].into_iter().chain(guest).collect();
+    let mut found = gather(
+        on_every_core(&jars, |jar| read_jar(jar, &loaders)),
+        installed,
+    );
+    if guest.is_some() {
+        found.mods.iter_mut().for_each(share_names);
+    }
+    Ok(found)
+}
+
+/// Makes a mod answer to the names that mods for another loader can use.
+fn share_names(each: &mut Mod) {
+    let shared = |id: &ModId| ModId::new(id.as_str().replace('-', "_"));
+    each.id = shared(&each.id);
+    for id in &mut each.provides {
+        *id = shared(id);
+    }
+    for dependency in &mut each.dependencies {
+        dependency.id = shared(&dependency.id);
+    }
 }
 
 fn list_jars(folder: &Path) -> Result<Vec<PathBuf>, ReadFolderError> {
@@ -176,9 +201,9 @@ fn gather(jars: Vec<Jar>, loader: Loader) -> ModFolder {
     folder
 }
 
-fn read_jar(path: &Path, loader: Loader) -> Jar {
+fn read_jar(path: &Path, loaders: &[Loader]) -> Jar {
     let file = file_name(path);
-    match try_read_jar(path, &file, loader) {
+    match try_read_jar(path, &file, loaders) {
         Ok(jar) => jar,
         Err(error) => Jar::Unreadable(UnreadableJar {
             file,
@@ -187,14 +212,14 @@ fn read_jar(path: &Path, loader: Loader) -> Jar {
     }
 }
 
-fn try_read_jar(path: &Path, file: &str, loader: Loader) -> Result<Jar, JarError> {
+fn try_read_jar(path: &Path, file: &str, among: &[Loader]) -> Result<Jar, JarError> {
     let mut archive = Archive::open(path)?;
     let source = Source {
         file: file.to_owned(),
         inside: Vec::new(),
     };
     let mut contents = JarContents::default();
-    let found = read_mods(&mut archive, &source, loader, &mut contents)?;
+    let found = read_mods(&mut archive, &source, among, &mut contents)?;
 
     let loaders = manifest::loaders(&archive);
     Ok(if found {
@@ -211,14 +236,15 @@ fn try_read_jar(path: &Path, file: &str, loader: Loader) -> Result<Jar, JarError
     })
 }
 
-/// Adds what an archive and the ones inside it declare for the loader, and
-/// tells whether there was anything.
+/// Adds what an archive and the ones inside it declare for the loaders,
+/// and tells whether there was anything.
 fn read_mods(
     archive: &mut Archive,
     source: &Source,
-    loader: Loader,
+    loaders: &[Loader],
     contents: &mut JarContents,
 ) -> Result<bool, JarError> {
+    let loader = manifest::choose(archive, loaders);
     let JarManifest {
         declared,
         brings_language,
@@ -227,11 +253,12 @@ fn read_mods(
     contents.brings_language |= brings_language;
 
     let mut found = is_library || !declared.mods.is_empty();
+    let loaders = manifest::inside(loader, loaders);
     for path in &declared.bundled {
         let mut inner = archive.open_inner(path)?;
         let mut source = source.clone();
         source.inside.push(path.clone());
-        read_mods(&mut inner, &source, loader, contents)?;
+        read_mods(&mut inner, &source, loaders, contents)?;
         found = true;
     }
     contents.declared.push(declared);
