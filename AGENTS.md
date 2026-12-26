@@ -97,6 +97,9 @@ What loading time teaches:
   list from the threads that read datapacks, and at times ATM11's world does not
   open. A method like that can be made `synchronized` only if it waits for
   nothing else.
+- Before Java's own fix, resolving modules took it time cubic in the number of
+  automatic ones: 6 to 21 s with ATM10's 490 mods, on Java 21, and different on
+  every run. Timings of whole loads mean little until that is out of the way.
 - ModernFix for 1.21.1 already puts off each block's shapes until they are
   needed. Working them out ahead of time, even on workers, only loses time.
 - In play, a tick of a big ATM10 base takes 40 to 50 ms, and all other

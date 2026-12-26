@@ -125,6 +125,21 @@ fn a_mod_that_fails_does_so_just_as_without_kubers() {
 }
 
 #[test]
+fn mods_see_the_same_mods_for_less_work() {
+    let game = Game::build();
+    for java in javas() {
+        let [plain, boosted] = game.run_on(&java, &["modules"]);
+        let (graph, _) = plain.split_once("frugal=").unwrap();
+        assert!(
+            graph.contains("named=[java.base, mod0, mod1, mod10,"),
+            "{graph}"
+        );
+        // Java itself is frugal from some version on.
+        assert_eq!(boosted, format!("{graph}frugal=true\n"), "{java}");
+    }
+}
+
+#[test]
 fn blocks_that_another_mod_leaves_for_later_are_not_prepared() {
     // What ModernFix does: the loop finds no states to go through.
     let file = "NeoForgeRegistryCallbacks.java";

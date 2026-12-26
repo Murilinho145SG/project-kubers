@@ -20,6 +20,8 @@ public class Game {
             list(arguments[1]);
         } else if (arguments[0].equals("access")) {
             access();
+        } else if (arguments[0].equals("modules")) {
+            Modules.resolve();
         } else {
             bake(arguments);
         }

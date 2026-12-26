@@ -2,6 +2,7 @@ package kubers.boost.edit;
 
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
+import java.lang.instrument.UnmodifiableClassException;
 import java.security.ProtectionDomain;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -28,6 +29,9 @@ public final class GameEdits implements ClassFileTransformer {
     private static final String ACCESS_ENGINE = "net/neoforged/accesstransformer/api/AccessTransformerEngine";
     private static final String CONTAINS_TARGET = "(Lorg/objectweb/asm/Type;)Z";
 
+    private static final String MODULE_RESOLVER = "java/lang/module/Resolver";
+    private static final String MAP = "java/util/Map";
+
     private interface Edit {
         /** Gives the change to make to a class, or null to leave it alone. */
         Change on(ClassOutline outline, ClassLoader loader);
@@ -38,6 +42,7 @@ public final class GameEdits implements ClassFileTransformer {
     }
 
     private static final Map<String, Edit> EDITS = Map.of(
+            MODULE_RESOLVER, GameEdits::finishModulesOnce,
             PACK, GameEdits::listZipsOnce,
             "net/neoforged/neoforge/registries/NeoForgeRegistryCallbacks$BlockCallbacks",
                     GameEdits::prepareBlocksOnWorkers,
@@ -46,9 +51,15 @@ public final class GameEdits implements ClassFileTransformer {
 
     private GameEdits() {}
 
-    /** Edits classes from here on. */
-    public static void install(Instrumentation instrumentation) {
-        instrumentation.addTransformer(new GameEdits());
+    /** Edits classes from here on, and the one that Java itself has loaded by now. */
+    public static void install(Instrumentation instrumentation) throws ClassNotFoundException {
+        instrumentation.addTransformer(new GameEdits(), true);
+        Class<?> resolver = Class.forName(MODULE_RESOLVER.replace('/', '.'), false, null);
+        try {
+            instrumentation.retransformClasses(resolver);
+        } catch (UnmodifiableClassException | RuntimeException | LinkageError error) {
+            System.err.println("kubers: left " + MODULE_RESOLVER + " as it was: " + error);
+        }
     }
 
     @Override
@@ -73,6 +84,24 @@ public final class GameEdits implements ClassFileTransformer {
             System.err.println("kubers: left " + name + " as it was: " + error);
             return null;
         }
+    }
+
+    /**
+     * The last thing {@code makeGraph} goes through is what each module reads. Versions of Java that
+     * already leave some out do not call {@code values} for it.
+     */
+    private static Change finishModulesOnce(ClassOutline outline, ClassLoader loader) {
+        int last = 3;
+        if (outline.countCalls("makeGraph", MAP, "values") != last) {
+            return null;
+        }
+        return replacing("makeGraph", (code, call) -> {
+            if (!call.is(MAP, "values") || call.nth() != last) {
+                return false;
+            }
+            helper(code, "ModuleGraph", "unfinished", "(L" + MAP + ";)Ljava/util/Collection;");
+            return true;
+        });
     }
 
     /**

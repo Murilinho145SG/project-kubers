@@ -54,7 +54,8 @@ kubers explain ./crash-reports/crash.txt
 
 `kubers run` also makes the game load faster, on Minecraft 1.21.1 or newer with
 NeoForge: it stops the game from reading through every mod's files again and
-again, and prepares the blocks of different mods at the same time. The mods and
+again, prepares the blocks of different mods at the same time, and spares Java
+from comparing every mod with all others. The mods and
 the instance are not changed. `kubers run --no-boost --` turns it off.
 
 Every command takes `--lang en|pt`; the system's language is the default.

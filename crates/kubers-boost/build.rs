@@ -52,7 +52,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     add(
         &mut jar,
         "META-INF/MANIFEST.MF",
-        b"Manifest-Version: 1.0\nPremain-Class: kubers.boost.Agent\n",
+        b"Manifest-Version: 1.0\nPremain-Class: kubers.boost.Agent\nCan-Retransform-Classes: true\n",
     )?;
     add_classes(&mut jar, &classes, "kubers/boost")?;
     add(&mut jar, "editor.jar", &fs::read(editor)?)?;
