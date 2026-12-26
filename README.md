@@ -7,6 +7,8 @@ It loads Fabric and NeoForge mods by itself, from Minecraft 26.1 on, and on
 26.1.2 both in the same game. For everything else it works beside NeoForge
 (Minecraft 1.20.5 or newer) or Fabric Loader, before and after the game runs.
 
+kubers is young: expect rough edges, and keep backups of your worlds.
+
 ## Before the game opens
 
 `kubers check` says what keeps the mods from running together:
@@ -90,4 +92,18 @@ cargo build --release   # target/release/kubers
 Tested on Linux. On Windows and macOS, stopping the game from the launcher may
 stop kubers but leave the game open.
 
-See [AGENTS.md](AGENTS.md) for how the project is built.
+## Contributing
+
+[AGENTS.md](AGENTS.md) holds the rules of the project: how it is divided, what
+is known about the loaders, and what has to pass before a commit.
+
+## License
+
+kubers is free software under the
+[GNU Lesser General Public License](LICENSE), version 2.1 or, at your option,
+any later version. The libraries in `vendor/` keep their own licenses, listed in
+[their README](vendor/README.md).
+
+kubers is not made by, or affiliated with, Mojang, Microsoft, NeoForged or
+FabricMC. No code of Minecraft or NeoForge is in this repository, only outlines
+of the parts that kubers calls.

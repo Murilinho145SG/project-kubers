@@ -289,6 +289,8 @@ one must become a problem in the report, not an error that stops the check.
 
 Cargo workspace (resolver 3, edition 2024); every crate lives in `crates/`.
 
+- kubers is under LGPL-2.1-or-later. Take code from others only when its license
+  allows that, and list it in `vendor/README.md`.
 - Shared metadata is inherited with `x.workspace = true`.
 - Every dependency is declared once in the root `[workspace.dependencies]` and
   pulled in with `dep.workspace = true`.
