@@ -38,6 +38,9 @@ public abstract class BlockBehaviour {
     protected void neighborChanged(
             BlockState state, Level level, BlockPos pos, Block by, Orientation orientation, boolean moved) {}
 
+    protected void affectNeighborsAfterRemoval(
+            BlockState state, ServerLevel level, BlockPos pos, boolean moved) {}
+
     protected BlockState rotate(BlockState state, Rotation rotation) {
         return null;
     }

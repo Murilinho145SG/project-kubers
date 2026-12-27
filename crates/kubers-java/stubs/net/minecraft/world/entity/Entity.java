@@ -48,6 +48,16 @@ public abstract class Entity {
 
     public final void discard() {}
 
+    public void onRemoval(RemovalReason reason) {}
+
+    public enum RemovalReason {
+        KILLED;
+
+        public boolean shouldDestroy() {
+            return false;
+        }
+    }
+
     public boolean isAlive() {
         return false;
     }
