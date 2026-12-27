@@ -1,8 +1,10 @@
-//! `mod.toml`, where a mod says what it is and which blocks it adds.
+//! `mod.toml`, where a mod says what it is and what it adds.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+
+use crate::data::{Drop, Recipe};
 
 pub(crate) const PATH: &str = "mod.toml";
 
@@ -20,6 +22,58 @@ pub(crate) struct Manifest {
     pub(crate) description: String,
     #[serde(default)]
     pub(crate) blocks: BTreeMap<String, Block>,
+    #[serde(default)]
+    pub(crate) items: BTreeMap<String, Item>,
+    #[serde(default)]
+    pub(crate) recipes: Vec<Recipe>,
+    #[serde(default)]
+    pub(crate) commands: BTreeMap<String, Command>,
+}
+
+/// Something that players can write after a slash.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Command {
+    /// Whether only operators may use it.
+    #[serde(default)]
+    pub(crate) op: bool,
+}
+
+/// An item that a mod adds, besides those of its blocks.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Item {
+    pub(crate) name: Name,
+    /// How many fit in one slot, from 1 to 99.
+    #[serde(default = "full_stack")]
+    pub(crate) stack: u8,
+    /// Whether the mod does something when a player uses it.
+    #[serde(default)]
+    pub(crate) usable: bool,
+    pub(crate) food: Option<Food>,
+    /// Whether it glints like something enchanted.
+    #[serde(default)]
+    pub(crate) glint: bool,
+    /// What is written below its name.
+    pub(crate) tooltip: Option<Name>,
+}
+
+/// What comes of eating an item.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Food {
+    /// In half drumsticks: bread has 5.
+    pub(crate) hunger: u8,
+    /// How long that lasts, in the same measure: bread has 6.
+    #[serde(default)]
+    pub(crate) saturation: f32,
+    /// Whether it can be eaten without being hungry.
+    #[serde(default)]
+    pub(crate) always: bool,
+}
+
+fn full_stack() -> u8 {
+    64
 }
 
 /// A block that a mod adds.
@@ -35,6 +89,46 @@ pub(crate) struct Block {
     pub(crate) light: u8,
     #[serde(default)]
     pub(crate) sound: Sound,
+    /// Whether it has a front, which turns to who places it.
+    #[serde(default)]
+    pub(crate) front: bool,
+    /// How else it can look, besides `plain`.
+    #[serde(default)]
+    pub(crate) looks: BTreeMap<String, BlockLook>,
+    /// What breaks it faster.
+    pub(crate) tool: Option<Tool>,
+    /// The least that the tool has to be made of for the block to drop anything.
+    pub(crate) tier: Option<Tier>,
+    /// What it leaves when it is broken, if not itself.
+    pub(crate) drops: Option<Vec<Drop>>,
+}
+
+/// One of the looks of a block.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BlockLook {
+    /// The light it gives then, if another.
+    pub(crate) light: Option<u8>,
+}
+
+/// The game's kinds of tools.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Tool {
+    Axe,
+    Hoe,
+    Pickaxe,
+    Shovel,
+}
+
+/// What tools are made of, by what they can break.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Tier {
+    Wood,
+    Stone,
+    Iron,
+    Diamond,
 }
 
 fn stone_hardness() -> f32 {
@@ -82,7 +176,7 @@ pub(crate) enum Sound {
 pub(crate) fn parse(text: &str) -> Result<Manifest, String> {
     let manifest: Manifest =
         toml::from_str(text).map_err(|error| error.to_string().trim_end().to_owned())?;
-    if !is_id(&manifest.id) || manifest.id.len() < 2 || TAKEN.contains(&manifest.id.as_str()) {
+    if !is_mod_id(&manifest.id) {
         return Err(format!(
             "\"{}\" cannot be a mod's id: it takes small letters, digits and _, \
              starting with a letter, and must not be the game's own",
@@ -90,34 +184,126 @@ pub(crate) fn parse(text: &str) -> Result<Manifest, String> {
         ));
     }
     for (id, block) in &manifest.blocks {
-        if !is_id(id) {
-            return Err(format!(
-                "\"{id}\" cannot be a block's id: it takes small letters, digits and _, \
-                 starting with a letter"
-            ));
-        }
+        check_names("a block's", id, &block.name)?;
         if block.light > 15 {
             return Err(format!("the light of \"{id}\" is over 15"));
+        }
+        check_looks(id, block)?;
+        if block.tier.is_some() && block.tool.is_none() {
+            return Err(format!("\"{id}\" has a tier, but no tool"));
+        }
+        for drop in block.drops.iter().flatten() {
+            drop.check(&manifest)
+                .map_err(|error| format!("the drops of \"{id}\": {error}"))?;
         }
         if !block.hardness.is_finite() || block.hardness < 0.0 {
             return Err(format!("the hardness of \"{id}\" makes no sense"));
         }
-        let is_language = |language: &str| {
-            !language.is_empty()
-                && language
-                    .chars()
-                    .all(|each| each.is_ascii_lowercase() || each == '_')
-        };
-        if let Some((language, _)) = block
-            .name
-            .by_language()
-            .into_iter()
-            .find(|(language, _)| !is_language(language))
+    }
+    for (id, item) in &manifest.items {
+        check_names("an item's", id, &item.name)?;
+        if !(1..=99).contains(&item.stack) {
+            return Err(format!("the stack of \"{id}\" is not from 1 to 99"));
+        }
+        check_languages(item.tooltip.as_ref())?;
+        if item.usable && item.food.is_some() {
+            return Err(format!(
+                "\"{id}\" is food, which players use by eating it: it cannot be usable too"
+            ));
+        }
+        if let Some(food) = &item.food
+            && !(0.0..=100.0).contains(&food.saturation)
         {
-            return Err(format!("\"{language}\" is no language of the game"));
+            return Err(format!("the saturation of \"{id}\" makes no sense"));
+        }
+        if manifest.blocks.contains_key(id) {
+            return Err(format!(
+                "\"{id}\" is a block already, which has an item of the same id"
+            ));
         }
     }
+    for recipe in &manifest.recipes {
+        recipe
+            .check(&manifest)
+            .map_err(|error| format!("the recipe for \"{}\": {error}", recipe.makes))?;
+    }
+    if let Some(command) = manifest.commands.keys().find(|command| !is_id(command)) {
+        return Err(format!(
+            "\"{command}\" cannot be a command: it takes small letters, digits and _, \
+             starting with a letter"
+        ));
+    }
     Ok(manifest)
+}
+
+fn check_looks(id: &str, block: &Block) -> Result<(), String> {
+    /// The end of a picture's name for one side of the block.
+    const SIDES: [&str; 5] = ["front", "side", "top", "bottom", "plain"];
+    for (look, about) in &block.looks {
+        if !is_id(look) || SIDES.contains(&look.as_str()) {
+            return Err(format!("a look of \"{id}\" cannot be called \"{look}\""));
+        }
+        if about.light.is_some_and(|light| light > 15) {
+            return Err(format!("the light of \"{id}\" is over 15 when {look}"));
+        }
+    }
+    Ok(())
+}
+
+impl Manifest {
+    /// The whole name of something in the game: one without a `:` is the mod's
+    /// own, which has to be there.
+    pub(crate) fn full_name(&self, name: &str) -> Result<String, String> {
+        let is_known = |part: &str| {
+            !part.is_empty()
+                && part.chars().all(|each| {
+                    each.is_ascii_lowercase() || each.is_ascii_digit() || "_-./".contains(each)
+                })
+        };
+        match name.split_once(':') {
+            Some((of, name)) if is_known(of) && is_known(name) => Ok(format!("{of}:{name}")),
+            None if self.blocks.contains_key(name) || self.items.contains_key(name) => {
+                Ok(format!("{}:{name}", self.id))
+            }
+            None => Err(format!(
+                "the mod has no \"{name}\"; those of the game are called \"minecraft:{name}\""
+            )),
+            Some(_) => Err(format!("nothing in the game can be called \"{name}\"")),
+        }
+    }
+}
+
+/// Checks what something is called by the game, and by players.
+fn check_names(whose: &str, id: &str, name: &Name) -> Result<(), String> {
+    if !is_id(id) {
+        return Err(format!(
+            "\"{id}\" cannot be {whose} id: it takes small letters, digits and _, \
+             starting with a letter"
+        ));
+    }
+    check_languages(Some(name))
+}
+
+fn check_languages(name: Option<&Name>) -> Result<(), String> {
+    let is_language = |language: &str| {
+        !language.is_empty()
+            && language
+                .chars()
+                .all(|each| each.is_ascii_lowercase() || each == '_')
+    };
+    let languages = name.map_or_default(Name::by_language);
+    match languages
+        .into_iter()
+        .find(|(language, _)| !is_language(language))
+    {
+        Some((language, _)) => Err(format!("\"{language}\" is no language of the game")),
+        None => Ok(()),
+    }
+}
+
+/// Whether a mod can have this id.
+pub(crate) fn is_mod_id(text: &str) -> bool {
+    is_id(text) && text.len() >= 2 && !TAKEN.contains(&text)
 }
 
 fn is_id(text: &str) -> bool {
@@ -153,5 +339,47 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.contains("lihgt"), "{error}");
+    }
+
+    #[test]
+    fn a_block_and_an_item_cannot_share_an_id() {
+        let error = parse(
+            "id = \"lamps\"\nname = \"Lamps\"\nversion = \"1\"\n\
+             [blocks.lamp]\nname = \"Lamp\"\n[items.lamp]\nname = \"Lamp\"",
+        )
+        .unwrap_err();
+        assert!(error.contains("\"lamp\" is a block already"), "{error}");
+    }
+
+    #[test]
+    fn what_makes_no_sense_is_said() {
+        const START: &str = "id = \"lamps\"\nname = \"Lamps\"\nversion = \"1\"\n\
+             [blocks.lamp]\nname = \"Lamp\"\n";
+        for (text, said) in [
+            ("looks.front = {}", "\"front\""),
+            ("tier = \"iron\"", "no tool"),
+            ("drops = [{ item = \"coal\" }]", "minecraft:coal"),
+            ("[[recipes]]\nmakes = \"lamp\"", "shape"),
+            (
+                "[[recipes]]\nmakes = \"lamp\"\nshape = [\"A\"]\nwhere = { B = \"minecraft:coal\" }",
+                "\"A\"",
+            ),
+            (
+                "[items.a]\nname = \"A\"\nusable = true\nfood.hunger = 1",
+                "eating",
+            ),
+            ("[commands.Home]", "\"Home\""),
+        ] {
+            let error = parse(&format!("{START}{text}")).unwrap_err();
+            assert!(error.contains(said), "{error}");
+        }
+    }
+
+    #[test]
+    fn what_the_guide_shows_is_right() {
+        let guide = include_str!("../../../docs/making-mods.md");
+        let (_, rest) = guide.split_once("```toml\n").unwrap();
+        let (example, _) = rest.split_once("```").unwrap();
+        parse(example).unwrap();
     }
 }

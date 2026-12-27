@@ -1,0 +1,29 @@
+# What the mod is, and what it adds to the game.
+
+id = "{id}"
+name = "{name}"
+version = "0.1.0"
+description = "A wand that mines whole veins, and a pie that heals."
+
+[items.wand]
+name = { en_us = "Miner's Wand", pt_br = "Varinha do minerador" }
+tooltip = { en_us = "Use it on ore, or in the air", pt_br = "Use em um minério, ou no ar" }
+stack = 1
+usable = true           # has item_used called when a player uses it
+glint = true            # shines like something enchanted
+
+[items.pie]
+name = { en_us = "Berry Pie", pt_br = "Torta de frutas" }
+food = { hunger = 6, saturation = 7.2, always = true }
+
+[[recipes]]
+makes = "wand"
+shape = [
+    " D",
+    "S ",
+]
+where = { D = "minecraft:diamond", S = "minecraft:stick" }
+
+[[recipes]]
+makes = "pie"
+from = ["minecraft:wheat", "minecraft:sugar", "minecraft:sweet_berries", "minecraft:sweet_berries"]

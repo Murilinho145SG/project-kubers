@@ -9,6 +9,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 kubers-mod = { path = "../../crates/kubers-mod" }
+serde = { version = "1", features = ["derive"] }
 
 # Not part of kubers itself.
 [workspace]

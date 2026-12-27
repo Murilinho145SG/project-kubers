@@ -20,6 +20,7 @@ fn main() -> anyhow::Result<ExitCode> {
         Command::Check(check) => run_check(&check),
         Command::Run(run) => game::run(&run),
         Command::Explain(explain) => game::explain(&explain),
+        Command::New(new) => mods::create(&new),
         Command::Build(build) => {
             let made = kubers_krs::build(&build.path)?;
             print(&format!("{}\n", made.display()))?;

@@ -440,6 +440,18 @@ dependencies = [
 [[package]]
 name = "kubers-mod"
 version = "0.1.0"
+dependencies = [
+ "kubers-mod-macros",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kubers-mod-macros"
+version = "0.1.0"
+dependencies = [
+ "toml",
+]
 
 [[package]]
 name = "kubers-neoforge"

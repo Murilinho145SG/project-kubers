@@ -1,4 +1,16 @@
 package net.minecraft.core;
 
-public enum Direction {
-    DOWN, UP, NORTH, SOUTH, WEST, EAST }
+import net.minecraft.util.StringRepresentable;
+
+public enum Direction implements StringRepresentable {
+    DOWN,
+    UP,
+    NORTH,
+    SOUTH,
+    WEST,
+    EAST;
+
+    public Direction getOpposite() {
+        return null;
+    }
+}

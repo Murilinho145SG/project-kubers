@@ -12,4 +12,8 @@ public interface Component {
     static MutableComponent translatable(String key, Object... values) {
         return null;
     }
+
+    default String getString() {
+        return null;
+    }
 }

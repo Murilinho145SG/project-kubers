@@ -7,7 +7,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Interrupts the thread that made it, unless it is closed in time. Programs stop when their thread
- * is interrupted.
+ * is interrupted. The game does not take that well, so not while the program has it do something.
  */
 final class TimeLimit implements AutoCloseable {
     private static final ScheduledExecutorService CLOCK = Executors.newSingleThreadScheduledExecutor(
@@ -16,6 +16,7 @@ final class TimeLimit implements AutoCloseable {
     private final Thread thread = Thread.currentThread();
     private final ScheduledFuture<?> alarm;
     private boolean over;
+    private boolean inGame;
     private boolean passed;
 
     TimeLimit(long milliseconds) {
@@ -25,6 +26,20 @@ final class TimeLimit implements AutoCloseable {
     private synchronized void pass() {
         if (!over) {
             passed = true;
+            if (!inGame) {
+                thread.interrupt();
+            }
+        }
+    }
+
+    synchronized void enterGame() {
+        inGame = true;
+    }
+
+    /** Has the program stop now if its time was over meanwhile. */
+    synchronized void leaveGame() {
+        inGame = false;
+        if (passed) {
             thread.interrupt();
         }
     }

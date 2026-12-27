@@ -1,0 +1,15 @@
+# What the mod is, and what it adds to the game.
+
+id = "{id}"
+name = "{name}"
+version = "0.1.0"
+description = "Homes to go back to: /sethome, /home and /homes."
+
+# What players can write after a slash. The program gets to know in command_used.
+[commands.sethome]
+[commands.home]
+[commands.homes]
+
+# Only for operators.
+[commands.clearhomes]
+op = true

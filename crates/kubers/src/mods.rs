@@ -5,10 +5,33 @@ use std::process::ExitCode;
 
 use anyhow::Context;
 use kubers_instance::Instance;
-use kubers_krs::Workshop;
+use kubers_krs::{Sdk, Workshop};
 
-use crate::arguments::Dev;
+use crate::arguments::{Dev, New};
 use crate::{game, print};
+
+/// Starts a mod.
+pub(crate) fn create(new: &New) -> anyhow::Result<ExitCode> {
+    let folder = absolute(&new.path).context("cannot tell the mod's folder")?;
+    let own_copy = new
+        .sdk
+        .as_ref()
+        .map(|path| {
+            let path = path.canonicalize();
+            path.context("cannot find the folder of kubers-mod")
+        })
+        .transpose()?;
+    let sdk = match &own_copy {
+        Some(path) => Sdk::Folder(path),
+        None => Sdk::Repository(env!("CARGO_PKG_REPOSITORY")),
+    };
+    kubers_krs::create(&folder, new.from, sdk)?;
+    print(&format!(
+        "{} is ready; its README.md says how to go on\n",
+        folder.display()
+    ))?;
+    Ok(ExitCode::SUCCESS)
+}
 
 /// Keeps a game up to date with a mod, until it is stopped.
 pub(crate) fn develop(dev: &Dev) -> anyhow::Result<ExitCode> {

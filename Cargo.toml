@@ -7,6 +7,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.100"
 license = "LGPL-2.1-or-later"
+repository = "https://github.com/Murilinho145SG/project-kubers"
 publish = false
 
 [workspace.dependencies]
@@ -35,6 +36,7 @@ kubers-java = { path = "crates/kubers-java" }
 kubers-krs = { path = "crates/kubers-krs" }
 kubers-launch = { path = "crates/kubers-launch" }
 kubers-manifest = { path = "crates/kubers-manifest" }
+kubers-mod-macros = { path = "crates/kubers-mod-macros" }
 kubers-neoforge = { path = "crates/kubers-neoforge" }
 kubers-report = { path = "crates/kubers-report" }
 kubers-resolve = { path = "crates/kubers-resolve" }

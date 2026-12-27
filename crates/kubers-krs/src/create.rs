@@ -1,0 +1,173 @@
+//! Starting a mod: a folder with all that one needs, which builds as it is.
+
+use std::path::{Path, PathBuf};
+use std::{fs, io};
+
+use thiserror::Error;
+
+use crate::manifest;
+
+/// The files that all new mods have. Those that are texts have `{id}`, `{name}`
+/// and `{sdk}` where the mod's own go.
+const FILES: [(&str, &[u8]); 3] = [
+    (".gitignore", b"/target\n"),
+    ("Cargo.toml", include_bytes!("../templates/Cargo.toml")),
+    ("README.md", include_bytes!("../templates/README.md")),
+];
+
+/// A mod that is done and works, to make another one out of.
+#[derive(Debug)]
+pub struct Starter {
+    name: &'static str,
+    about: &'static str,
+    files: &'static [(&'static str, &'static [u8])],
+}
+
+macro_rules! starter {
+    ($name:literal, $about:literal, blocks: [$($block:literal),*], items: [$($item:literal),*]) => {
+        Starter {
+            name: $name,
+            about: $about,
+            files: &[
+                ("mod.toml", include_bytes!(concat!("../templates/", $name, "/mod.toml"))),
+                ("src/lib.rs", include_bytes!(concat!("../templates/", $name, "/lib.rs"))),
+                $((
+                    concat!("assets/{id}/textures/block/", $block, ".png"),
+                    include_bytes!(concat!("../templates/", $name, "/", $block, ".png")),
+                ),)*
+                $((
+                    concat!("assets/{id}/textures/item/", $item, ".png"),
+                    include_bytes!(concat!("../templates/", $name, "/", $item, ".png")),
+                ),)*
+            ],
+        }
+    };
+}
+
+impl Starter {
+    /// All that there are, the simplest first.
+    pub const ALL: &'static [Self] = &[
+        starter!(
+            "lamp",
+            "a block with two looks, and an item that works from afar",
+            blocks: ["lamp", "lamp_lit"],
+            items: ["remote"]
+        ),
+        starter!(
+            "machine",
+            "a block that turns ore into dust, with a front and a fire in it",
+            blocks: ["crusher", "crusher_front", "crusher_top", "crusher_working_front"],
+            items: ["iron_dust"]
+        ),
+        starter!(
+            "wand",
+            "an item that mines whole veins, and food that heals",
+            blocks: [],
+            items: ["wand", "pie"]
+        ),
+        starter!(
+            "lucky",
+            "a block full of surprises, and monsters that drop something new",
+            blocks: ["lucky"],
+            items: ["clover"]
+        ),
+        starter!(
+            "homes",
+            "commands for a server: /sethome and /home",
+            blocks: [],
+            items: []
+        ),
+    ];
+
+    /// What it goes by.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// What it shows how to do.
+    #[must_use]
+    pub fn about(&self) -> &'static str {
+        self.about
+    }
+}
+
+/// Where a mod gets `kubers-mod` from, the library that it is written with.
+#[derive(Debug, Clone, Copy)]
+pub enum Sdk<'a> {
+    /// The repository of kubers.
+    Repository(&'a str),
+    /// A folder on this computer, for those who work on kubers itself.
+    Folder(&'a Path),
+}
+
+/// A mod could not be started.
+#[derive(Debug, Error)]
+pub enum CreateError {
+    /// Its folder is called something that a mod cannot be.
+    #[error(
+        "\"{0}\" cannot be a mod's id: it takes small letters, digits and _, \
+         starting with a letter, and must not be the game's own"
+    )]
+    Id(String),
+    /// There is something in the folder.
+    #[error("{} is there already", .0.display())]
+    Exists(PathBuf),
+    /// A file could not be written.
+    #[error("cannot write {}", path.display())]
+    Write {
+        /// The file.
+        path: PathBuf,
+        /// What went wrong.
+        source: io::Error,
+    },
+}
+
+/// Makes the folder of a new mod, whose name becomes the mod's id.
+///
+/// # Errors
+///
+/// Fails when no mod can be called that, the folder is there already, or a file
+/// cannot be written.
+pub fn create(folder: &Path, starter: &Starter, sdk: Sdk<'_>) -> Result<(), CreateError> {
+    let id = folder.file_name().unwrap_or_default().to_string_lossy();
+    if !manifest::is_mod_id(&id) {
+        return Err(CreateError::Id(id.into_owned()));
+    }
+    if folder.exists() {
+        return Err(CreateError::Exists(folder.to_owned()));
+    }
+    let sdk = match sdk {
+        Sdk::Repository(url) => format!("git = {url:?}"),
+        Sdk::Folder(path) => format!("path = {:?}", path.to_string_lossy()),
+    };
+    let fill = |text: &str| {
+        text.replace("{id}", &id)
+            .replace("{name}", &title(&id))
+            .replace("{sdk}", &sdk)
+    };
+    for (name, content) in FILES.iter().chain(starter.files) {
+        let path = folder.join(fill(name));
+        let content = match str::from_utf8(content) {
+            Ok(text) => fill(text).into_bytes(),
+            Err(_) => content.to_vec(),
+        };
+        let parent = path.parent().unwrap_or(folder);
+        fs::create_dir_all(parent)
+            .and_then(|()| fs::write(&path, content))
+            .map_err(|source| CreateError::Write {
+                path: path.clone(),
+                source,
+            })?;
+    }
+    Ok(())
+}
+
+/// What players could call it: `big_lamps` is Big Lamps.
+fn title(id: &str) -> String {
+    let words = id.split('_').filter(|word| !word.is_empty()).map(|word| {
+        let (first, rest) = word.split_at(1);
+        first.to_ascii_uppercase() + rest
+    });
+    words.collect::<Vec<_>>().join(" ")
+}

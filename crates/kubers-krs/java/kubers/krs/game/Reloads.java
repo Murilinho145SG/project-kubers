@@ -102,7 +102,7 @@ final class Reloads {
             if (!Arrays.equals(next.program(), last.program())) {
                 replace(mod, next.program());
             }
-            if (!about.blocks().equals(last.about().blocks()) && !about.blocks().equals(mod.blocks())) {
+            if (!about.addsWhat(last.about()) && !about.addsWhat(mod.about())) {
                 tell(ChatFormatting.YELLOW, "kubers_krs.new_blocks", mod.name());
             }
             assets |= next.assets() != last.assets();

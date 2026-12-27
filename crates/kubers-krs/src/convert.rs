@@ -1,5 +1,5 @@
 //! Turns a mod into a jar that `NeoForge` loads, with everything that the game
-//! wants to know of a block and an author need not write.
+//! wants to know of blocks and items and an author need not write.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -7,7 +7,9 @@ use std::path::Path;
 use serde_json::{Map, Value as Json, json};
 use toml::{Table, Value};
 
+use crate::manifest::{Manifest, Name};
 use crate::package::{Package, PackageError, write_zip};
+use crate::{data, looks};
 
 /// Writes the jar.
 pub(crate) fn convert(package: Package, jar: &Path) -> Result<(), PackageError> {
@@ -30,19 +32,20 @@ pub(crate) fn contents(package: Package) -> BTreeMap<String, Vec<u8>> {
     } = package;
 
     let id = &manifest.id;
+    let made = looks::files(&manifest, |file| files.contains_key(file));
+    for (file, content) in made.into_iter().chain(data::files(&manifest)) {
+        // What the author wrote comes first.
+        files
+            .entry(file)
+            .or_insert_with(|| content.to_string().into_bytes());
+    }
     let mut names: BTreeMap<&str, Map<String, Json>> = BTreeMap::new();
-    for (block, about) in &manifest.blocks {
-        for (language, name) in about.name.by_language() {
+    for (key, name) in texts(&manifest) {
+        for (language, name) in name.by_language() {
             names
                 .entry(language)
                 .or_default()
-                .insert(format!("block.{id}.{block}"), name.into());
-        }
-        for (file, content) in looks(id, block) {
-            // What the author wrote comes first.
-            files
-                .entry(file)
-                .or_insert_with(|| content.to_string().into_bytes());
+                .insert(key.clone(), name.into());
         }
     }
     for (language, mut names) in names {
@@ -63,31 +66,20 @@ pub(crate) fn contents(package: Package) -> BTreeMap<String, Vec<u8>> {
     files
 }
 
-/// A cube with the same picture on every side, that drops itself.
-fn looks(id: &str, block: &str) -> [(String, Json); 4] {
-    let model = format!("{id}:block/{block}");
-    [
-        (
-            format!("assets/{id}/blockstates/{block}.json"),
-            json!({"variants": {"": {"model": model}}}),
-        ),
-        (
-            format!("assets/{id}/models/block/{block}.json"),
-            json!({"parent": "minecraft:block/cube_all", "textures": {"all": model}}),
-        ),
-        (
-            format!("assets/{id}/items/{block}.json"),
-            json!({"model": {"type": "minecraft:model", "model": model}}),
-        ),
-        (
-            format!("data/{id}/loot_table/blocks/{block}.json"),
-            json!({"type": "minecraft:block", "pools": [{
-                "rolls": 1,
-                "entries": [{"type": "minecraft:item", "name": format!("{id}:{block}")}],
-                "conditions": [{"condition": "minecraft:survives_explosion"}],
-            }]}),
-        ),
-    ]
+/// What players read, by what the game calls it.
+fn texts(manifest: &Manifest) -> impl Iterator<Item = (String, &Name)> {
+    let id = &manifest.id;
+    let blocks = manifest
+        .blocks
+        .iter()
+        .map(move |(block, about)| (format!("block.{id}.{block}"), &about.name));
+    let items = manifest.items.iter().flat_map(move |(item, about)| {
+        let name = (format!("item.{id}.{item}"), &about.name);
+        let tooltip = about.tooltip.as_ref();
+        let tooltip = tooltip.map(|text| (format!("item.{id}.{item}.tooltip"), text));
+        [Some(name), tooltip].into_iter().flatten()
+    });
+    blocks.chain(items)
 }
 
 /// What kubers' part in the game needs to know.
@@ -102,10 +94,41 @@ fn description(package: &Package) -> Json {
                 "hardness": block.hardness,
                 "light": block.light,
                 "sound": block.sound,
+                "front": block.front,
+                "needsTool": block.tier.is_some(),
+                "looks": block.looks.iter().map(|(id, look)| json!({
+                    "id": id,
+                    "light": look.light.unwrap_or(block.light),
+                })).collect::<Vec<_>>(),
             })
         })
         .collect();
-    json!({"id": manifest.id, "name": manifest.name, "blocks": blocks})
+    let items: Vec<_> = manifest
+        .items
+        .iter()
+        .map(|(id, item)| {
+            json!({
+                "id": id,
+                "stack": item.stack,
+                "usable": item.usable,
+                "food": item.food,
+                "glint": item.glint,
+                "tooltip": item.tooltip.is_some(),
+            })
+        })
+        .collect();
+    let commands: Vec<_> = manifest
+        .commands
+        .iter()
+        .map(|(id, command)| json!({"id": id, "op": command.op}))
+        .collect();
+    json!({
+        "id": manifest.id,
+        "name": manifest.name,
+        "blocks": blocks,
+        "items": items,
+        "commands": commands,
+    })
 }
 
 fn neoforge_manifest(package: &Package) -> String {

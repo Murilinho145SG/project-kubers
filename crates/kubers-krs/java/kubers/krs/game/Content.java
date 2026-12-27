@@ -18,9 +18,31 @@ import java.util.zip.CRC32C;
  * @param data the same for the files of the world's side
  */
 record Content(About about, byte[] program, long assets, long data) {
-    record About(String id, String name, List<BlockAbout> blocks) {}
+    record About(String id, String name, List<BlockAbout> blocks, List<ItemAbout> items, List<CommandAbout> commands) {
+        /** Whether another version has the same for the game to take, which it only does while it opens. */
+        boolean addsWhat(About other) {
+            return blocks.equals(other.blocks) && items.equals(other.items) && commands.equals(other.commands);
+        }
+    }
 
-    record BlockAbout(String id, float hardness, int light, String sound) {}
+    record BlockAbout(
+            String id,
+            float hardness,
+            int light,
+            String sound,
+            boolean front,
+            boolean needsTool,
+            List<LookAbout> looks) {}
+
+    /** A look besides the plain one. */
+    record LookAbout(String id, int light) {}
+
+    /** @param food null when it cannot be eaten */
+    record ItemAbout(String id, int stack, boolean usable, Food food, boolean glint, boolean tooltip) {}
+
+    record Food(int hunger, float saturation, boolean always) {}
+
+    record CommandAbout(String id, boolean op) {}
 
     static Content ofJar(Path jar) throws IOException {
         try (FileSystem files = FileSystems.newFileSystem(jar)) {

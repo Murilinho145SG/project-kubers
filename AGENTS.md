@@ -36,11 +36,11 @@ finds the root cause and says what to do about it.
    code).
 6. **Load both kinds in one game**, and have them work with each other (started:
    Fabric mods beside NeoForge's, on Minecraft 26.1.2).
-7. **Load mods of kubers' own** (started: blocks that react to being used, and
-   new versions taken over while the game runs, on Minecraft 26.1.2). A `.krs` file
+7. **Load mods of kubers' own** (started: blocks and items that do things, tests
+   without the game, and new versions taken over while it runs, on Minecraft 26.1.2). A `.krs` file
    holds a WebAssembly program, written in Rust. Next come, in order: working with
-   Java mods, and help in the editor for what rust-analyzer cannot know, such as the
-   names of blocks.
+   Java mods, menus, and help in the editor for what rust-analyzer cannot know, such
+   as the names of the game's blocks.
 
 Do not build for a later stage before its turn.
 
@@ -169,6 +169,15 @@ What loading both kinds in one game teaches:
 - The parts of Fabric's API are mods of their own. A missing one is the API
   missing.
 
+What adding blocks to the game teaches:
+
+- The game asks a block for its states before the block's own fields are set. Only
+  what an anonymous class takes from around it is there by then.
+- `Block.popResource` drops nothing when a game rule says so. `Containers` does.
+- A command that runs inside another is only done after it, and tells nothing.
+- In `stubs/`, a `final` field with a value is put in place by `javac`, and the
+  game's own is never read. Leave the value to a constructor.
+
 What running WebAssembly in the game teaches:
 
 - Chicory compiles programs to Java's bytecode. A call either way takes about
@@ -220,6 +229,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-manifest` | shared  | Reads `fabric.mod.json` the way Fabric does.                |
 | `kubers-version`  | shared  | Versions and ranges, by Maven's rules and Fabric's.        |
 | `kubers-mod`      | library | What mods for kubers are written with; no other crate uses it. |
+| `kubers-mod-macros` | library | The part of `kubers-mod` that runs while a mod compiles.  |
 | `kubers-java`     | build   | Compiles and packs the Java parts, for build scripts only.  |
 
 Keep this table current when a crate is added, renamed or removed.
@@ -325,8 +335,22 @@ runs their programs:
 - What a mod adds is told in its `mod.toml`, not by its program. So kubers knows it
   without running anything, and the blocks stay in the world when the program fails.
 - A program reaches only what `World.java` offers. It and `kubers-mod` are two halves
-  of one thing: a change to either that older mods cannot live with raises the
-  revision in both.
+  of one thing: `Wire`, `Event` and `Calls` are in both.
+- Mods that are out there must go on working. New calls, new kinds of events, and more
+  at the end of an event are fine, for older mods pass over them. Anything else
+  raises the revision in both halves, and all mods have to be built again.
+- `testing.rs` in `kubers-mod` is the game for a mod's own tests. What is added to
+  `World.java` is added there too, with the same answers.
+- `templates/` has what `kubers new` makes, and the first thing that authors read.
+  Their tests run with kubers' own. So does the code in `docs/making-mods.md`, which
+  tells all that mods can do: what is added is added there too.
+- What needs no program goes in `mod.toml`: `looks.rs` and `data.rs` make the game's
+  own files of it. What authors wrote themselves comes before that.
+- What many mods need and the game has nothing to do with goes in `kit.rs`.
+- What a mod does can bring about more for it to know, such as its explosion killing
+  a monster. That waits in `Turns` until the end of the tick: a program is never
+  called while one runs, and two blocks that set each other off do not hang the game.
+- The time limit does not interrupt the game's own code, only programs.
 - A program that fails or takes too long is stopped and starts afresh. The game goes
   on, and the player is told which mod it was.
 - Programs run on the server's side alone, one call at a time.
@@ -336,8 +360,8 @@ runs their programs:
 - `kubers dev` builds a mod into the mods folder and into `.kubers/krs/reload`, and
   then writes `changed.txt` there. The game looks for that, so neither waits for the
   other. Opening the game empties the folder, for the mods folder has it all.
-- A new version may change everything but the blocks, which the game takes only while
-  it opens.
+- A new version may change everything but blocks, items and commands, which the game
+  takes only while it opens.
 
 `kubers-report` keeps each language in its own file implementing `Phrases`.
 Languages own whole sentences: never build one by joining translated pieces.

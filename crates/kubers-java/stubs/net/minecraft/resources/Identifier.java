@@ -8,4 +8,12 @@ public final class Identifier {
     public static Identifier tryParse(String text) {
         return null;
     }
+
+    public String getNamespace() {
+        return null;
+    }
+
+    public String getPath() {
+        return null;
+    }
 }

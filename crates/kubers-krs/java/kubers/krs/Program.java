@@ -83,14 +83,14 @@ public final class Program {
     }
 
     /**
-     * Tells the program that a player used one of its blocks.
+     * Tells the program what happened.
      *
-     * @return whether that did anything
+     * @return whether it did anything
      */
-    public synchronized boolean useBlock(World world, int x, int y, int z) throws Failure {
+    public synchronized boolean tell(World world, Event event) throws Failure {
         start();
         try {
-            return running.useBlock(world, x, y, z);
+            return running.tell(world, event);
         } catch (Failure failure) {
             running = null;
             throw failure;

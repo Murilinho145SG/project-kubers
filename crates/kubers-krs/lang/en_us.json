@@ -6,7 +6,7 @@
   "kubers_krs.too_slow": "The mod %1$s got stuck and was stopped, so that the game could go on",
   "kubers_krs.new_version": "%1$s: the new version is running",
   "kubers_krs.bad_version": "%1$s: the new version does not start, so the old one goes on: %2$s",
-  "kubers_krs.new_blocks": "%1$s: its blocks have changed; close the game and open it again to see them",
+  "kubers_krs.new_blocks": "%1$s: its blocks, items or commands have changed; close the game and open it again to see them",
   "kubers_krs.new_mod": "%1$s is a new mod; close the game and open it again to have it",
   "kubers_krs.new_assets": "Loading the new textures and texts"
 }

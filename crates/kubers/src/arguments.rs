@@ -2,9 +2,11 @@ use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use clap::builder::{PossibleValue, PossibleValuesParser, TypedValueParser};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use kubers_core::{Loader, Side};
 use kubers_instance::Game;
+use kubers_krs::Starter;
 use kubers_report::Language;
 
 /// A Minecraft mod loader that says what is wrong.
@@ -26,6 +28,8 @@ pub(crate) enum Command {
     Run(Run),
     /// Explains a crash that already happened.
     Explain(Explain),
+    /// Starts a mod of kubers' own, in a new folder.
+    New(New),
     /// Builds a mod of kubers' own from its folder, into a `.krs` file.
     Build(Build),
     /// Builds a mod again whenever it changes, and has the running game take
@@ -62,6 +66,19 @@ pub(crate) struct Explain {
     pub(crate) path: PathBuf,
     #[command(flatten)]
     pub(crate) language: LanguageChoice,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct New {
+    /// The folder to make. Its name becomes the mod's id, such as `big_lamps`.
+    pub(crate) path: PathBuf,
+    /// The mod to start from, which works as it is.
+    #[arg(long, default_value = Starter::ALL[0].name(), value_parser = starters())]
+    pub(crate) from: &'static Starter,
+    /// The folder of `kubers-mod`, the library that mods are written with, to
+    /// use that instead of the one in kubers' repository.
+    #[arg(long)]
+    pub(crate) sdk: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -143,6 +160,17 @@ impl LanguageChoice {
                 .map_or(Language::English, |locale| Language::from_locale(&locale)),
         }
     }
+}
+
+fn starters() -> impl TypedValueParser<Value = &'static Starter> {
+    let all = Starter::ALL;
+    let values = all
+        .iter()
+        .map(|starter| PossibleValue::new(starter.name()).help(starter.about()));
+    PossibleValuesParser::new(values).try_map(|name| {
+        let starter = all.iter().find(|starter| starter.name() == name);
+        starter.ok_or("there is no such mod")
+    })
 }
 
 fn parse_loader(text: &str) -> Result<(Loader, String), String> {

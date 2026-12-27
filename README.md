@@ -194,50 +194,83 @@ compiled to WebAssembly, with its textures. One file runs on every system. When 
 program has an error, kubers stops it, tells the player which mod it was and in
 which line, and the game goes on.
 
-This is young: a mod can add blocks and react when a player uses them, on
-Minecraft 26.1.2. [`examples/counter`](examples/counter) is one:
+This is young, and runs on Minecraft 26.1.2. It comes with much that is ready to be
+used:
+
+- **Without a program**, in `mod.toml`: blocks that turn to the player and have
+  several looks, what they drop and which tool they take, food, recipes and commands.
+- **With one**: players using, placing, breaking and walking over blocks, redstone,
+  timers, commands and killed monsters. Mods change the world, play sounds and
+  particles, set off explosions, and give players items, effects and titles.
+- **Parts that many mods need**: cooldowns, whole veins of ore, areas, prizes that are
+  drawn, and colored text.
+- **Five mods that are done**, to make your own out of.
+
+```sh
+rustup target add wasm32-unknown-unknown   # once
+kubers new my_mod --from lamp              # or machine, wand, lucky, homes
+```
+
+`mod.toml` says what there is, and `src/lib.rs` what it does:
+
+```toml
+[blocks.lamp]
+name = "Lamp"
+looks.lit.light = 15
+
+[[recipes]]
+makes = "lamp"
+from = ["minecraft:glass", "minecraft:glowstone_dust"]
+```
 
 ```rust
-impl Mod for Counter {
-    fn start() -> Self {
-        Self { clicks: 0 }
-    }
+names!(); // blocks::LAMP and blocks::lamp::LIT, out of mod.toml
 
-    // Kept with the world, and when a new version of the mod takes over.
-    fn save(&self) -> Vec<u8> {
-        self.clicks.to_le_bytes().to_vec()
-    }
-
-    fn load(&mut self, saved: &[u8]) {
-        self.clicks = saved.try_into().map_or(0, u32::from_le_bytes);
-    }
-
+impl Mod for Lamps {
     fn block_used(&mut self, used: BlockUse) -> bool {
-        self.clicks += 1;
-        let below = used.place.offset(0, -1, 0).block();
-        let below = below.as_deref().unwrap_or("nothing");
-        say(&format!("{} clicks, standing on {below}", self.clicks));
+        self.times_lit += 1;
+        let _ = used.place.set_look(&blocks::lamp::LIT);
+        let _ = used.place.wake_after(20 * 30); // half a minute
+        used.player.show(&format!("Lit {} times", self.times_lit));
         true
+    }
+
+    fn block_timer(&mut self, timer: BlockTimer) {
+        let _ = timer.place.set_look(&Look::PLAIN);
     }
 }
 ```
 
+A block that is not in `mod.toml` does not compile. What the mod remembers is kept with
+the world. And `cargo test` tries it without opening the game:
+
+```rust
+let mut game = Game::<Lamps>::new();
+game.place_block(PLACE, &blocks::LAMP);
+game.use_block(PLACE);
+game.pass(20 * 30);
+assert_eq!(PLACE.look(), Some(Look::PLAIN));
+```
+
+[**The guide**](docs/making-mods.md) has all of it.
+
 ```sh
-kubers build examples/counter
+kubers build my_mod
 ```
 
 The file it names goes in the `mods` folder, beside mods of any other kind.
+[`examples/counter`](examples/counter) is the smallest one.
 
 To work on a mod while the game is open:
 
 ```sh
-kubers dev examples/counter --game path/to/instance
+kubers dev my_mod --game path/to/instance
 ```
 
-Save a file, and the game runs the new version, with what the mod
-remembers: for a small mod, about half a second later. New textures, texts and recipes come along. When the new version
-does not compile or start, the one before goes on. New blocks wait for the next time
-the game opens, and kubers says so.
+Save a file, and the game runs the new version, with what the mod remembers: for a
+small mod, about half a second later. New textures, texts and recipes come along.
+When the new version does not compile or start, the one before goes on. New blocks
+and items wait for the next time the game opens, and kubers says so.
 
 ## Roadmap
 

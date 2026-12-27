@@ -1,5 +1,5 @@
 //! Loads mods made for kubers itself: `.krs` files, which hold a program in
-//! WebAssembly, and builds them.
+//! WebAssembly, and helps to make them.
 //!
 //! The game only knows mods in jars, so each becomes one that `NeoForge` loads.
 //! What runs their programs is Java, in this crate's `java` folder: a mod too,
@@ -7,7 +7,10 @@
 
 mod build;
 mod convert;
+mod create;
+mod data;
 mod develop;
+mod looks;
 mod manifest;
 mod package;
 
@@ -20,6 +23,7 @@ use kubers_files::write_whole;
 use thiserror::Error;
 
 pub use crate::build::{BuildError, build};
+pub use crate::create::{CreateError, Sdk, Starter, create};
 pub use crate::develop::{UpdateError, Workshop};
 use crate::package::Package;
 pub use crate::package::PackageError;

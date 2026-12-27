@@ -66,10 +66,16 @@ impl Package {
         if !program.starts_with(b"\0asm") {
             return Err(PackageError::NoProgram);
         }
-        for block in manifest.blocks.keys() {
-            let id = &manifest.id;
+        let id = &manifest.id;
+        let blocks = manifest.blocks.keys().map(|block| {
             let look = format!("assets/{id}/blockstates/{block}.json");
-            let texture = format!("assets/{id}/textures/block/{block}.png");
+            (look, format!("assets/{id}/textures/block/{block}.png"))
+        });
+        let items = manifest.items.keys().map(|item| {
+            let look = format!("assets/{id}/models/item/{item}.json");
+            (look, format!("assets/{id}/textures/item/{item}.png"))
+        });
+        for (look, texture) in blocks.chain(items) {
             if !files.contains_key(&look) && !files.contains_key(&texture) {
                 return Err(PackageError::Missing(texture));
             }

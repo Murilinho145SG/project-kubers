@@ -1,0 +1,36 @@
+# What the mod is, and what it adds to the game.
+
+id = "{id}"
+name = "{name}"
+version = "0.1.0"
+description = "A crusher that makes more out of ore."
+
+# Its pictures are in assets/{id}/textures/block: crusher.png for all sides, and
+# crusher_top.png and crusher_front.png for those that differ.
+# crusher_working_front.png is the front while it works.
+[blocks.crusher]
+name = { en_us = "Crusher", pt_br = "Triturador" }
+hardness = 3.5
+sound = "metal"
+front = true            # turns to the player who places it
+looks.working.light = 7
+tool = "pickaxe"        # breaks it faster
+tier = "stone"          # the least that the tool has to be made of
+
+[items.iron_dust]
+name = { en_us = "Iron Dust", pt_br = "Pó de ferro" }
+
+[[recipes]]
+makes = "crusher"
+shape = [
+    "III",
+    "FPF",
+    "CCC",
+]
+where = { I = "minecraft:iron_ingot", F = "minecraft:flint", P = "minecraft:piston", C = "#minecraft:stone_crafting_materials" }
+
+[[recipes]]
+makes = "minecraft:iron_ingot"
+smelt = "iron_dust"
+seconds = 10
+experience = 0.7
