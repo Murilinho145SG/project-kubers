@@ -9,4 +9,6 @@ public class SoundType {
     public static final SoundType STONE = null;
     public static final SoundType WOOD = null;
     public static final SoundType WOOL = null;
+
+    public static final SoundType EMPTY = null;
 }

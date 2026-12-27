@@ -5,6 +5,10 @@ public final class Identifier {
         return null;
     }
 
+    public static Identifier parse(String text) {
+        return null;
+    }
+
     public static Identifier tryParse(String text) {
         return null;
     }

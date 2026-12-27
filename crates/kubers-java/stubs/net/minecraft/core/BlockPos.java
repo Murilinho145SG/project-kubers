@@ -6,4 +6,12 @@ public class BlockPos extends Vec3i {
     public BlockPos immutable() {
         return null;
     }
+
+    public BlockPos relative(Direction direction) {
+        return null;
+    }
+
+    public static BlockPos containing(double number, double number2, double number3) {
+        return null;
+    }
 }

@@ -4,10 +4,13 @@ import net.minecraft.core.component.DataComponentType;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.item.equipment.ArmorMaterial;
+import net.minecraft.world.item.equipment.ArmorType;
 import net.minecraft.world.level.ItemLike;
 import net.minecraft.world.level.Level;
 
@@ -43,7 +46,47 @@ public class Item implements ItemLike {
             return null;
         }
 
+        public Properties durability(int uses) {
+            return null;
+        }
+
+        public Properties sword(ToolMaterial material, float damage, float attacks) {
+            return null;
+        }
+
+        public Properties pickaxe(ToolMaterial material, float damage, float attacks) {
+            return null;
+        }
+
+        public Properties humanoidArmor(ArmorMaterial material, ArmorType piece) {
+            return null;
+        }
+
+        public Properties axe(ToolMaterial material, float damage, float attacks) {
+            return null;
+        }
+
+        public Properties hoe(ToolMaterial material, float damage, float attacks) {
+            return null;
+        }
+
+        public Properties shovel(ToolMaterial material, float damage, float attacks) {
+            return null;
+        }
+
+        public Properties spawnEgg(EntityType<?> type) {
+            return null;
+        }
+
         public Properties useBlockDescriptionPrefix() {
+            return null;
+        }
+
+        public Properties craftRemainder(Item item) {
+            return null;
+        }
+
+        public Properties craftRemainder(ItemStackTemplate itemStackTemplate) {
             return null;
         }
     }

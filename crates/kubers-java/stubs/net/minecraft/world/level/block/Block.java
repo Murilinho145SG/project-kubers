@@ -11,6 +11,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 public class Block extends BlockBehaviour implements ItemLike {
     public Block(BlockBehaviour.Properties properties) {
@@ -36,4 +37,12 @@ public class Block extends BlockBehaviour implements ItemLike {
     }
 
     public void stepOn(Level level, BlockPos pos, BlockState state, Entity entity) {}
+
+    public static VoxelShape box(double x, double y, double z, double right, double top, double back) {
+        return null;
+    }
+
+    public StateDefinition<Block, BlockState> getStateDefinition() {
+        return null;
+    }
 }

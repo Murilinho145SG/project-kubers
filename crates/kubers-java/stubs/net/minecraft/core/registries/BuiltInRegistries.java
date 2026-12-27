@@ -10,6 +10,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.material.Fluid;
 
 public class BuiltInRegistries {
     public static final DefaultedRegistry<Block> BLOCK = absent();
@@ -25,4 +26,6 @@ public class BuiltInRegistries {
     private static <T> T absent() {
         return null;
     }
+
+    public static final DefaultedRegistry<Fluid> FLUID = null;
 }

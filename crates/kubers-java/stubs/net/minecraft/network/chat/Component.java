@@ -1,6 +1,6 @@
 package net.minecraft.network.chat;
 
-public interface Component {
+public interface Component extends FormattedText {
     static MutableComponent literal(String text) {
         return null;
     }
@@ -14,6 +14,10 @@ public interface Component {
     }
 
     default String getString() {
+        return null;
+    }
+
+    default String getString(int number) {
         return null;
     }
 }

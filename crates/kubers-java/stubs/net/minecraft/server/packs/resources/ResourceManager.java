@@ -1,3 +1,8 @@
 package net.minecraft.server.packs.resources;
 
-public interface ResourceManager {}
+import java.util.Optional;
+import net.minecraft.resources.Identifier;
+
+public interface ResourceManager extends ResourceProvider {
+    Optional<Resource> getResource(Identifier id);
+}

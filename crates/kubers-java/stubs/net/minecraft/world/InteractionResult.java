@@ -7,4 +7,8 @@ public interface InteractionResult {
     record Success() implements InteractionResult {}
 
     record Pass() implements InteractionResult {}
+
+    Fail FAIL = null;
+
+    record Fail() implements InteractionResult {}
 }

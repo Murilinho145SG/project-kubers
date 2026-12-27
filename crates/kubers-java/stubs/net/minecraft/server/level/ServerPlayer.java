@@ -1,7 +1,11 @@
 package net.minecraft.server.level;
 
+import java.util.OptionalInt;
 import java.util.Set;
+import java.util.function.Consumer;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.MenuProvider;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Relative;
 import net.minecraft.world.entity.player.Player;
@@ -30,5 +34,9 @@ public class ServerPlayer extends Player {
             float xRot,
             boolean resetCamera) {
         return false;
+    }
+
+    public OptionalInt openMenu(MenuProvider menu, Consumer<RegistryFriendlyByteBuf> about) {
+        return null;
     }
 }

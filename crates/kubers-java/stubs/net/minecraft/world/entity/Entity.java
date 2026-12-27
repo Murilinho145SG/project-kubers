@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.damagesource.DamageSources;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 
 public abstract class Entity {
     public UUID getUUID() {
@@ -42,4 +43,22 @@ public abstract class Entity {
     public DamageSources damageSources() {
         return null;
     }
+
+    public int tickCount;
+
+    public final void discard() {}
+
+    public boolean isAlive() {
+        return false;
+    }
+
+    public void setCustomName(Component name) {}
+
+    public void teleportTo(double x, double y, double z) {}
+
+    public double distanceToSqr(Vec3 to) {
+        return 0;
+    }
+
+    public void handleEntityEvent(byte event) {}
 }

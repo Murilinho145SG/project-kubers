@@ -1,5 +1,6 @@
 package net.minecraft.core;
 
+import java.util.stream.Stream;
 import net.minecraft.util.StringRepresentable;
 
 public enum Direction implements StringRepresentable {
@@ -9,6 +10,14 @@ public enum Direction implements StringRepresentable {
     SOUTH,
     WEST,
     EAST;
+
+    public enum Plane {
+        HORIZONTAL;
+
+        public Stream<Direction> stream() {
+            return null;
+        }
+    }
 
     public Direction getOpposite() {
         return null;
