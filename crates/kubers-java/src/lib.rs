@@ -71,6 +71,26 @@ impl Compiler<'_> {
     }
 }
 
+/// Compiles the outlines of the game, of `NeoForge` and of Fabric's API into a
+/// folder in the build's own, for what runs inside the game to be compiled
+/// against.
+///
+/// # Errors
+///
+/// Fails like [`Compiler::compile`].
+pub fn game_outlines(out: &Path) -> Result<PathBuf> {
+    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("stubs");
+    emit(&format!("rerun-if-changed={}", sources.display()));
+    let classes = classes_folder(out, "stubs")?;
+    let compiler = Compiler {
+        release: "21",
+        class_path: &[vendored("asm-9.11.jar"), vendored("asm-tree-9.11.jar")],
+        strict: false,
+    };
+    compiler.compile(&files_under(&sources, "java")?, &classes)?;
+    Ok(classes)
+}
+
 /// Gives an empty folder for classes in the build's own.
 ///
 /// # Errors

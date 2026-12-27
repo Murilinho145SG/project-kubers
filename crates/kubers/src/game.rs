@@ -136,21 +136,21 @@ fn own_loader(
             program,
             class_path,
         };
-        let mut options = kubers_neoforge::prepare(folder, own, minecraft, java)?.options();
+        let mut options = Vec::new();
+        let mut extra = kubers_neoforge::ExtraMods::default();
         if environment.guest.is_some() {
             let guests = chosen
                 .into_iter()
                 .filter(|each| guest_files.contains(&each.source.file))
                 .collect();
             let guests = kubers_jars::unpack(mods, guests, &folder.join(own).join("mods"))?;
-            let guests = kubers_bridge::Guests {
-                mods: &guests,
-                hidden: &guest_files,
-            };
-            let bridge = kubers_bridge::prepare(folder, own, environment.side, guests)?;
+            let bridge = kubers_bridge::prepare(folder, own, environment.side, &guests)?;
             options.extend(bridge.options());
+            extra.load.extend_from_slice(bridge.jars());
+            extra.hide = guest_files;
         }
-        return Ok(options);
+        let neoforge = kubers_neoforge::prepare(folder, own, minecraft, java, &extra)?;
+        return Ok([neoforge.options(), options].concat());
     }
     let unpacked = kubers_jars::unpack(mods, chosen, &folder.join(own).join("mods"))?;
     let loader = kubers_fabric::prepare(folder, own, minecraft, environment.side, &unpacked)?;

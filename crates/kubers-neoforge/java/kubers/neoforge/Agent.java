@@ -21,11 +21,21 @@ public final class Agent {
 
     private static List<String> neoForgeArguments = List.of();
 
+    private static Path extraMods;
+
     private Agent() {}
 
-    /** @param folder where {@link Install} put NeoForge */
-    public static void premain(String folder, Instrumentation instrumentation) throws IOException {
-        Path installed = Path.of(folder);
+    /**
+     * @param files where {@link Install} put NeoForge, and when there are mods to show it, also the
+     *     list of them and the jar that does so, with commas between
+     */
+    public static void premain(String files, Instrumentation instrumentation) throws IOException {
+        String[] each = files.split(",");
+        Path installed = Path.of(each[0]);
+        if (each.length > 1) {
+            extraMods = Path.of(each[1]);
+            instrumentation.appendToSystemClassLoaderSearch(new JarFile(each[2]));
+        }
         for (String library : Files.readAllLines(installed.resolve(Install.CLASS_PATH))) {
             Path jar = installed.resolve(Install.LIBRARIES).resolve(library);
             instrumentation.appendToSystemClassLoaderSearch(new JarFile(jar.toFile()));
@@ -44,6 +54,11 @@ public final class Agent {
                 return MAIN.equals(name) && loader == ClassLoader.getSystemClassLoader() ? main : null;
             }
         });
+    }
+
+    /** The list of mods to show NeoForge, for the class that does so. */
+    public static Path extraMods() {
+        return extraMods;
     }
 
     /** Called by the class that took the place of the game's. */

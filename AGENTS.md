@@ -241,6 +241,10 @@ them, for what has to run inside the game: agents added to the game's command. T
 sit in `vendor/`, each listed in its README with its origin, checksum and
 license.
 
+`stubs/` in `kubers-java` has just the signatures of the game, NeoForge and Fabric's
+API that the Java parts call, since none of them may be in the repository. Check a
+new one with `javap`.
+
 `kubers-boost` edits classes as they load:
 
 - Each edit is small, comes after the mods' own, and leaves the class alone
@@ -269,19 +273,18 @@ license.
   installer lists is checked against the checksums it gives.
 - It installs into `.kubers/neoforge/<version>`, under another name until done.
 - Its agent takes the main class's place, for the same reason as Fabric's.
+- Mods from elsewhere than the mods folder, which `kubers-bridge` has, are shown to
+  NeoForge by its `locator`. Without any it is not loaded, for it depends on
+  NeoForge's version.
 
 `kubers-bridge` has two jars, for FML keeps loading and the game apart:
 
-- `kubers.bridge` is an agent that takes part in FML's loading: it finds the mods
-  and edits classes. `kubers.bridge.game` is a mod, which starts Fabric's mods and
+- `kubers.bridge` is an agent that takes part in FML's loading: it edits classes. `kubers.bridge.game` is a mod, which starts Fabric's mods and
   passes energy and items on.
 - Everything it does is for games that have Fabric mods. One with NeoForge's alone
   never sees it.
 - Fabric's API comes from its port, which players install. Fluids, and items that
   are not in a container, are passed on by it.
-- `stubs/` has just the signatures of the game, NeoForge and Fabric's API that the
-  Java part calls, since none of them may be in the repository. Check a new one
-  with `javap`.
 
 `kubers-report` keeps each language in its own file implementing `Phrases`.
 Languages own whole sentences: never build one by joining translated pieces.

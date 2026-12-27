@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use kubers_bridge::{Guests, prepare};
+use kubers_bridge::prepare;
 use kubers_core::{Loader, Mod, ModId, Side, Source};
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
@@ -75,17 +75,14 @@ fn a_fabric_mod_becomes_one_for_neoforge() {
     );
     let before = fs::read(&original).unwrap();
     let run = |mods: &[(Mod, PathBuf)]| {
-        let guests = Guests {
-            mods,
-            hidden: &["drawers.jar".to_owned()],
-        };
-        prepare(game.path(), Path::new(".kubers"), Side::Client, guests).unwrap();
+        let bridge = prepare(game.path(), Path::new(".kubers"), Side::Client, mods).unwrap();
+        // One is what runs the mods.
+        assert_eq!(bridge.jars().len(), mods.len() + 1);
         fs::read_to_string(game.path().join(".kubers/bridge/plan.txt")).unwrap()
     };
 
     let plan = run(&[(drawers(), original.clone())]);
     for line in [
-        "hide drawers.jar",
         "open d.accesswidener",
         "mixins drawers.mixin",
         "call big_drawers big-drawers",
@@ -115,10 +112,6 @@ fn a_broken_jar_is_named() {
     let broken = game.path().join("drawers.jar");
     fs::write(&broken, "no jar").unwrap();
     let mods = [(drawers(), broken)];
-    let guests = Guests {
-        mods: &mods,
-        hidden: &[],
-    };
-    let error = prepare(game.path(), Path::new(".kubers"), Side::Client, guests).unwrap_err();
+    let error = prepare(game.path(), Path::new(".kubers"), Side::Client, &mods).unwrap_err();
     assert!(error.to_string().contains("Big Drawers"), "{error}");
 }

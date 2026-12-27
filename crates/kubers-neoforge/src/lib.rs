@@ -19,6 +19,7 @@ use thiserror::Error;
 use crate::releases::Release;
 
 const JAR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/neoforge.jar"));
+const LOCATOR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/locator.jar"));
 
 /// NeoForge was not made ready.
 #[derive(Debug, Error)]
@@ -63,6 +64,15 @@ pub struct Java<'a> {
     pub class_path: &'a OsStr,
 }
 
+/// Mods that NeoForge would not find or could not load by itself.
+#[derive(Debug, Clone, Default)]
+pub struct ExtraMods {
+    /// The jars to load along with those in the mods folder.
+    pub load: Vec<PathBuf>,
+    /// The files in the mods folder to leave alone.
+    pub hide: Vec<String>,
+}
+
 /// Gets everything ready in a folder of kubers' own, inside the one the
 /// game runs in. The first time takes a download, unless the launcher has
 /// the files already.
@@ -78,6 +88,7 @@ pub fn prepare(
     folder: &Path,
     minecraft: &str,
     java: Java<'_>,
+    extra: &ExtraMods,
 ) -> Result<Loader, PrepareError> {
     let release =
         releases::find(minecraft).ok_or_else(|| PrepareError::Unsupported(minecraft.to_owned()))?;
@@ -89,11 +100,29 @@ pub fn prepare(
     if !game.join(&installed).exists() {
         install(release, java, &game.join(&jar), &game.join(&installed))?;
     }
+    let has_extra = !extra.load.is_empty() || !extra.hide.is_empty();
+    let extra = has_extra
+        .then(|| write_extra(game, &own, extra))
+        .transpose()?;
     Ok(Loader {
         jar,
         libraries: game.join(&installed).join("libraries"),
         installed,
+        extra,
     })
+}
+
+fn write_extra(game: &Path, own: &Path, extra: &ExtraMods) -> Result<[PathBuf; 2], PrepareError> {
+    let hide = extra.hide.iter().map(|file| format!("hide {file}\n"));
+    let load = extra
+        .load
+        .iter()
+        .map(|jar| format!("load {}\n", jar.display()));
+    let files = [own.join("mods.txt"), own.join("locator.jar")];
+    let list: String = hide.chain(load).collect();
+    write(&game.join(&files[0]), list.as_bytes())?;
+    write(&game.join(&files[1]), LOCATOR)?;
+    Ok(files)
 }
 
 /// Installs under another name first, so that what has the right one is
@@ -154,6 +183,8 @@ pub struct Loader {
     jar: PathBuf,
     installed: PathBuf,
     libraries: PathBuf,
+    /// The list of extra mods, and what shows them to NeoForge.
+    extra: Option<[PathBuf; 2]>,
 }
 
 impl Loader {
@@ -165,6 +196,10 @@ impl Loader {
         agent.push(&self.jar);
         agent.push("=");
         agent.push(&self.installed);
+        for file in self.extra.iter().flatten() {
+            agent.push(",");
+            agent.push(file);
+        }
         let mut libraries = OsString::from("-DlibraryDirectory=");
         libraries.push(&self.libraries);
         let mut options = vec![agent, libraries];

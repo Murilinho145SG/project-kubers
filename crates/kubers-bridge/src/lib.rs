@@ -59,20 +59,11 @@ pub enum PrepareError {
     },
 }
 
-/// Mods to load beside `NeoForge`'s.
-#[derive(Debug, Clone, Copy)]
-pub struct Guests<'a> {
-    /// The mods, each with the jar it is in.
-    pub mods: &'a [(Mod, PathBuf)],
-    /// The jars in the mods folder that `NeoForge` is to leave alone, since
-    /// all they are good for is in `mods`.
-    pub hidden: &'a [String],
-}
-
 /// Gets the mods ready in a folder of kubers' own, inside the one the game
 /// runs in. Jars converted before are used again.
 ///
-/// `folder` is where in `game` kubers keeps its files.
+/// `folder` is where in `game` kubers keeps its files, and `guests` are the
+/// mods to load beside `NeoForge`'s, each with the jar it is in.
 ///
 /// # Errors
 ///
@@ -81,7 +72,7 @@ pub fn prepare(
     game: &Path,
     folder: &Path,
     side: Side,
-    guests: Guests<'_>,
+    guests: &[(Mod, PathBuf)],
 ) -> Result<Bridge, PrepareError> {
     let own = folder.join("bridge");
     let converted = own.join("mods");
@@ -90,18 +81,14 @@ pub fn prepare(
     write(&game.join(&game_part), GAME_PART)?;
 
     let mut plan = String::new();
-    // Writing to a string never fails.
-    for file in guests.hidden {
-        let _ = writeln!(plan, "hide {file}");
-    }
-    let _ = writeln!(plan, "load {}", game_part.display());
+    let mut jars = vec![game.join(game_part)];
     let mut used = HashSet::new();
-    for (each, jar) in guests.mods {
+    for (each, jar) in guests {
         if BUILT_IN.contains(&each.id.as_str()) {
             continue;
         }
         if each.loader != Loader::Fabric {
-            let _ = writeln!(plan, "load {}", jar.display());
+            jars.push(jar.clone());
             continue;
         }
         let Converted {
@@ -111,7 +98,8 @@ pub fn prepare(
             access_widener,
         } = convert(each, jar, side, &game.join(&converted))
             .map_err(|error| failed(each, &error))?;
-        let _ = writeln!(plan, "load {}", jar.display());
+        // Writing to a string never fails.
+        let _ = writeln!(plan, "jar {}", jar.display());
         if let Some(file) = access_widener {
             let _ = writeln!(plan, "open {file}");
         }
@@ -122,10 +110,11 @@ pub fn prepare(
             let _ = writeln!(plan, "call {} {fabric_id}", each.id);
         }
         used.extend(jar.file_name().map(OsString::from));
+        jars.push(jar);
     }
     write(&game.join(own.join("plan.txt")), plan.as_bytes())?;
     remove_others(&game.join(converted), &used);
-    Ok(Bridge { folder: own })
+    Ok(Bridge { folder: own, jars })
 }
 
 fn failed(each: &Mod, error: &ConvertError) -> PrepareError {
@@ -156,9 +145,16 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), PrepareError> {
 #[derive(Debug)]
 pub struct Bridge {
     folder: PathBuf,
+    jars: Vec<PathBuf>,
 }
 
 impl Bridge {
+    /// The jars that `NeoForge` is to load for it.
+    #[must_use]
+    pub fn jars(&self) -> &[PathBuf] {
+        &self.jars
+    }
+
     /// What Java is to be told on top of what loads `NeoForge`, when it runs
     /// in the game's folder.
     #[must_use]

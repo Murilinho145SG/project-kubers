@@ -30,16 +30,12 @@ public final class ClassTweaks implements ClassProcessor {
     private final ClassTweaker tweaker = ClassTweaker.newInstance();
 
     public ClassTweaks() {
-        for (Plan.Guest guest : Agent.plan().guests()) {
-            if (guest.accessWidener() != null) {
-                read(guest);
-            }
-        }
+        Agent.plan().wideners().forEach(this::read);
     }
 
-    private void read(Plan.Guest guest) {
-        String file = guest.accessWidener();
-        try (ZipFile jar = new ZipFile(guest.jar().toFile())) {
+    private void read(Plan.Widener widener) {
+        String file = widener.file();
+        try (ZipFile jar = new ZipFile(widener.jar().toFile())) {
             ZipEntry entry = jar.getEntry(file);
             if (entry == null) {
                 throw new IOException("the file is missing");
@@ -49,7 +45,7 @@ public final class ClassTweaks implements ClassProcessor {
                 ClassTweakerReader.create(tweaker).read(reader, NAMES);
             }
         } catch (IOException | RuntimeException error) {
-            throw new IllegalStateException("Failed to read " + file + " from " + guest.jar(), error);
+            throw new IllegalStateException("Failed to read " + file + " from " + widener.jar(), error);
         }
     }
 

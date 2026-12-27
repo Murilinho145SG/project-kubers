@@ -6,7 +6,7 @@ import java.nio.file.Path;
 
 /**
  * Gets kubers' part into the game. Being an agent is what makes Java add this jar to its class
- * path, and it is there that NeoForge finds {@link GuestLocator} and {@link ClassTweaks}.
+ * path, and it is there that NeoForge finds {@link ClassTweaks} and the like.
  */
 public final class Agent {
     private static Plan plan;
