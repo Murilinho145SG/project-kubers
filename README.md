@@ -197,18 +197,24 @@ which line, and the game goes on.
 This is young, and runs on Minecraft 26.1.2. It comes with much that is ready to be
 used:
 
-- **Without a program**, in `mod.toml`: blocks that turn to the player and have
-  several looks, what they drop and which tool they take, food, recipes and commands.
+- **Without a program**, in `mod.toml`: blocks of any shape that turn to the player and
+  have several looks, ores, tools, armor, food, fluids, recipes, commands, and
+  creatures, with bodies and animations made in Blockbench.
+- **Machines** with slots, tanks, energy and a screen of their own. The pipes and cables
+  of other mods work with them.
 - **With one**: players using, placing, breaking and walking over blocks, redstone,
-  timers, commands and killed monsters. Mods change the world, play sounds and
-  particles, set off explosions, and give players items, effects and titles.
+  timers, commands, buttons on screens, and creatures that are hurt or fed. Mods change
+  the world, play sounds and particles, set off explosions, tell creatures what to do,
+  and give players items, effects and titles.
+- **Changes to Minecraft itself**: to its items, blocks, creatures and recipes, to what
+  players may do, and by hooks to any method of the game or of a Java mod.
 - **Parts that many mods need**: cooldowns, whole veins of ore, areas, prizes that are
   drawn, and colored text.
-- **Five mods that are done**, to make your own out of.
+- **Ten mods that are done**, to make your own out of.
 
 ```sh
 rustup target add wasm32-unknown-unknown   # once
-kubers new my_mod --from lamp              # or machine, wand, lucky, homes
+kubers new my_mod --from lamp              # or machine, press, gear, creature, rules, wand, …
 ```
 
 `mod.toml` says what there is, and `src/lib.rs` what it does:
@@ -252,7 +258,8 @@ game.pass(20 * 30);
 assert_eq!(PLACE.look(), Some(Look::PLAIN));
 ```
 
-[**The guide**](docs/making-mods.md) has all of it.
+[**The guide**](docs/making-mods.md) makes a first mod step by step, and has all that
+there is.
 
 ```sh
 kubers build my_mod
@@ -280,7 +287,7 @@ and items wait for the next time the game opens, and kubers says so.
 - [ ] Fabric layer: *works, but not on dedicated servers*
 - [ ] NeoForge layer: *works, but not on dedicated servers*
 - [ ] Both kinds in one game: *works on Minecraft 26.1.2*
-- [ ] **Mods of kubers' own**: *just begun, with blocks that react to a click*
+- [ ] **Mods of kubers' own**: *work on Minecraft 26.1.2, still young*
 
 ## Community
 

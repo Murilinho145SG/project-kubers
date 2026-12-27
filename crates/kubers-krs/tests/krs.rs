@@ -332,6 +332,28 @@ fn every_starter_works_as_it_is() {
         built.push(try_mod(&place, &folder.path().join("target")));
     }
 
+    // So does the first mod that the guide makes, out of the simplest.
+    let place = folder.path().join("my_gifts");
+    create(&place, &Starter::ALL[0], sdk).unwrap();
+    let guide = include_str!("../../../docs/making-mods.md");
+    let (_, steps) = guide.split_once("## Your first mod\n").unwrap();
+    let shown = |start: &str| {
+        steps
+            .split_once(start)
+            .unwrap()
+            .1
+            .split_once("```")
+            .unwrap()
+            .0
+    };
+    fs::write(place.join("mod.toml"), shown("```toml\n")).unwrap();
+    fs::write(place.join("src/lib.rs"), shown("```rust,ignore\n")).unwrap();
+    let pictures = place.join("assets/my_gifts/textures/block");
+    fs::copy(pictures.join("lamp.png"), pictures.join("gift.png")).unwrap();
+    let gifts = try_mod(&place, &folder.path().join("target"));
+    assert_eq!(gifts.file_name().unwrap(), "my_gifts-0.1.0.krs");
+    built.push(gifts);
+
     // All of them at once, too.
     prepare(folder.path(), &built).unwrap();
 }

@@ -3,7 +3,9 @@
 A mod is a folder with a `mod.toml`, which says what it adds to the game, and a Rust
 program, which says what that does. Much needs no program at all.
 
-- [Starting](#starting)
+- [What you need](#what-you-need)
+- [Your first mod](#your-first-mod)
+- [Mods to start from](#mods-to-start-from)
 - [What `mod.toml` takes](#what-modtoml-takes)
 - [Machines and screens](#machines-and-screens)
 - [Fluids](#fluids)
@@ -16,16 +18,168 @@ program, which says what that does. Much needs no program at all.
 - [Ready-made parts](#ready-made-parts)
 - [Remembering things](#remembering-things)
 - [Trying it without the game](#trying-it-without-the-game)
+- [When something goes wrong](#when-something-goes-wrong)
+- [What is not possible yet](#what-is-not-possible-yet)
 
-## Starting
+## What you need
+
+- **[Rust](https://rustup.rs)**, and what it needs to make programs for the game:
+
+  ```sh
+  rustup target add wasm32-unknown-unknown   # once
+  ```
+
+- **kubers**, [built as the README says](../README.md#getting-started). Below, `kubers`
+  stands for the full path to that program, unless it is on your `PATH`.
+- **An instance to try mods in**, in Prism Launcher or PolyMC: plain Minecraft 26.1.2,
+  without a mod loader, with kubers as its wrapper command. The README tells how.
+
+You need to know a little Rust. The first chapters of
+[its book](https://doc.rust-lang.org/book/) are enough to begin.
+
+## Your first mod
+
+This makes a present, a block that leaves a surprise when someone opens it.
+
+**1. Start it.** The name of the folder becomes the mod's id: small letters, digits
+and `_`.
 
 ```sh
-rustup target add wasm32-unknown-unknown   # once
-kubers new my_mod --from machine
+kubers new my_gifts
+cd my_gifts
 ```
 
-That makes a mod which is done and works, for you to change. These are the ones to
-start from:
+What you have now is a whole mod, with a lamp:
+
+```text
+my_gifts/
+├── mod.toml        what the mod adds to the game
+├── src/lib.rs      what that does
+├── assets/         pictures, and the game's own kinds of files
+└── Cargo.toml      for Rust; you rarely need to touch it
+```
+
+**2. Say what there is.** Replace all of `mod.toml` with this:
+
+```toml
+id = "my_gifts"
+name = "My Gifts"
+version = "0.1.0"
+description = "Presents with a surprise in them."
+
+[blocks.gift]
+name = "Gift"
+hardness = 0.5
+sound = "wool"
+
+[[recipes]]
+makes = "gift"
+from = ["minecraft:paper", "minecraft:red_dye", "minecraft:string"]
+```
+
+**3. Draw it.** Save a PNG of 16 by 16 pixels as
+`assets/my_gifts/textures/block/gift.png`. Until you have one, a copy of `lamp.png`,
+which is in the same folder, will do.
+
+**4. Say what it does.** Replace all of `src/lib.rs` with this:
+
+```rust,ignore
+use kubers_mod::kit::draw;
+use kubers_mod::{BlockUse, Item, Mod, WorldError, names, register};
+
+// Makes blocks::GIFT out of what mod.toml has.
+names!();
+
+/// What may be in it, and how likely each is next to the others.
+static PRIZES: [(u16, Item); 3] = [
+    (70, Item::named("minecraft:cookie")),
+    (25, Item::named("minecraft:emerald")),
+    (5, Item::named("minecraft:diamond")),
+];
+
+fn open(gift: &BlockUse) -> Result<(), WorldError> {
+    let place = gift.place;
+    place.break_block(false)?; // false: the gift itself is gone
+    if let Some(prize) = draw(&PRIZES) {
+        place.drop_item(prize, 1)?;
+    }
+    place.particles("minecraft:happy_villager", 20)?;
+    place.play_sound("minecraft:entity.player.levelup")
+}
+
+struct Gifts;
+
+impl Mod for Gifts {
+    fn start() -> Self {
+        Self
+    }
+
+    // A player used one of the mod's blocks.
+    fn block_used(&mut self, used: BlockUse) -> bool {
+        if let Err(error) = open(&used) {
+            used.player.say(&format!("It does not open: {error}"));
+        }
+        true // the player did something, so nothing else happens
+    }
+}
+
+register!(Gifts);
+
+#[cfg(test)]
+mod tests {
+    use kubers_mod::Place;
+    use kubers_mod::testing::Game;
+
+    use super::*;
+
+    #[test]
+    fn a_gift_has_one_prize() {
+        let mut game = Game::<Gifts>::new();
+        let place = Place { x: 0, y: 64, z: 0 };
+        game.place_block(place, &blocks::GIFT);
+        game.use_block(place);
+        assert_ne!(place.block(), Some(blocks::GIFT));
+        assert_eq!(game.dropped().len(), 1);
+    }
+}
+```
+
+**5. Try it without the game.** This runs the test at the end of the program, in a
+small world that stands in for Minecraft:
+
+```sh
+cargo test
+```
+
+**6. Try it in the game.** Leave this running. It builds the mod, puts it in the
+instance, and does both again whenever you save a file:
+
+```sh
+kubers dev . --game path/to/instance
+```
+
+The instance is a folder such as `~/.local/share/PrismLauncher/instances/My mods`; the
+launcher opens it with *Folder*. Now open the game from the launcher. The gift is in
+the creative inventory, under *kubers Mods*, or comes with `/give @s my_gifts:gift`.
+
+**7. Change it while you play.** Put another prize in, make the `3` a `4`, and save.
+The game says that the new version is running, and the next gift may have it. Only new
+blocks, items, creatures and the like need the game to be opened again.
+
+**8. Give it to others.** This makes `my_gifts-0.1.0.krs`:
+
+```sh
+kubers build .
+```
+
+Players put that file in their `mods` folder, beside mods of any other kind. It runs on
+every system, but only with kubers. Raise `version` in `mod.toml` with each one that
+you give away.
+
+## Mods to start from
+
+`kubers new my_mod --from machine` starts with another mod than the lamp. All of them
+are done, work, and have tests:
 
 | `--from`  | What it shows                                                          |
 | --------- | ---------------------------------------------------------------------- |
@@ -40,13 +194,7 @@ start from:
 | `homes`   | Commands for a server, `/sethome` and `/home`. Players need no mod.     |
 | `shop`    | A screen with buttons that trade emeralds for things.                   |
 
-Then, in its folder:
-
-```sh
-cargo test                             # tries the mod without the game
-kubers dev . --game path/to/instance   # updates the running game on every save
-kubers build .                         # makes the .krs file for players
-```
+The code in them is explained, and yours to take apart.
 
 ## What `mod.toml` takes
 
@@ -794,3 +942,31 @@ rules, and `call_hook` calls one of its hooks.
 
 It is not the game: what other blocks and creatures do does not happen there. The
 mods to start from all have tests like this.
+
+## When something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| *the mod does not compile* | What Rust says is above it. If it cannot find `core` or `std`, run `rustup target add wasm32-unknown-unknown`. |
+| *cannot find* `GIFT` *in* `blocks` | `mod.toml` has no such block. Names are in capitals in the program: `gift` is `GIFT`. |
+| *it has no* `assets/…/gift.png` | It has to be where the message says, with the very name that `mod.toml` has. |
+| *has no mods folder* | Open the instance once from the launcher, which makes it. |
+| *close the game and open it again* | What has changed is something that the game only takes while it opens. |
+| *had an error and starts over* | The program panicked, in the line that the message names. The mod goes on with what `save` gave last. |
+| *got stuck and was stopped* | One call took more than five seconds. Look for a loop that never ends. |
+| Nothing happens | See whether the function is the right one, and whether an item has `usable = true` or the question is in `asks`. |
+
+`log("...")` writes to `logs/latest.log` in the game's folder, where the errors of all
+mods are too, with more about them than the chat tells.
+
+## What is not possible yet
+
+- Other versions than Minecraft 26.1.2.
+- Drawing on the screen by the program, or asking which keys are pressed. It runs where
+  the world is, on the server's side.
+- Reaching files or the internet.
+- Dimensions, biomes and enchantments have no words of their own in `mod.toml`. The
+  game's own files for them, in `data/`, work as in a datapack.
+
+Dedicated servers have not been tried. If something else is missing, tell us in an
+[issue](https://github.com/Murilinho145SG/project-kubers/issues).
