@@ -1,6 +1,7 @@
 package net.minecraft.world.item;
 
 import net.minecraft.core.component.DataComponentType;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -16,6 +17,10 @@ import net.minecraft.world.level.Level;
 
 public class Item implements ItemLike {
     public Item(Properties properties) {}
+
+    public Component getName(ItemStack stack) {
+        return null;
+    }
 
     public InteractionResult use(Level level, Player player, InteractionHand hand) {
         return null;

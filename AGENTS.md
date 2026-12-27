@@ -185,6 +185,8 @@ What machines, gear and creatures teach:
 
 - What a menu tells the player's side in numbers goes through 16 bits. Larger ones, such
   as energy, are sent in two halves.
+- An item's name among its properties gives way to the one the game makes of its id.
+  Only overriding `getName` changes it.
 - The game itself drops what is in the block entity of a broken block, if that is a
   `Container`.
 - NeoForge takes a `WorldlyContainer` for pipes as it is, but writes to it by a

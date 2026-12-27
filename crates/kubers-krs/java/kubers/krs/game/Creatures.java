@@ -2,7 +2,6 @@ package kubers.krs.game;
 
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -14,6 +13,7 @@ import net.minecraft.world.entity.SpawnPlacements;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.neoforged.bus.api.IEventBus;
@@ -82,10 +82,16 @@ final class Creatures {
                     kind.id().getNamespace(), kind.id().getPath() + "_spawn_egg");
             Component mob = Component.translatable(
                     "entity." + kind.id().getNamespace() + "." + kind.id().getPath());
+            Component name = Component.translatable("kubers_krs.spawn_egg", mob);
             Item egg = new SpawnEggItem(new Item.Properties()
                     .setId(ResourceKey.create(Registries.ITEM, id))
-                    .spawnEgg(kind.type())
-                    .component(DataComponents.ITEM_NAME, Component.translatable("kubers_krs.spawn_egg", mob)));
+                    .spawnEgg(kind.type())) {
+                // A name among the properties gives way to the one made of the id.
+                @Override
+                public Component getName(ItemStack stack) {
+                    return name;
+                }
+            };
             event.register(Registries.ITEM, id, () -> egg);
             eggs.add(egg);
         }

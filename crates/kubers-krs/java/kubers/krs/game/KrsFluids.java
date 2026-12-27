@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.renderer.block.FluidModel;
 import net.minecraft.client.resources.model.sprite.Material;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -12,6 +11,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.SoundType;
@@ -116,15 +116,19 @@ final class KrsFluids {
 
         Item makeBucket() {
             Component fluid = Component.translatable("block." + id.getNamespace() + "." + id.getPath());
+            Component name = Component.translatable("kubers_krs.bucket", fluid);
             bucket = new BucketItem(
                     still,
                     new Item.Properties()
                             .setId(ResourceKey.create(Registries.ITEM, with("_bucket")))
                             .stacksTo(1)
-                            .craftRemainder(Items.BUCKET)
-                            .component(
-                                    DataComponents.ITEM_NAME,
-                                    Component.translatable("kubers_krs.bucket", fluid)));
+                            .craftRemainder(Items.BUCKET)) {
+                // A name among the properties gives way to the one made of the id.
+                @Override
+                public Component getName(ItemStack stack) {
+                    return name;
+                }
+            };
             return bucket;
         }
     }
