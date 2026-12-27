@@ -12,6 +12,7 @@ use kubers_crash::CrashReport;
 use kubers_instance::Instance;
 use kubers_launch::{Ending, Outcome};
 use kubers_report::Language;
+use kubers_screen::Screen;
 
 use crate::arguments::{Explain, Run};
 use crate::{detect, diagnose, print, read_mods};
@@ -51,7 +52,15 @@ pub(crate) fn run(run: &Run) -> anyhow::Result<ExitCode> {
     }
     if let Some(environment) = &environment {
         match own_loader(&folder, &mods, environment, &krs, &run.command) {
-            Ok(options) => command = kubers_launch::add_options(&command, &options),
+            Ok(options) if options.is_empty() => {}
+            Ok(options) => {
+                command = kubers_launch::add_options(&command, &options);
+                // In front of the loader, which is how it goes before NeoForge's.
+                let screen = Screen::prepare(&folder, Path::new(OWN_FOLDER));
+                let screen = mention(screen.context("the game loads without kubers' screen"));
+                let options = screen.map_or_default(|screen| screen.options());
+                command = kubers_launch::add_options(&command, &options);
+            }
             Err(error) => return refuse(&error, language),
         }
     }

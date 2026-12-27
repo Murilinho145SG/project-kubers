@@ -27,7 +27,7 @@ public final class GameHooks implements ClassChange {
 
     /** What the game calls itself. Servers and mods tell by it that there are mods. */
     public static String brand(String brand) {
-        return "vanilla".equals(brand) ? "fabric" : brand + ",fabric";
+        return ("vanilla".equals(brand) ? "kubers" : brand) + ",fabric";
     }
 
     @Override

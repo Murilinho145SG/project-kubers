@@ -301,6 +301,7 @@ dependencies = [
  "kubers-neoforge",
  "kubers-report",
  "kubers-resolve",
+ "kubers-screen",
  "tempfile",
  "zip",
 ]
@@ -467,6 +468,16 @@ version = "0.1.0"
 dependencies = [
  "kubers-core",
  "kubers-version",
+]
+
+[[package]]
+name = "kubers-screen"
+version = "0.1.0"
+dependencies = [
+ "kubers-files",
+ "kubers-java",
+ "tempfile",
+ "zip",
 ]
 
 [[package]]

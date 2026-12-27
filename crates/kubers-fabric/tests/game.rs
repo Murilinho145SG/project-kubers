@@ -196,7 +196,7 @@ fn a_mod_gets_all_it_asks_for_without_fabric_loader() {
          all mods started\n\
          Backend library: main\n\
          greeting=mixed plain\n\
-         brand=fabric\n"
+         brand=kubers,fabric\n"
     );
 }
 

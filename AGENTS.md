@@ -212,6 +212,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-krs`      | feature | Loads, builds and reloads mods made for kubers, `.krs` files. |
 | `kubers-launch`   | feature | Runs the game, stays beside it and gathers what it leaves.  |
 | `kubers-resolve`  | feature | Decides whether mods can run together and finds root causes. |
+| `kubers-screen`   | feature | Shows kubers' screen while the game loads, and its name.      |
 | `kubers-neoforge` | feature | Gets NeoForge and starts the game with it.                  |
 | `kubers-report`   | feature | Puts a diagnosis in the player's language.                 |
 | `kubers-core`     | shared  | Common types: mods, environment, diagnosis, crash.         |
@@ -254,8 +255,8 @@ can be tested with plain values.
   to its parent and then turns into the game. That needs no `unsafe`; macOS
   and Windows have no equivalent yet.
 
-`kubers-boost`, `kubers-bridge`, `kubers-fabric`, `kubers-krs` and `kubers-neoforge`
-have Java in them, for what has to run inside the game: agents added to the game's
+`kubers-boost`, `kubers-bridge`, `kubers-fabric`, `kubers-krs`, `kubers-neoforge` and
+`kubers-screen` have Java in them, for what has to run inside the game: agents added to the game's
 command, and mods. Third-party jars sit in `vendor/`, each listed in its README with
 its origin, checksum and license.
 
@@ -303,6 +304,20 @@ new one with `javap`.
   never sees it.
 - Fabric's API comes from its port, which players install. Fluids, and items that
   are not in a container, are passed on by it.
+
+`kubers-screen` is there whenever kubers loads the mods itself. Two screens make one:
+
+- NeoForge's window, before the game is there, shows what a theme says. kubers' takes
+  the place of the default one by coming first on the class path. A theme that the
+  player has set still counts.
+- The game's own `LoadingOverlay` comes after, with every loader. Calls in it are
+  replaced; when it fades and ends stays the game's. `KubersScreen` draws the same as
+  `theme-default.json`: change both together.
+- The window's title, the title screen and F3 say kubers. What servers are told is
+  `kubers,neoforge` or `kubers,fabric`, for they look for the name they know. Logs
+  and crash reports still tell NeoForge's version.
+- Its ASM is the loader's, which with NeoForge is older than the one in `vendor/`.
+- Minecraft 26.4 loads textures in another way. There only the color is changed.
 
 `kubers-krs` makes each `.krs` file a jar that NeoForge loads, and brings a mod that
 runs their programs:
@@ -429,6 +444,8 @@ means the file holds more than one concern: split it by responsibility.
 - After changing `kubers-krs` or `kubers-mod`, open Minecraft with
   `examples/counter` alone and beside mods of both other kinds, and use its block.
   Change it with `kubers dev` meanwhile, and leave the world and come back.
+- After changing `kubers-screen`, watch a game with NeoForge's mods and one with
+  Fabric's alone open, from the first window to the title.
 - Open one game at a time: several at once have overheated a computer.
 - After changing `kubers-crash`, run `kubers explain` on real crash reports.
 - Never disable a test to get a change through; fix the cause.

@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "windowIcon": "kubers/icon.png",
+  "fonts": { "default": "Monocraft.ttf" },
+  "shaders": {
+    "gui": { "vertexShader": "gui.vert", "fragmentShader": "gui.frag" },
+    "font": { "vertexShader": "gui.vert", "fragmentShader": "gui_font.frag" },
+    "color": { "vertexShader": "gui.vert", "fragmentShader": "gui_color.frag" }
+  },
+  "colorScheme": {
+    "screenBackground": "#0c1117",
+    "text": "#eef2f5",
+    "memoryLowColor": "#4fe0d1",
+    "memoryHighColor": "#f2884a"
+  },
+  "sprites": {
+    "progressBarBackground": {
+      "resource": "kubers/track.png",
+      "scaling": {
+        "type": "nine_slice", "width": 40, "height": 10, "left": 5, "top": 5, "right": 5, "bottom": 5,
+        "stretchHorizontalFill": true, "stretchVerticalFill": true, "linearScaling": true
+      }
+    },
+    "progressBarForeground": {
+      "resource": "kubers/bar.png",
+      "scaling": {
+        "type": "nine_slice", "width": 40, "height": 10, "left": 5, "top": 5, "right": 5, "bottom": 5,
+        "stretchHorizontalFill": true, "stretchVerticalFill": true, "linearScaling": true
+      }
+    },
+    "progressBarIndeterminate": {
+      "resource": "kubers/bar.png",
+      "scaling": {
+        "type": "nine_slice", "width": 40, "height": 10, "left": 5, "top": 5, "right": 5, "bottom": 5,
+        "stretchHorizontalFill": true, "stretchVerticalFill": true, "linearScaling": true
+      }
+    },
+    "progressBarIndeterminateBounces": true
+  },
+  "loadingScreen": {
+    "background": { "type": "image", "visible": false, "font": "default" },
+    "performance": { "visible": false, "font": "default" },
+    "startupLog": { "visible": false, "font": "default" },
+    "progressBars": {
+      "visible": true, "font": "default", "labelGap": 6, "barGap": 10,
+      "left": 247, "top": 292, "right": 247
+    },
+    "mojangLogo": {
+      "visible": true, "font": "default", "maintainAspectRatio": true,
+      "top": 428, "bottom": 16, "centerHorizontally": true
+    },
+    "decoration": {
+      "logo": {
+        "type": "image", "visible": true, "font": "default", "maintainAspectRatio": true,
+        "top": 48, "centerHorizontally": true,
+        "texture": {
+          "resource": "kubers/logo.png",
+          "scaling": { "type": "stretch", "width": 144, "height": 144, "linearScaling": true },
+          "animation": { "frameCount": 32 }
+        }
+      },
+      "name": {
+        "type": "image", "visible": true, "font": "default", "maintainAspectRatio": true,
+        "top": 200, "centerHorizontally": true,
+        "texture": {
+          "resource": "kubers/name.png",
+          "scaling": { "type": "stretch", "width": 256, "height": 64, "linearScaling": true }
+        }
+      },
+      "version": {
+        "type": "label", "visible": true, "font": "default", "text": "kubers ${kubers}",
+        "right": 10, "bottom": 10
+      }
+    }
+  }
+}

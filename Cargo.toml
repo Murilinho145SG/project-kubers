@@ -38,6 +38,7 @@ kubers-manifest = { path = "crates/kubers-manifest" }
 kubers-neoforge = { path = "crates/kubers-neoforge" }
 kubers-report = { path = "crates/kubers-report" }
 kubers-resolve = { path = "crates/kubers-resolve" }
+kubers-screen = { path = "crates/kubers-screen" }
 kubers-version = { path = "crates/kubers-version" }
 
 [workspace.lints.rust]

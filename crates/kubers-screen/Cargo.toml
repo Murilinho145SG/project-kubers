@@ -1,0 +1,20 @@
+[package]
+name = "kubers-screen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kubers-files.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+zip.workspace = true
+
+[build-dependencies]
+kubers-java.workspace = true
+
+[lints]
+workspace = true

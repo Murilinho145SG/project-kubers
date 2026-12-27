@@ -1,0 +1,17 @@
+<!doctype html><meta charset=utf-8>
+<!-- The logo's layers moving like a wave, a frame below the other. -->
+<style>*{margin:0}body{width:256px;overflow:hidden;background:transparent}svg{display:block;width:256px;height:256px}</style>
+<script>
+const FRAMES = 32
+const load = new XMLHttpRequest()
+load.open("GET", "../../../../docs/images/logo.svg", false)
+load.send()
+const sides = load.responseText.match(/<path[^>]*>/g)
+for (let frame = 0; frame < FRAMES; frame++) {
+  const layers = [0, 1, 2].map(layer => {
+    const up = 4 * Math.sin(2 * Math.PI * frame / FRAMES - 0.9 * layer)
+    return `<g transform="translate(0 ${-up})">${sides.slice(3 * layer, 3 * layer + 3).join("")}</g>`
+  })
+  document.write(`<svg viewBox="-4 -4 136 136">${layers.join("")}</svg>`)
+}
+</script>

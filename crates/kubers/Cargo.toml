@@ -21,6 +21,7 @@ kubers-launch.workspace = true
 kubers-neoforge.workspace = true
 kubers-report.workspace = true
 kubers-resolve.workspace = true
+kubers-screen.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
