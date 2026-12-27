@@ -283,7 +283,7 @@ public final class TryProgram {
         use(program, 1, 6);
         use(program, 1, 7);
         tell(program, Event.buttonPressed("tryout:box", "go", PLAYER, place));
-        tell(program, Event.buttonPressed("shop", "buy", PLAYER, null));
+        tell(program, Event.buttonPressed("tryout:shop", "buy", PLAYER, null));
         tell(program, Event.contentsChanged("tryout:box", place));
         tell(program, Event.mobUsed(TryParts.IMP, place, PLAYER));
         tell(program, Event.mobUsed(TryParts.IMP, place, PLAYER));

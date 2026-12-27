@@ -67,6 +67,8 @@ pub(crate) fn tell_mob(mob: &Mob, event: MobEvent) -> bool {
 
 /// A button was pressed on the screen of a block, or with no place on one that
 /// belongs to none.
+///
+/// `of` has the mod's id in front, as the game tells it.
 pub(crate) fn tell_button(of: &str, name: &str, player: Player, place: Option<Place>) {
     let handlers = handlers();
     let find = |buttons: &[&'static str]| buttons.iter().copied().find(|button| *button == name);
@@ -81,7 +83,8 @@ pub(crate) fn tell_button(of: &str, name: &str, player: Player, place: Option<Pl
                 tell_block(of, BlockEvent::Pressed(place, pressed));
             }
         }
-    } else if let Some((of, screen)) = handlers.screens.get_key_value(of)
+    } else if let Some((_, own)) = of.split_once(':')
+        && let Some((of, screen)) = handlers.screens.get_key_value(own)
         && let Some(name) = find(&screen.buttons)
         && let Some(handler) = screen.handler
     {

@@ -334,7 +334,8 @@ impl Game {
     /// The player presses a button on a screen that belongs to no block, by the
     /// name of its field.
     pub fn press_on<T: ScreenType>(&mut self, button: &str) {
-        dispatch::tell_button(T::ID, button, player(), None);
+        // The way the game names it.
+        dispatch::tell_button(&format!("my_mod:{}", T::ID), button, player(), None);
     }
 
     /// How full a bar is on the screen of a block, in thousandths.
