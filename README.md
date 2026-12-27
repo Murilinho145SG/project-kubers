@@ -197,12 +197,12 @@ which line, and the game goes on.
 This is young, and runs on Minecraft 26.1.2. It comes with much that is ready to be
 used:
 
-- **Without a program**, in `mod.toml`: blocks of any shape that turn to the player and
-  have several looks, ores, tools, armor, food, fluids, recipes, commands, and
+- **Blocks, items and creatures** in a few lines: blocks of any shape that turn to the
+  player and have several looks, ores, tools, armor, food, fluids, recipes, commands, and
   creatures, with bodies and animations made in Blockbench.
 - **Machines** with slots, tanks, energy and a screen of their own. The pipes and cables
   of other mods work with them.
-- **With one**: players using, placing, breaking and walking over blocks, redstone,
+- **What they do**: players using, placing, breaking and walking over blocks, redstone,
   timers, commands, buttons on screens, and creatures that are hurt or fed. Mods change
   the world, play sounds and particles, set off explosions, tell creatures what to do,
   and give players items, effects and titles.
@@ -217,45 +217,56 @@ rustup target add wasm32-unknown-unknown   # once
 kubers new my_mod --from lamp              # or machine, press, gear, creature, rules, wand, …
 ```
 
-`mod.toml` says what there is, and `src/lib.rs` what it does:
-
-```toml
-[blocks.lamp]
-name = "Lamp"
-looks.lit.light = 15
-
-[[recipes]]
-makes = "lamp"
-from = ["minecraft:glass", "minecraft:glowstone_dust"]
-```
+All of a mod is Rust. This one is whole:
 
 ```rust
-names!(); // blocks::LAMP and blocks::lamp::LIT, out of mod.toml
+use kubers_mod::prelude::*;
 
-impl Mod for Lamps {
-    fn block_used(&mut self, used: BlockUse) -> bool {
+#[block(name = "Lamp", sound = Glass)]
+struct Lamp {
+    #[look(light = 15)]
+    lit: Look,
+    times_lit: u32, // each lamp has its own, kept with the world
+}
+
+impl BlockEvents for Lamp {
+    fn used(&mut self, e: &Used) -> Action {
+        self.lit.show();
         self.times_lit += 1;
-        let _ = used.place.set_look(&blocks::lamp::LIT);
-        let _ = used.place.wake_after(20 * 30); // half a minute
-        used.player.show(&format!("Lit {} times", self.times_lit));
-        true
+        e.player.show(&format!("Lit {} times", self.times_lit));
+        e.place.wake_after(20 * 30).into() // half a minute
     }
 
-    fn block_timer(&mut self, timer: BlockTimer) {
-        let _ = timer.place.set_look(&Look::PLAIN);
+    fn tick(&mut self, _: &Tick) -> Result {
+        self.lit.hide();
+        Ok(())
     }
+}
+
+fn no_fall_damage(e: &mut Hurt) {
+    if e.cause == Cause::Fall {
+        e.cancel();
+    }
+}
+
+#[kubers_mod::main]
+fn start(game: &mut Registry) {
+    game.block::<Lamp>()
+        .recipe(shapeless![items::GLASS, items::GLOWSTONE_DUST]);
+    game.on(no_fall_damage);
 }
 ```
 
-A block that is not in `mod.toml` does not compile. What the mod remembers is kept with
-the world. And `cargo test` tries it without opening the game:
+What is misspelled does not compile, the game's own blocks and sounds among it. And
+`cargo test` tries the mod without opening the game:
 
 ```rust
-let mut game = Game::<Lamps>::new();
-game.place_block(PLACE, &blocks::LAMP);
+let mut game = Game::new(start);
+game.place_block(PLACE, Lamp::BLOCK);
 game.use_block(PLACE);
+assert!(Lamp::at(PLACE).unwrap().lit.is_shown());
 game.pass(20 * 30);
-assert_eq!(PLACE.look(), Some(Look::PLAIN));
+assert!(!Lamp::at(PLACE).unwrap().lit.is_shown());
 ```
 
 [**The guide**](docs/making-mods.md) makes a first mod step by step, and has all that
