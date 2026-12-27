@@ -20,7 +20,7 @@ struct Shop {
     #[button(at = (56, 34), item = items::GOLDEN_APPLE,
         name(en_us = "A golden apple for 5 emeralds", pt_br = "Uma maçã dourada por 5 esmeraldas"))]
     apple: Button,
-    #[button(at = (98, 34), size = (70, 20), name(en_us = "Sell iron", pt_br = "Vender ferro"))]
+    #[button(at = (90, 34), size = (78, 20), name(en_us = "Sell iron", pt_br = "Vender ferro"))]
     sell: Button,
 }
 
