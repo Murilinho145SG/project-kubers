@@ -1,6 +1,7 @@
 [package]
 name = "counter"
 version = "0.1.0"
+description = "A block that counts how often it is used."
 edition = "2024"
 publish = false
 
