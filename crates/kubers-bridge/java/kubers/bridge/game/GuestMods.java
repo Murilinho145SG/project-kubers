@@ -19,6 +19,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
+import net.neoforged.neoforge.event.entity.EntityAttributeModificationEvent;
 import net.neoforged.neoforge.registries.GameData;
 import net.neoforged.neoforge.registries.RegisterEvent;
 
@@ -44,6 +45,7 @@ public final class GuestMods {
         // Last, for a mod's own answer comes first.
         bus.addListener(
                 EventPriority.LOWEST, RegisterCapabilitiesEvent.class, event -> ContainerBridge.offer(event, blocks));
+        bus.addListener(EventPriority.LOWEST, EntityAttributeModificationEvent.class, CreatureBridge::modify);
         // The energy that Fabric's mods share is not part of its API: one of them brings it.
         if (FabricLoader.getInstance().isModLoaded("team_reborn_energy")) {
             EnergyBridge.build(bus);

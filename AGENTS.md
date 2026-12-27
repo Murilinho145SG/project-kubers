@@ -154,6 +154,9 @@ What loading both kinds in one game teaches:
 - The port of Fabric's API (Forgified Fabric API) keeps some things for an event
   that is over by then: command arguments, the blocks of block entities. They
   need a second turn. It gives fluids a type only for mods that ask for it.
+- Attributes that a Fabric mod gives to all creatures reach only the game's and Fabric's
+  with the port, for NeoForge keeps those of its mods in another list. A creature of a
+  NeoForge mod then closes the world, as with Mythic Metals. The bridge does the rest.
 - NeoForge drops few of the game's own members, but moves code to overloads and
   lambdas. Mixins that no longer find their place are moved along where that is
   certain, and are otherwise left out and named in the log.
