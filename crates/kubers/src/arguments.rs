@@ -28,6 +28,9 @@ pub(crate) enum Command {
     Explain(Explain),
     /// Builds a mod of kubers' own from its folder, into a `.krs` file.
     Build(Build),
+    /// Builds a mod again whenever it changes, and has the running game take
+    /// it over.
+    Dev(Dev),
     /// Turns into the game; `run` uses it on itself.
     #[cfg(target_os = "linux")]
     #[command(hide = true)]
@@ -66,6 +69,16 @@ pub(crate) struct Build {
     /// The mod's folder, with its `mod.toml`.
     #[arg(default_value = ".")]
     pub(crate) path: PathBuf,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct Dev {
+    /// The mod's folder, with its `mod.toml`.
+    #[arg(default_value = ".")]
+    pub(crate) path: PathBuf,
+    /// The folder of the instance to try it in.
+    #[arg(long)]
+    pub(crate) game: PathBuf,
 }
 
 #[derive(Debug, Args)]

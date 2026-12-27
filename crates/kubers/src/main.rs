@@ -2,6 +2,7 @@
 
 mod arguments;
 mod game;
+mod mods;
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -24,6 +25,7 @@ fn main() -> anyhow::Result<ExitCode> {
             print(&format!("{}\n", made.display()))?;
             Ok(ExitCode::SUCCESS)
         }
+        Command::Dev(dev) => mods::develop(&dev),
         #[cfg(target_os = "linux")]
         Command::BecomeGame { parent, command } => {
             Err(kubers_launch::become_game(&command, parent)).context("cannot start the game")

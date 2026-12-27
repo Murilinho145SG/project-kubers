@@ -36,11 +36,11 @@ finds the root cause and says what to do about it.
    code).
 6. **Load both kinds in one game**, and have them work with each other (started:
    Fabric mods beside NeoForge's, on Minecraft 26.1.2).
-7. **Load mods of kubers' own** (started: blocks that react to being used, on
-   Minecraft 26.1.2). A `.krs` file holds a WebAssembly program, written in Rust.
-   Next come, in order: new versions of a mod taken over while the game runs,
-   working with Java mods, and help in the editor for what rust-analyzer cannot
-   know, such as the names of blocks.
+7. **Load mods of kubers' own** (started: blocks that react to being used, and
+   new versions taken over while the game runs, on Minecraft 26.1.2). A `.krs` file
+   holds a WebAssembly program, written in Rust. Next come, in order: working with
+   Java mods, and help in the editor for what rust-analyzer cannot know, such as the
+   names of blocks.
 
 Do not build for a later stage before its turn.
 
@@ -209,7 +209,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-fabric`   | feature | Loads Fabric mods without Fabric Loader.                    |
 | `kubers-instance` | feature | Finds the game, loader and overrides of a launcher's instance. |
 | `kubers-jars`     | feature | Reads a mods folder: jars, bundled jars and their manifests. |
-| `kubers-krs`      | feature | Loads and builds mods made for kubers, `.krs` files.        |
+| `kubers-krs`      | feature | Loads, builds and reloads mods made for kubers, `.krs` files. |
 | `kubers-launch`   | feature | Runs the game, stays beside it and gathers what it leaves.  |
 | `kubers-resolve`  | feature | Decides whether mods can run together and finds root causes. |
 | `kubers-neoforge` | feature | Gets NeoForge and starts the game with it.                  |
@@ -315,6 +315,14 @@ runs their programs:
 - A program that fails or takes too long is stopped and starts afresh. The game goes
   on, and the player is told which mod it was.
 - Programs run on the server's side alone, one call at a time.
+- What a mod remembers is what `Mod::save` gives. It is in `kubers/<id>.dat` in the
+  world's folder, and goes to a new version of the program too. What a program
+  refuses to load is not written over.
+- `kubers dev` builds a mod into the mods folder and into `.kubers/krs/reload`, and
+  then writes `changed.txt` there. The game looks for that, so neither waits for the
+  other. Opening the game empties the folder, for the mods folder has it all.
+- A new version may change everything but the blocks, which the game takes only while
+  it opens.
 
 `kubers-report` keeps each language in its own file implementing `Phrases`.
 Languages own whole sentences: never build one by joining translated pieces.
@@ -420,6 +428,7 @@ means the file holds more than one concern: split it by responsibility.
   ways. Then open one with each kind alone.
 - After changing `kubers-krs` or `kubers-mod`, open Minecraft with
   `examples/counter` alone and beside mods of both other kinds, and use its block.
+  Change it with `kubers dev` meanwhile, and leave the world and come back.
 - Open one game at a time: several at once have overheated a computer.
 - After changing `kubers-crash`, run `kubers explain` on real crash reports.
 - Never disable a test to get a change through; fix the cause.

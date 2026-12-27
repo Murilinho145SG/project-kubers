@@ -16,6 +16,9 @@ use kubers_report::Language;
 use crate::arguments::{Explain, Run};
 use crate::{detect, diagnose, print, read_mods};
 
+/// Where kubers keeps its files, inside the game's folder.
+pub(crate) const OWN_FOLDER: &str = ".kubers";
+
 /// Runs the game in place of the launcher, passing on its exit code.
 ///
 /// Whatever goes wrong on kubers' side is only mentioned: it must never be
@@ -138,7 +141,7 @@ fn own_loader(
         return Ok(Vec::new());
     }
     let program = kubers_launch::java(command).context("the game's command does not run Java")?;
-    let own = Path::new(".kubers");
+    let own = Path::new(OWN_FOLDER);
     let minecraft = &environment.minecraft;
     if environment.loader == Loader::NeoForge {
         let class_path = kubers_launch::class_path(command)
@@ -245,7 +248,7 @@ fn framed(report: &str) -> String {
 }
 
 /// Gives the value, or says why there is none and goes on without it.
-fn mention<T>(result: anyhow::Result<T>) -> Option<T> {
+pub(crate) fn mention<T>(result: anyhow::Result<T>) -> Option<T> {
     result
         .inspect_err(|error| {
             use std::io::Write;

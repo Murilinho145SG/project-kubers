@@ -11,6 +11,15 @@ use crate::package::{Package, PackageError, write_zip};
 
 /// Writes the jar.
 pub(crate) fn convert(package: Package, jar: &Path) -> Result<(), PackageError> {
+    let files = contents(package);
+    let files = files
+        .iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
+    write_zip(jar, files)
+}
+
+/// The files of the jar, by their paths.
+pub(crate) fn contents(package: Package) -> BTreeMap<String, Vec<u8>> {
     let toml = neoforge_manifest(&package);
     let described = description(&package).to_string();
     let Package {
@@ -46,15 +55,12 @@ pub(crate) fn convert(package: Package, jar: &Path) -> Result<(), PackageError> 
         files.insert(file, Json::Object(names).to_string().into_bytes());
     }
 
-    let own: [(&str, &[u8]); 3] = [
-        ("META-INF/neoforge.mods.toml", toml.as_bytes()),
-        ("krs/mod.json", described.as_bytes()),
-        ("krs/mod.wasm", &program),
-    ];
-    let files = files
-        .iter()
-        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()));
-    write_zip(jar, own.into_iter().chain(files))
+    files.extend([
+        ("META-INF/neoforge.mods.toml".to_owned(), toml.into_bytes()),
+        ("krs/mod.json".to_owned(), described.into_bytes()),
+        ("krs/mod.wasm".to_owned(), program),
+    ]);
+    files
 }
 
 /// A cube with the same picture on every side, that drops itself.

@@ -17,7 +17,7 @@ import net.minecraft.world.phys.BlockHitResult;
 final class KrsBlock extends Block {
     private final KrsMod mod;
 
-    KrsBlock(KrsMod mod, Identifier id, KrsMod.BlockAbout about) {
+    KrsBlock(KrsMod mod, Identifier id, Content.BlockAbout about) {
         super(BlockBehaviour.Properties.of()
                 .setId(ResourceKey.create(Registries.BLOCK, id))
                 .strength(about.hardness())

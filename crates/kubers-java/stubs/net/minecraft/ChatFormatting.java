@@ -1,5 +1,7 @@
 package net.minecraft;
 
 public enum ChatFormatting {
-    RED
+    GREEN,
+    RED,
+    YELLOW
 }

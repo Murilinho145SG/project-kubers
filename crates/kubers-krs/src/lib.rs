@@ -7,6 +7,7 @@
 
 mod build;
 mod convert;
+mod develop;
 mod manifest;
 mod package;
 
@@ -19,8 +20,12 @@ use kubers_files::write_whole;
 use thiserror::Error;
 
 pub use crate::build::{BuildError, build};
+pub use crate::develop::{UpdateError, Workshop};
 use crate::package::Package;
 pub use crate::package::PackageError;
+
+/// Where in kubers' folder the game looks for new versions of mods.
+const RELOAD: &str = "krs/reload";
 
 const GAME_PART: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/kubers_krs.jar"));
 
@@ -101,9 +106,12 @@ pub fn prepare(
         let path = path.to_owned();
         move |source| PrepareError::Write { path, source }
     };
-    // Few and small, so made anew every time.
-    if converted.exists() {
-        fs::remove_dir_all(&converted).map_err(failed(&converted))?;
+    // Few and small, so made anew every time. New versions from the last time
+    // are in the mods folder by now.
+    for old in [&converted, &game.join(folder).join(RELOAD)] {
+        if old.exists() {
+            fs::remove_dir_all(old).map_err(failed(old))?;
+        }
     }
     fs::create_dir_all(&converted).map_err(failed(&converted))?;
 

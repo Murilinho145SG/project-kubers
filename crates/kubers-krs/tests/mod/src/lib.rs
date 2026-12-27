@@ -12,6 +12,16 @@ impl Mod for Tryout {
         Self { uses: 0 }
     }
 
+    fn save(&self) -> Vec<u8> {
+        format!("{} uses", self.uses).into_bytes()
+    }
+
+    fn load(&mut self, saved: &[u8]) {
+        let saved = str::from_utf8(saved).expect("no text");
+        let (uses, _) = saved.split_once(' ').expect("no uses");
+        self.uses = uses.parse().expect("no number");
+    }
+
     fn block_used(&mut self, used: BlockUse) -> bool {
         self.uses += 1;
         let place = used.place;

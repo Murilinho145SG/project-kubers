@@ -27,14 +27,32 @@
 
 mod game;
 
+use std::cell::RefCell;
+
 pub use game::{SetBlockError, log, say};
 
 /// A mod: what it remembers, and what it does.
 ///
-/// All that it remembers is gone when the game closes, or after a panic.
+/// There is one for each world that is opened, and another whenever a new
+/// version takes over or the last one panicked. What goes from one to the next
+/// is only what [`save`](Mod::save) gives.
 pub trait Mod {
-    /// Makes the mod, when the game opens. There is no world yet.
+    /// Makes the mod. There is no world yet.
     fn start() -> Self;
+
+    /// Gives what is to be kept: with the world, and for a new version of the
+    /// mod. Nothing, unless the mod says otherwise.
+    fn save(&self) -> Vec<u8> {
+        Vec::new()
+    }
+
+    /// Takes back what [`save`](Mod::save) gave, maybe that of an older version.
+    /// Comes right after [`start`](Mod::start), if there is anything.
+    ///
+    /// A panic here keeps what was saved from being written over.
+    fn load(&mut self, saved: &[u8]) {
+        let _ = saved;
+    }
 
     /// A player used one of the mod's blocks, with a right click. Gives
     /// whether that did anything; if not, the player uses what they hold.
@@ -112,6 +130,27 @@ macro_rules! register {
         }
 
         #[unsafe(no_mangle)]
+        extern "C" fn kubers_buffer(length: i32) -> *mut u8 {
+            $crate::buffer(length)
+        }
+
+        #[unsafe(no_mangle)]
+        extern "C" fn kubers_save() -> i32 {
+            KUBERS_MOD.with_borrow(|made| {
+                $crate::fill_buffer(made.as_ref().map($crate::Mod::save).unwrap_or_default())
+            })
+        }
+
+        #[unsafe(no_mangle)]
+        extern "C" fn kubers_load() {
+            KUBERS_MOD.with_borrow_mut(|made| {
+                if let ::std::option::Option::Some(made) = made {
+                    $crate::Mod::load(made, &$crate::take_buffer());
+                }
+            });
+        }
+
+        #[unsafe(no_mangle)]
         extern "C" fn kubers_use_block(x: i32, y: i32, z: i32) -> i32 {
             let used = $crate::BlockUse {
                 place: $crate::Place { x, y, z },
@@ -126,9 +165,44 @@ macro_rules! register {
 }
 
 /// Which form the calls between a mod and the game have. The other half is
-/// `Program.java` in `kubers-krs`.
+/// `Running.java` in `kubers-krs`.
 #[doc(hidden)]
-pub const REVISION: i32 = 1;
+pub const REVISION: i32 = 2;
+
+thread_local! {
+    /// Where the game and the mod hand each other bytes.
+    static BUFFER: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Makes the buffer so long, and gives where it is.
+#[doc(hidden)]
+#[must_use]
+pub fn buffer(length: i32) -> *mut u8 {
+    BUFFER.with_borrow_mut(|buffer| {
+        buffer.resize(usize::try_from(length).unwrap_or_default(), 0);
+        buffer.as_mut_ptr()
+    })
+}
+
+/// Leaves bytes for the game, giving how many.
+///
+/// # Panics
+///
+/// Panics when they are more than any mod can have in memory.
+#[doc(hidden)]
+#[must_use]
+pub fn fill_buffer(bytes: Vec<u8>) -> i32 {
+    let length = i32::try_from(bytes.len()).expect("more to save than fits in memory");
+    BUFFER.set(bytes);
+    length
+}
+
+/// Takes the bytes that the game left.
+#[doc(hidden)]
+#[must_use]
+pub fn take_buffer() -> Vec<u8> {
+    BUFFER.take()
+}
 
 /// Has the game know why the mod panics, and where.
 #[doc(hidden)]
