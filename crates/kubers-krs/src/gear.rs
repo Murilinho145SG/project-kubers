@@ -52,9 +52,13 @@ fn iron_enchanting() -> u8 {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Armor {
+    #[serde(default)]
     helmet: u8,
+    #[serde(default)]
     chestplate: u8,
+    #[serde(default)]
     leggings: u8,
+    #[serde(default)]
     boots: u8,
     /// How long it lasts: iron has 15, diamond 33.
     #[serde(default = "iron_armor")]
