@@ -39,6 +39,30 @@ fn a_game_that_ends_well_is_left_alone() {
 }
 
 #[test]
+fn a_game_whose_own_mods_cannot_load_stays_closed() {
+    let folder = TempDir::new().unwrap();
+    fs::create_dir(folder.path().join("minecraft")).unwrap();
+    let game = folder.path().join("minecraft");
+    fs::create_dir(game.join("mods")).unwrap();
+    fs::write(game.join("mods/lamps.krs"), "").unwrap();
+    let instance = |components: &str| {
+        let pack = format!(r#"{{"components": [{components}]}}"#);
+        fs::write(folder.path().join("mmc-pack.json"), pack).unwrap();
+        let output = kubers(&game, "echo playing").output().unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(output.status.code(), Some(1), "{text}");
+        assert!(!text.contains("playing"), "{text}");
+        text
+    };
+    let old = r#"{"uid": "net.minecraft", "version": "1.21.1"}"#;
+    let text = instance(old);
+    assert!(text.contains(".krs mods on Minecraft 1.21.1"), "{text}");
+    let modded = format!(r#"{old}, {{"uid": "net.neoforged", "version": "21.1.224"}}"#);
+    let text = instance(&modded);
+    assert!(text.contains("without a mod loader"), "{text}");
+}
+
+#[test]
 fn a_crash_report_is_explained_whatever_the_exit_code() {
     let script = "mkdir -p crash-reports; printf 'Description: x\\n\\n\
         java.lang.OutOfMemoryError: Java heap space\\n\\tat a.B.c(B.java)\\n' \

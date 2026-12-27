@@ -16,6 +16,7 @@ kubers-crash.workspace = true
 kubers-fabric.workspace = true
 kubers-instance.workspace = true
 kubers-jars.workspace = true
+kubers-krs.workspace = true
 kubers-launch.workspace = true
 kubers-neoforge.workspace = true
 kubers-report.workspace = true

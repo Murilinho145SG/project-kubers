@@ -7,8 +7,9 @@ when a rule changes.
 ## Language
 
 English only, everywhere: code identifiers, comments, doc comments,
-documentation, commit messages, branch names, log and error messages. The one
-exception is the text of `kubers-report`, which speaks the player's language.
+documentation, commit messages, branch names, log and error messages. The
+exceptions speak the player's language: the text of `kubers-report`, and what
+`kubers-krs` says inside the game, in its `lang` folder.
 
 ## Project overview
 
@@ -35,8 +36,11 @@ finds the root cause and says what to do about it.
    code).
 6. **Load both kinds in one game**, and have them work with each other (started:
    Fabric mods beside NeoForge's, on Minecraft 26.1.2).
-7. **Load mods of kubers' own**, written in `.krs` (not started, and what `.krs`
-   is has yet to be decided).
+7. **Load mods of kubers' own** (started: blocks that react to being used, on
+   Minecraft 26.1.2). A `.krs` file holds a WebAssembly program, written in Rust.
+   Next come, in order: new versions of a mod taken over while the game runs,
+   working with Java mods, and help in the editor for what rust-analyzer cannot
+   know, such as the names of blocks.
 
 Do not build for a later stage before its turn.
 
@@ -165,6 +169,18 @@ What loading both kinds in one game teaches:
 - The parts of Fabric's API are mods of their own. A missing one is the API
   missing.
 
+What running WebAssembly in the game teaches:
+
+- Chicory compiles programs to Java's bytecode. A call either way takes about
+  4 ns, heavy computing about three times as long as in Java, and without
+  compiling about eighty times as long as with it. The first program takes 0.2 s
+  to open, later ones about 12 ms.
+- A thread that is interrupted leaves its program, which is how one that never
+  ends is stopped.
+- NeoForge has the ASM that Chicory needs. Chicory must not bring its own, for two
+  modules may not hold the same package.
+- Of two mods with the same id, NeoForge takes one and does not say so.
+
 Check a loader's behaviour in its source or bytecode, never from memory, and
 add what you learn here.
 
@@ -193,6 +209,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-fabric`   | feature | Loads Fabric mods without Fabric Loader.                    |
 | `kubers-instance` | feature | Finds the game, loader and overrides of a launcher's instance. |
 | `kubers-jars`     | feature | Reads a mods folder: jars, bundled jars and their manifests. |
+| `kubers-krs`      | feature | Loads and builds mods made for kubers, `.krs` files.        |
 | `kubers-launch`   | feature | Runs the game, stays beside it and gathers what it leaves.  |
 | `kubers-resolve`  | feature | Decides whether mods can run together and finds root causes. |
 | `kubers-neoforge` | feature | Gets NeoForge and starts the game with it.                  |
@@ -201,6 +218,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-files`    | shared  | Writes the files kubers keeps in the game's folder.         |
 | `kubers-manifest` | shared  | Reads `fabric.mod.json` the way Fabric does.                |
 | `kubers-version`  | shared  | Versions and ranges, by Maven's rules and Fabric's.        |
+| `kubers-mod`      | library | What mods for kubers are written with; no other crate uses it. |
 | `kubers-java`     | build   | Compiles and packs the Java parts, for build scripts only.  |
 
 Keep this table current when a crate is added, renamed or removed.
@@ -236,10 +254,10 @@ can be tested with plain values.
   to its parent and then turns into the game. That needs no `unsafe`; macOS
   and Windows have no equivalent yet.
 
-`kubers-boost`, `kubers-bridge`, `kubers-fabric` and `kubers-neoforge` have Java in
-them, for what has to run inside the game: agents added to the game's command. Third-party jars
-sit in `vendor/`, each listed in its README with its origin, checksum and
-license.
+`kubers-boost`, `kubers-bridge`, `kubers-fabric`, `kubers-krs` and `kubers-neoforge`
+have Java in them, for what has to run inside the game: agents added to the game's
+command, and mods. Third-party jars sit in `vendor/`, each listed in its README with
+its origin, checksum and license.
 
 `stubs/` in `kubers-java` has just the signatures of the game, NeoForge and Fabric's
 API that the Java parts call, since none of them may be in the repository. Check a
@@ -273,9 +291,9 @@ new one with `javap`.
   installer lists is checked against the checksums it gives.
 - It installs into `.kubers/neoforge/<version>`, under another name until done.
 - Its agent takes the main class's place, for the same reason as Fabric's.
-- Mods from elsewhere than the mods folder, which `kubers-bridge` has, are shown to
-  NeoForge by its `locator`. Without any it is not loaded, for it depends on
-  NeoForge's version.
+- Mods from elsewhere than the mods folder, which `kubers-bridge` and `kubers-krs`
+  have, are shown to NeoForge by its `locator`. Without any it is not loaded, for it
+  depends on NeoForge's version.
 
 `kubers-bridge` has two jars, for FML keeps loading and the game apart:
 
@@ -285,6 +303,18 @@ new one with `javap`.
   never sees it.
 - Fabric's API comes from its port, which players install. Fluids, and items that
   are not in a container, are passed on by it.
+
+`kubers-krs` makes each `.krs` file a jar that NeoForge loads, and brings a mod that
+runs their programs:
+
+- What a mod adds is told in its `mod.toml`, not by its program. So kubers knows it
+  without running anything, and the blocks stay in the world when the program fails.
+- A program reaches only what `World.java` offers. It and `kubers-mod` are two halves
+  of one thing: a change to either that older mods cannot live with raises the
+  revision in both.
+- A program that fails or takes too long is stopped and starts afresh. The game goes
+  on, and the player is told which mod it was.
+- Programs run on the server's side alone, one call at a time.
 
 `kubers-report` keeps each language in its own file implementing `Phrases`.
 Languages own whole sentences: never build one by joining translated pieces.
@@ -305,7 +335,7 @@ Cargo workspace (resolver 3, edition 2024); every crate lives in `crates/`.
 - Shared metadata is inherited with `x.workspace = true`.
 - Every dependency is declared once in the root `[workspace.dependencies]` and
   pulled in with `dep.workspace = true`.
-- Every crate has `[lints] workspace = true`. Do not weaken lints per crate; if
+- Every crate but `kubers-mod` has `[lints] workspace = true`. Do not weaken lints per crate; if
   an exception is truly needed, use a narrow `#[expect(lint, reason = "...")]`
   at the item.
 - Do not create crates, modules or traits for features that do not exist yet.
@@ -347,8 +377,8 @@ not tied; everything depends on what changes less.
 - **No panics in normal paths:** no `unwrap`/`expect` outside tests. When an
   invariant truly cannot fail, use `expect` with a message stating it, under
   `#[expect(clippy::expect_used, reason = "...")]`.
-- **No `unsafe`** (forbidden at workspace level). Should a later stage need
-  some, it goes in one crate made for it.
+- **No `unsafe`** (forbidden at workspace level). The one exception is
+  `kubers-mod`, whose calls into the game need it.
 - **Types over primitives:** use newtypes and enums to make invalid states
   unrepresentable; prefer `&str`/`&[T]` in parameters.
 - **Dependencies:** add one only when it earns its weight; enable only the
@@ -388,6 +418,8 @@ means the file holds more than one concern: split it by responsibility.
 - After changing `kubers-bridge`, open a clean Minecraft with big mods of both
   kinds, enter a world and connect their machines: power, items and fluids, both
   ways. Then open one with each kind alone.
+- After changing `kubers-krs` or `kubers-mod`, open Minecraft with
+  `examples/counter` alone and beside mods of both other kinds, and use its block.
 - Open one game at a time: several at once have overheated a computer.
 - After changing `kubers-crash`, run `kubers explain` on real crash reports.
 - Never disable a test to get a change through; fix the cause.

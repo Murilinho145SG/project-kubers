@@ -18,7 +18,7 @@
 kubers is a mod loader for Minecraft: Java Edition, written in Rust. It is a
 loader in its own right, as NeoForge and Fabric are, with **compatibility layers**
 that load the mods made for those two, **even in the same game**. Mods of its own,
-written in `.krs`, are [planned](#roadmap).
+`.krs` files written in Rust, have [just begun](#making-mods-for-kubers).
 
 - **Needs no other loader installed:** put the mods in the folder and play.
 - **Finds problems before the game opens:** what is missing, outdated or in
@@ -80,6 +80,7 @@ explains its crashes and, with NeoForge, makes it load faster.
 | Fabric mods, without Fabric Loader | 26.1 or newer |
 | NeoForge mods, without installing NeoForge | 26.1.2, 26.2, 26.3 and 26.4.1 |
 | Both in one game | 26.1.2 |
+| kubers' own mods | 26.1.2 |
 | Checks and crash explanations, with NeoForge installed | 1.20.5 or newer |
 | Checks and crash explanations, with Fabric Loader installed | any |
 | Faster loading | 1.21.1 or newer, with NeoForge |
@@ -94,7 +95,7 @@ Not there yet:
 
 ## How it is built
 
-![Fabric mods sit on the Fabric layer, NeoForge mods on the NeoForge layer, and the planned kubers mods need no layer. All of them sit on kubers, which runs Minecraft.](docs/images/layers.png)
+![Fabric mods sit on the Fabric layer, NeoForge mods on the NeoForge layer, and the kubers mods need no layer. All of them sit on kubers, which runs Minecraft.](docs/images/layers.png)
 
 - **kubers** is a program that starts the game and outlives it. That is why it can
   check the mods before, and still explain what happened after a crash.
@@ -184,6 +185,38 @@ and the instance are not changed:
 
 `kubers run --no-boost --` turns this off.
 
+## Making mods for kubers
+
+A `.krs` file is a mod made for kubers itself: a program written in Rust and
+compiled to WebAssembly, with its textures. One file runs on every system. When the
+program has an error, kubers stops it, tells the player which mod it was and in
+which line, and the game goes on.
+
+This is young: a mod can add blocks and react when a player uses them, on
+Minecraft 26.1.2. [`examples/counter`](examples/counter) is one:
+
+```rust
+impl Mod for Counter {
+    fn start() -> Self {
+        Self { clicks: 0 }
+    }
+
+    fn block_used(&mut self, used: BlockUse) -> bool {
+        self.clicks += 1;
+        let below = used.place.offset(0, -1, 0).block();
+        let below = below.as_deref().unwrap_or("nothing");
+        say(&format!("{} clicks, standing on {below}", self.clicks));
+        true
+    }
+}
+```
+
+```sh
+kubers build examples/counter
+```
+
+The file it names goes in the `mods` folder, beside mods of any other kind.
+
 ## Roadmap
 
 - [x] Check mods before the game opens
@@ -192,7 +225,7 @@ and the instance are not changed:
 - [ ] Fabric layer: *works, but not on dedicated servers*
 - [ ] NeoForge layer: *works, but not on dedicated servers*
 - [ ] Both kinds in one game: *works on Minecraft 26.1.2*
-- [ ] **Mods of kubers' own**, written in `.krs`: *planned, nothing to try yet*
+- [ ] **Mods of kubers' own**: *just begun, with blocks that react to a click*
 
 ## Contributing
 

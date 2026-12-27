@@ -26,6 +26,8 @@ pub(crate) enum Command {
     Run(Run),
     /// Explains a crash that already happened.
     Explain(Explain),
+    /// Builds a mod of kubers' own from its folder, into a `.krs` file.
+    Build(Build),
     /// Turns into the game; `run` uses it on itself.
     #[cfg(target_os = "linux")]
     #[command(hide = true)]
@@ -57,6 +59,13 @@ pub(crate) struct Explain {
     pub(crate) path: PathBuf,
     #[command(flatten)]
     pub(crate) language: LanguageChoice,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct Build {
+    /// The mod's folder, with its `mod.toml`.
+    #[arg(default_value = ".")]
+    pub(crate) path: PathBuf,
 }
 
 #[derive(Debug, Args)]

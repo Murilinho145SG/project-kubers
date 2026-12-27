@@ -1,7 +1,7 @@
 //! Running the game, and explaining why it stopped.
 
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::{env, fs};
 
@@ -24,7 +24,11 @@ pub(crate) fn run(run: &Run) -> anyhow::Result<ExitCode> {
     let language = run.language.get();
     let folder = env::current_dir().context("cannot tell the game's folder")?;
     let mods = kubers_instance::mods_folder(&folder);
-    let environment = mention(detect(&mods, Side::Client));
+    let krs = kubers_krs::find(&mods).unwrap_or_default();
+    let environment = match detect(&mods, Side::Client) {
+        Err(error) if !krs.is_empty() => return refuse(&error, language),
+        detected => mention(detected),
+    };
     let problems = environment
         .as_ref()
         .and_then(|environment| mention(find_problems(&mods, environment, language)).flatten());
@@ -43,15 +47,9 @@ pub(crate) fn run(run: &Run) -> anyhow::Result<ExitCode> {
         command = kubers_launch::add_options(&command, &boost.options());
     }
     if let Some(environment) = &environment {
-        match own_loader(&folder, &mods, environment, &run.command) {
+        match own_loader(&folder, &mods, environment, &krs, &run.command) {
             Ok(options) => command = kubers_launch::add_options(&command, &options),
-            Err(error) => {
-                // Opened without its mods, the game would drop all that is
-                // theirs from the player's worlds.
-                let report = kubers_report::render_not_loaded(&format!("{error:#}"), language);
-                print(&framed(&report))?;
-                return Ok(ExitCode::FAILURE);
-            }
+            Err(error) => return refuse(&error, language),
         }
     }
     let outcome = kubers_launch::run(&command, &wrapper()?)?;
@@ -65,6 +63,14 @@ pub(crate) fn run(run: &Run) -> anyhow::Result<ExitCode> {
         mention(print(&framed(&(problems + &explained + &file))));
     }
     Ok(ExitCode::from(outcome.code))
+}
+
+/// Leaves the game closed. Opened without its mods, it would drop all that is
+/// theirs from the player's worlds.
+fn refuse(error: &anyhow::Error, language: Language) -> anyhow::Result<ExitCode> {
+    let report = kubers_report::render_not_loaded(&format!("{error:#}"), language);
+    print(&framed(&report))?;
+    Ok(ExitCode::FAILURE)
 }
 
 /// Explains a crash that already happened.
@@ -115,15 +121,20 @@ fn own_loader(
     folder: &Path,
     mods: &Path,
     environment: &Environment,
+    krs: &[PathBuf],
     command: &[OsString],
 ) -> anyhow::Result<Vec<OsString>> {
     if matches!(kubers_instance::detect(mods)?, Instance::Modded(_)) {
+        anyhow::ensure!(
+            krs.is_empty(),
+            "kubers only loads .krs mods in an instance without a mod loader"
+        );
         return Ok(Vec::new());
     }
     let found = read_mods(mods, environment)?.mods;
     let guest_files = guest_files(&found, environment);
     let chosen = kubers_resolve::select(found, environment);
-    if chosen.is_empty() {
+    if chosen.is_empty() && krs.is_empty() {
         return Ok(Vec::new());
     }
     let program = kubers_launch::java(command).context("the game's command does not run Java")?;
@@ -136,6 +147,10 @@ fn own_loader(
             program,
             class_path,
         };
+        let ids = chosen
+            .iter()
+            .map(|each| (each.id.to_string(), each.source.file.clone()))
+            .collect();
         let mut options = Vec::new();
         let mut extra = kubers_neoforge::ExtraMods::default();
         if environment.guest.is_some() {
@@ -148,6 +163,11 @@ fn own_loader(
             options.extend(bridge.options());
             extra.load.extend_from_slice(bridge.jars());
             extra.hide = guest_files;
+        }
+        if !krs.is_empty() {
+            let krs = kubers_krs::prepare(folder, own, krs, &ids)?;
+            options.extend(krs.options());
+            extra.load.extend_from_slice(krs.jars());
         }
         let neoforge = kubers_neoforge::prepare(folder, own, minecraft, java, &extra)?;
         return Ok([neoforge.options(), options].concat());

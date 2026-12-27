@@ -1,0 +1,10 @@
+id = "counter"
+name = "Counter"
+version = "0.1.0"
+description = "A block that counts how often it is used."
+
+[blocks.counter]
+name = { en_us = "Counter", pt_br = "Contador" }
+hardness = 1.0
+light = 7
+sound = "wood"

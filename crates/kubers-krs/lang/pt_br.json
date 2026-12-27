@@ -1,0 +1,6 @@
+{
+  "kubers_krs.tab": "Mods do kubers",
+  "kubers_krs.cannot_start": "O mod %1$s não funciona: %2$s",
+  "kubers_krs.error": "O mod %1$s teve um erro e vai recomeçar: %2$s",
+  "kubers_krs.too_slow": "O mod %1$s travou e foi interrompido para o jogo continuar"
+}

@@ -296,6 +296,7 @@ dependencies = [
  "kubers-fabric",
  "kubers-instance",
  "kubers-jars",
+ "kubers-krs",
  "kubers-launch",
  "kubers-neoforge",
  "kubers-report",
@@ -402,6 +403,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "kubers-krs"
+version = "0.1.0"
+dependencies = [
+ "kubers-files",
+ "kubers-java",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "toml",
+ "zip",
+]
+
+[[package]]
 name = "kubers-launch"
 version = "0.1.0"
 dependencies = [
@@ -420,6 +435,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "kubers-mod"
+version = "0.1.0"
 
 [[package]]
 name = "kubers-neoforge"

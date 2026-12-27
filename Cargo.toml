@@ -32,6 +32,7 @@ kubers-files = { path = "crates/kubers-files" }
 kubers-instance = { path = "crates/kubers-instance" }
 kubers-jars = { path = "crates/kubers-jars" }
 kubers-java = { path = "crates/kubers-java" }
+kubers-krs = { path = "crates/kubers-krs" }
 kubers-launch = { path = "crates/kubers-launch" }
 kubers-manifest = { path = "crates/kubers-manifest" }
 kubers-neoforge = { path = "crates/kubers-neoforge" }

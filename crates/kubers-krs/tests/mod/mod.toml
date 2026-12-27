@@ -1,0 +1,6 @@
+id = "tryout"
+name = "Tryout"
+version = "1.0"
+
+[blocks.box]
+name = "Box"

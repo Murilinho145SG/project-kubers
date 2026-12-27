@@ -1,0 +1,9 @@
+modLoader = "javafml"
+loaderVersion = "*"
+license = "LGPL-2.1-or-later"
+
+[[mods]]
+modId = "kubers_krs"
+version = "1"
+displayName = "kubers"
+description = "Runs the mods of this game that are made for kubers itself."

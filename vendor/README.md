@@ -15,6 +15,10 @@ unchanged; the licenses that do not come inside them are in `licenses/`.
 | `mixinextras-fabric-0.5.5.jar` | `io.github.llamalad7:mixinextras-fabric`, Maven Central | `d1055b99c0ab08a8403fe2da3d79ca28e6340a76` | MIT |
 | `gson-2.14.0.jar` | `com.google.code.gson:gson`, libraries.minecraft.net | `efc0e34ede4e3204eaefb84a00e55e8c86634382` | Apache-2.0 |
 | `log4j-api-2.26.0.jar` | `org.apache.logging.log4j:log4j-api`, libraries.minecraft.net | `ad52af0ecf054a7e3f275a2e180ee06d9c490951` | Apache-2.0 |
+| `chicory-compiler-1.7.5.jar` | `com.dylibso.chicory:compiler`, Maven Central | `cb72bb09121bc2c851050ec1f79d829526711fdd` | Apache-2.0 |
+| `chicory-log-1.7.5.jar` | `com.dylibso.chicory:log`, Maven Central | `503acdaa21e04525b4296efd81c99bcbd1714842` | Apache-2.0 |
+| `chicory-runtime-1.7.5.jar` | `com.dylibso.chicory:runtime`, Maven Central | `6332c301deaf672c9af66238802de149e92a07ee` | Apache-2.0 |
+| `chicory-wasm-1.7.5.jar` | `com.dylibso.chicory:wasm`, Maven Central | `8a255bf30da3add492ea8e4e282b1fcc26fef078` | Apache-2.0 |
 
 Gson and Log4j are only compiled against: the game brings its own.
 

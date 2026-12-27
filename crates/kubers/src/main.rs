@@ -19,6 +19,11 @@ fn main() -> anyhow::Result<ExitCode> {
         Command::Check(check) => run_check(&check),
         Command::Run(run) => game::run(&run),
         Command::Explain(explain) => game::explain(&explain),
+        Command::Build(build) => {
+            let made = kubers_krs::build(&build.path)?;
+            print(&format!("{}\n", made.display()))?;
+            Ok(ExitCode::SUCCESS)
+        }
         #[cfg(target_os = "linux")]
         Command::BecomeGame { parent, command } => {
             Err(kubers_launch::become_game(&command, parent)).context("cannot start the game")
@@ -65,6 +70,16 @@ fn detect(mods: &Path, side: Side) -> anyhow::Result<Environment> {
     if !kubers_bridge::supports(&minecraft) {
         // Those that most of the mods need come first.
         needed.truncate(1);
+    }
+    if !kubers_krs::find(mods)?.is_empty() {
+        // It is NeoForge that takes mods of kubers' own into the game.
+        anyhow::ensure!(
+            kubers_krs::supports(&minecraft),
+            "kubers cannot load .krs mods on Minecraft {minecraft}"
+        );
+        if !needed.contains(&Loader::NeoForge) {
+            needed.push(Loader::NeoForge);
+        }
     }
     let neoforge = kubers_neoforge::version_for(&minecraft)
         .filter(|_| needed.contains(&Loader::NeoForge))
