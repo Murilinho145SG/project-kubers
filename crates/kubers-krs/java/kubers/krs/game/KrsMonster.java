@@ -20,6 +20,8 @@ final class KrsMonster extends Monster implements MobKind.One {
     KrsMonster(MobKind kind, EntityType<KrsMonster> type, Level level) {
         super(type, level);
         this.kind = kind;
+        // The game only asks for the size again when it changes later.
+        refreshDimensions();
         // Not where the game asks for them, for the kind is not known by then.
         if (level instanceof ServerLevel) {
             kind.addGoals(this);

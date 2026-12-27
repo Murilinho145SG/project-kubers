@@ -71,4 +71,6 @@ public abstract class Entity {
     }
 
     public void handleEntityEvent(byte event) {}
+
+    public void refreshDimensions() {}
 }
