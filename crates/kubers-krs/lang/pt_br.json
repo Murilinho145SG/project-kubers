@@ -1,4 +1,7 @@
 {
+  "kubers_krs.bucket": "Balde de %1$s",
+  "kubers_krs.in_tank": "%1$s: %2$s",
+  "kubers_krs.spawn_egg": "Ovo de %1$s",
   "kubers_krs.tab": "Mods do kubers",
   "kubers_krs.pack": "Versões novas dos mods do kubers",
   "kubers_krs.cannot_start": "O mod %1$s não funciona: %2$s",
@@ -6,7 +9,7 @@
   "kubers_krs.too_slow": "O mod %1$s travou e foi interrompido para o jogo continuar",
   "kubers_krs.new_version": "%1$s: a versão nova está rodando",
   "kubers_krs.bad_version": "%1$s: a versão nova não inicia, então a antiga continua: %2$s",
-  "kubers_krs.new_blocks": "%1$s: os blocos, itens ou comandos mudaram; feche e abra o jogo para ver",
+  "kubers_krs.new_blocks": "%1$s: mudou algo que o jogo só carrega ao abrir; feche e abra o jogo para ver",
   "kubers_krs.new_mod": "%1$s é um mod novo; feche e abra o jogo para usar",
   "kubers_krs.new_assets": "Carregando as texturas e os textos novos"
 }

@@ -6,7 +6,11 @@ import java.util.StringJoiner;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.ToIntFunction;
+import java.util.stream.Stream;
 import kubers.krs.Event;
+import kubers.krs.Fluids;
+import kubers.krs.Mobs;
+import kubers.krs.Stores;
 import kubers.krs.World;
 import net.minecraft.commands.CommandSource;
 import net.minecraft.core.BlockPos;
@@ -24,9 +28,12 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.Containers;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -378,25 +385,54 @@ record GameWorld(ServerLevel level, KrsMod mod) implements World {
 
     @Override
     public int effect(UUID player, String name, int seconds, int strength) {
+        ServerPlayer found = find(player);
+        return found == null ? OUT_OF_REACH : giveEffect(found, name, seconds, strength);
+    }
+
+    static int giveEffect(LivingEntity to, String name, int seconds, int strength) {
         Identifier id = Identifier.tryParse(name);
         Holder<MobEffect> effect =
                 id == null ? null : BuiltInRegistries.MOB_EFFECT.get(id).orElse(null);
         if (effect == null) {
             return UNKNOWN_NAME;
         }
-        ServerPlayer found = find(player);
-        if (found == null) {
-            return OUT_OF_REACH;
-        }
         int ticks = (int) Math.min(seconds * 20L, Integer.MAX_VALUE);
         // The game counts from 0 on.
-        found.addEffect(new MobEffectInstance(effect, ticks, Math.max(strength - 1, 0)));
+        to.addEffect(new MobEffectInstance(effect, ticks, Math.max(strength - 1, 0)));
         return DONE;
+    }
+
+    @Override
+    public boolean wears(UUID player, String name) {
+        ServerPlayer found = find(player);
+        return found != null
+                && Stream.of(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET)
+                        .anyMatch(slot -> Content.isCalled(found.getItemBySlot(slot), name));
+    }
+
+    @Override
+    public void wearHeld(UUID player, int uses) {
+        with(player, found -> found.getMainHandItem().hurtAndBreak(uses, found, InteractionHand.MAIN_HAND));
+    }
+
+    @Override
+    public Mobs mobs() {
+        return new GameMobs(this);
     }
 
     @Override
     public void experience(UUID player, int points) {
         with(player, found -> found.giveExperiencePoints(points));
+    }
+
+    @Override
+    public Fluids fluids() {
+        return new GameFluids(new GameStores(this));
+    }
+
+    @Override
+    public Stores stores() {
+        return new GameStores(this);
     }
 
     private void with(UUID player, Consumer<ServerPlayer> does) {
@@ -429,17 +465,17 @@ record GameWorld(ServerLevel level, KrsMod mod) implements World {
                 .clearOrCountMatchingItems(stack -> stack.getItem() == item, count, new SimpleContainer(0));
     }
 
-    private ServerPlayer find(UUID player) {
+    ServerPlayer find(UUID player) {
         return level.getServer().getPlayerList().getPlayer(player);
     }
 
-    private static <T> T find(Registry<T> registry, String name) {
+    static <T> T find(Registry<T> registry, String name) {
         Identifier id = Identifier.tryParse(name);
         return id == null || !registry.containsKey(id) ? null : registry.getValue(id);
     }
 
     /** Null when out of reach: asking for a place that is not loaded would have the game make it there and then. */
-    private BlockPos loaded(Place place) {
+    BlockPos loaded(Place place) {
         BlockPos pos = new BlockPos(place.x(), place.y(), place.z());
         return level.isInWorldBounds(pos) && level.isLoaded(pos) ? pos : null;
     }

@@ -24,7 +24,8 @@ pub struct Starter {
 }
 
 macro_rules! starter {
-    ($name:literal, $about:literal, blocks: [$($block:literal),*], items: [$($item:literal),*]) => {
+    ($name:literal, $about:literal, blocks: [$($block:literal),*], items: [$($item:literal),*]
+     $(, others: [$($other:literal),*])? $(, bodies: [$($body:literal),*])?) => {
         Starter {
             name: $name,
             about: $about,
@@ -39,6 +40,14 @@ macro_rules! starter {
                     concat!("assets/{id}/textures/item/", $item, ".png"),
                     include_bytes!(concat!("../templates/", $name, "/", $item, ".png")),
                 ),)*
+                $($((
+                    concat!("assets/{id}/textures/entity/", $other, ".png"),
+                    include_bytes!(concat!("../templates/", $name, "/", $other, ".png")),
+                ),)*)?
+                $($((
+                    concat!("assets/{id}/bodies/", $body, ".json"),
+                    include_bytes!(concat!("../templates/", $name, "/", $body, ".json")),
+                ),)*)?
             ],
         }
     };
@@ -55,9 +64,41 @@ impl Starter {
         ),
         starter!(
             "machine",
-            "a block that turns ore into dust, with a front and a fire in it",
-            blocks: ["crusher", "crusher_front", "crusher_top", "crusher_working_front"],
-            items: ["iron_dust"]
+            "machines with slots, energy and a screen, for the pipes of all mods",
+            blocks: [
+                "crusher", "crusher_front", "crusher_top", "crusher_working_front",
+                "generator", "generator_burning_front", "generator_front", "generator_top"
+            ],
+            items: ["iron_dust", "gold_dust"]
+        ),
+        starter!(
+            "gear",
+            "an ore to find, with tools and armor that can do more",
+            blocks: ["ruby_ore", "ruby_lamp"],
+            items: [
+                "ruby", "sword", "hammer", "axe", "helmet", "chestplate", "leggings", "boots"
+            ],
+            others: ["equipment/humanoid/ruby", "equipment/humanoid_leggings/ruby"]
+        ),
+        starter!(
+            "creature",
+            "a monster that calls for help, and animals, one with a body of its own",
+            blocks: [],
+            items: [],
+            others: ["imp", "piggy_bank", "snail"],
+            bodies: ["snail.geo", "snail.animation"]
+        ),
+        starter!(
+            "press",
+            "a machine with tanks, and a fluid that players can pour out",
+            blocks: ["press", "press_front", "press_top", "juice"],
+            items: ["juice_bucket"]
+        ),
+        starter!(
+            "rules",
+            "changes to Minecraft itself: its items, creatures, rules and methods",
+            blocks: [],
+            items: []
         ),
         starter!(
             "wand",
@@ -74,6 +115,12 @@ impl Starter {
         starter!(
             "homes",
             "commands for a server: /sethome and /home",
+            blocks: [],
+            items: []
+        ),
+        starter!(
+            "shop",
+            "a screen with buttons that trade emeralds for things",
             blocks: [],
             items: []
         ),

@@ -2,9 +2,9 @@
 
 A Minecraft mod for [kubers](https://github.com/Murilinho145SG/project-kubers).
 
-- `mod.toml` says which blocks, items, recipes and commands there are.
+- `mod.toml` says which blocks, items, creatures, recipes and commands there are.
 - `src/lib.rs` is what they do.
-- `assets/` has their pictures, 16 by 16 pixels each.
+- `assets/` has their pictures, 16 by 16 pixels for most.
 - What `mod.toml` has no words for goes in `assets/` and `data/`, the way
   Minecraft's own does.
 

@@ -5,16 +5,22 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
+import kubers.krs.Answer;
 import kubers.krs.Event;
 import kubers.krs.Failure;
 import kubers.krs.Program;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -38,10 +44,17 @@ final class KrsMod {
     private long lastTold = System.nanoTime() - LONG_SILENCE;
     private String lastError;
 
-    private record Updated(ServerLevel level, BlockPos pos) {}
+    /** The screens of the newest version, which players see when they next open one. */
+    private volatile List<Layout> screens;
 
-    KrsMod(Content content, Turns turns) {
+    private final Menus menus;
+
+    private record Updated(ServerLevel level, BlockPos pos, Function<BlockPos, Event> event) {}
+
+    KrsMod(Content content, Turns turns, Menus menus) {
         this.turns = turns;
+        this.menus = menus;
+        screens = content.about().screens();
         about = content.about();
         log = LogManager.getLogger("kubers/" + id());
         program = new Program(content.program(), log::info);
@@ -58,6 +71,32 @@ final class KrsMod {
     /** What it is in this game, whatever versions that came later say. */
     Content.About about() {
         return about;
+    }
+
+    Menus menus() {
+        return menus;
+    }
+
+    /** The screen of a block, or one that belongs to none. Null when there is none of that name. */
+    Layout layout(String id) {
+        return screens.stream().filter(screen -> screen.id().equals(id)).findFirst().orElse(null);
+    }
+
+    void show(List<Layout> screens) {
+        this.screens = screens;
+    }
+
+    boolean isBlock(String id) {
+        return about.blocks().stream().anyMatch(block -> block.id().equals(id));
+    }
+
+    /** What the block of that name holds, or null. */
+    Content.StorageAbout storage(String id) {
+        return about.blocks().stream()
+                .filter(block -> block.id().equals(id))
+                .findFirst()
+                .map(Content.BlockAbout::storage)
+                .orElse(null);
     }
 
     Logger log() {
@@ -131,6 +170,12 @@ final class KrsMod {
         log.error("{} cannot start: {}", name(), failure.getMessage(), failure);
     }
 
+    /** The name of what a player holds when it is an item of this mod, or null. */
+    String ownItem(ItemStack held) {
+        Identifier item = held.isEmpty() ? null : BuiltInRegistries.ITEM.getKey(held.getItem());
+        return item != null && item.getNamespace().equals(id()) ? item.toString() : null;
+    }
+
     static Event.Who who(Player player) {
         return new Event.Who(player.getUUID(), player.getName().getString());
     }
@@ -158,8 +203,28 @@ final class KrsMod {
             turns.later(() -> wake(level, event));
             return;
         }
+        run(level, false, () -> program.tell(new GameWorld(level, this), event));
+    }
+
+    /**
+     * Asks the mod about something that is about to happen. Null when all is to go on: also when a
+     * program is running, which is then the one that brings it about.
+     */
+    Answer ask(ServerLevel level, Event event) {
+        return isStuck || turns.isTaken()
+                ? null
+                : run(level, null, () -> program.ask(new GameWorld(level, this), event));
+    }
+
+    private interface Run<T> {
+        T run() throws Failure;
+    }
+
+    /** Runs the program for no player in particular, and gives something else when it has an error. */
+    private <T> T run(ServerLevel level, T instead, Run<T> run) {
+        turns.take();
         try {
-            run(level, event);
+            return run.run();
         } catch (Failure failure) {
             isStuck = failure.kind() != Failure.Kind.ERROR;
             Component message = explain(failure);
@@ -171,21 +236,24 @@ final class KrsMod {
                 lastError = error;
                 level.getServer().getPlayerList().broadcastSystemMessage(message, false);
             }
+            return instead;
+        } finally {
+            turns.free();
         }
     }
 
     /**
-     * Tells the mod at the end of the tick that something beside a block has changed. Until then the
-     * game may say so many times, with redstone that is halfway there.
+     * Tells the mod at the end of the tick that something in a block or beside it has changed. Until
+     * then the game may say so many times, with redstone that is halfway there.
      */
-    void updated(ServerLevel level, KrsBlock block, BlockPos pos) {
-        Updated updated = new Updated(level, pos.immutable());
+    void updated(ServerLevel level, KrsBlock block, BlockPos pos, Function<BlockPos, Event> event) {
+        Updated updated = new Updated(level, pos.immutable(), event);
         if (updates.add(updated)) {
             turns.later(() -> {
                 updates.remove(updated);
                 if (level.isLoaded(updated.pos())
                         && level.getBlockState(updated.pos()).getBlock() == block) {
-                    wake(level, block.updated(updated.pos()));
+                    wake(level, event.apply(updated.pos()));
                 }
             });
         }

@@ -6,12 +6,15 @@ use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::Path;
 
+use serde_json::Value as Json;
 use thiserror::Error;
 use zip::result::ZipError;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
 use crate::manifest::{self, Manifest};
+use crate::mobs;
+use crate::{bodies, fluids, gear};
 
 /// Where the program is.
 pub(crate) const PROGRAM: &str = "mod.wasm";
@@ -40,6 +43,9 @@ pub enum PackageError {
     /// The mod's description makes no sense.
     #[error("mod.toml is wrong: {0}")]
     Manifest(String),
+    /// The body of a creature cannot be used.
+    #[error("{0}")]
+    Body(String),
     /// It would take up too much memory.
     #[error("it is too big")]
     TooBig,
@@ -54,6 +60,8 @@ pub(crate) struct Package {
     pub(crate) program: Vec<u8>,
     /// The files for the game, by their paths.
     pub(crate) files: BTreeMap<String, Vec<u8>>,
+    /// The bodies of creatures, as kubers' part in the game wants them.
+    pub(crate) bodies: BTreeMap<String, Json>,
 }
 
 impl Package {
@@ -80,7 +88,17 @@ impl Package {
                 return Err(PackageError::Missing(texture));
             }
         }
+        let mobs = manifest.mobs.keys().map(|mob| mobs::picture(id, mob));
+        if let Some(texture) = gear::pictures(&manifest)
+            .chain(mobs)
+            .chain(fluids::pictures(&manifest))
+            .find(|file| !files.contains_key(file))
+        {
+            return Err(PackageError::Missing(texture));
+        }
+        let made = bodies::files(&manifest, &files).map_err(PackageError::Body)?;
         Ok(Self {
+            bodies: made,
             manifest,
             text,
             program,

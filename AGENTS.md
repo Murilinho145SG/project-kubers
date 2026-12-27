@@ -36,11 +36,11 @@ finds the root cause and says what to do about it.
    code).
 6. **Load both kinds in one game**, and have them work with each other (started:
    Fabric mods beside NeoForge's, on Minecraft 26.1.2).
-7. **Load mods of kubers' own** (started: blocks and items that do things, tests
-   without the game, and new versions taken over while it runs, on Minecraft 26.1.2). A `.krs` file
-   holds a WebAssembly program, written in Rust. Next come, in order: working with
-   Java mods, menus, and help in the editor for what rust-analyzer cannot know, such
-   as the names of the game's blocks.
+7. **Load mods of kubers' own** (started: blocks, machines with screens, fluids, items,
+   tools, armor, ores and creatures, changes to the game itself, tests without the game,
+   and new versions taken over while it runs, on Minecraft 26.1.2). A `.krs` file holds a
+   WebAssembly program, written in Rust. Next comes help in the editor for what
+   rust-analyzer cannot know, such as the names of the game's blocks.
 
 Do not build for a later stage before its turn.
 
@@ -177,6 +177,25 @@ What adding blocks to the game teaches:
 - A command that runs inside another is only done after it, and tells nothing.
 - In `stubs/`, a `final` field with a value is put in place by `javac`, and the
   game's own is never read. Leave the value to a constructor.
+
+What machines, gear and creatures teach:
+
+- What a menu tells the player's side in numbers goes through 16 bits. Larger ones, such
+  as energy, are sent in two halves.
+- The game itself drops what is in the block entity of a broken block, if that is a
+  `Container`.
+- NeoForge takes a `WorldlyContainer` for pipes as it is, but writes to it by a
+  `setItem` of its own, and tells `setChanged` after that.
+- The game asks a creature for its goals before the fields of its class are set. They
+  are added in its constructor instead, on the server's side only.
+- The `SCALE` attribute changes a creature's body, box and steps alike.
+- The young of the game's creatures have models and pictures of their own since 26.1.
+- The game registers fluids before blocks, and blocks before items. A fluid, its block and
+  its bucket need each other, so they are made together at the first of these.
+- Blockbench's files for Bedrock Edition count upwards from the ground, Java Edition's
+  models downwards from 24 sixteenths of a block above it.
+- What a block's picture lets through is found out by the game since 26.1. Models need
+  not say it.
 
 What running WebAssembly in the game teaches:
 
@@ -339,17 +358,27 @@ runs their programs:
 - Mods that are out there must go on working. New calls, new kinds of events, and more
   at the end of an event are fine, for older mods pass over them. Anything else
   raises the revision in both halves, and all mods have to be built again.
+- `World.java` has parts of its own for what blocks hold (`Stores.java`) and for
+  creatures (`Mobs.java`).
 - `testing.rs` in `kubers-mod` is the game for a mod's own tests. What is added to
   `World.java` is added there too, with the same answers.
 - `templates/` has what `kubers new` makes, and the first thing that authors read.
   Their tests run with kubers' own. So does the code in `docs/making-mods.md`, which
   tells all that mods can do: what is added is added there too.
-- What needs no program goes in `mod.toml`: `looks.rs` and `data.rs` make the game's
-  own files of it. What authors wrote themselves comes before that.
+- What needs no program goes in `mod.toml`: `looks.rs`, `data.rs`, `gear.rs`,
+  `ground.rs`, `mobs.rs`, `bodies.rs`, `fluids.rs` and `changes.rs` make the game's own files of it. What authors wrote themselves comes before that.
 - What many mods need and the game has nothing to do with goes in `kit.rs`.
 - What a mod does can bring about more for it to know, such as its explosion killing
   a monster. That waits in `Turns` until the end of the tick: a program is never
   called while one runs, and two blocks that set each other off do not hang the game.
+- A program is asked only in the server's thread, and not while one runs. Then, and when
+  it fails, what it would have been asked about goes on as without the mod
+  (`Questions.java`, `Hooks.java`).
+- Hooks sit around a whole method, after all mixins. `MethodHooks` moves what the method
+  did to another one beside it and writes the stack frames itself. The agent for it is
+  only there when a mod has hooks, so that otherwise no class of the game is touched.
+- What `[changes]` does to the numbers of blocks is written to fields that
+  `accesstransformer.cfg` opens. All else goes through NeoForge's events and files.
 - The time limit does not interrupt the game's own code, only programs.
 - A program that fails or takes too long is stopped and starts afresh. The game goes
   on, and the player is told which mod it was.
@@ -360,8 +389,8 @@ runs their programs:
 - `kubers dev` builds a mod into the mods folder and into `.kubers/krs/reload`, and
   then writes `changed.txt` there. The game looks for that, so neither waits for the
   other. Opening the game empties the folder, for the mods folder has it all.
-- A new version may change everything but blocks, items and commands, which the game
-  takes only while it opens.
+- A new version may change everything but blocks, fluids, items, creatures, commands,
+  changes and hooks, which the game takes only while it opens. Screens may change.
 
 `kubers-report` keeps each language in its own file implementing `Phrases`.
 Languages own whole sentences: never build one by joining translated pieces.
@@ -467,7 +496,9 @@ means the file holds more than one concern: split it by responsibility.
   ways. Then open one with each kind alone.
 - After changing `kubers-krs` or `kubers-mod`, open Minecraft with
   `examples/counter` alone and beside mods of both other kinds, and use its block.
-  Change it with `kubers dev` meanwhile, and leave the world and come back.
+  Change it with `kubers dev` meanwhile, and leave the world and come back. Do the same
+  with the starters `machine`, `press`, `gear`, `creature` and `rules`, and connect the
+  machines to the pipes and cables of Java mods.
 - After changing `kubers-screen`, watch a game with NeoForge's mods and one with
   Fabric's alone open, from the first window to the title.
 - Open one game at a time: several at once have overheated a computer.

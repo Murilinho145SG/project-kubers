@@ -1,0 +1,21 @@
+# What the mod is, and what it adds to the game.
+
+id = "{id}"
+name = "{name}"
+version = "0.1.0"
+description = "A shop that opens with /shop and takes emeralds."
+
+[commands.shop]
+
+# A screen that belongs to no block: the program opens it.
+[screens.shop]
+title = { en_us = "Shop", pt_br = "Loja" }
+inventory = true        # shows what the player carries below
+texts.money = { at = [8, 20], color = "#1f7a1f" }
+
+# With an item in place of the name, which players see when they point at it.
+[screens.shop.buttons]
+bread = { at = [8, 34], item = "minecraft:bread", name = { en_us = "8 bread for 1 emerald", pt_br = "8 pães por 1 esmeralda" } }
+torches = { at = [32, 34], item = "minecraft:torch", name = { en_us = "16 torches for 1 emerald", pt_br = "16 tochas por 1 esmeralda" } }
+apple = { at = [56, 34], item = "minecraft:golden_apple", name = { en_us = "A golden apple for 5 emeralds", pt_br = "Uma maçã dourada por 5 esmeraldas" } }
+sell = { at = [98, 34], size = [70, 20], name = { en_us = "Sell iron", pt_br = "Vender ferro" } }

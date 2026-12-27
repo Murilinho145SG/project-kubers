@@ -1,0 +1,60 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "animation.snail.idle": {
+      "loop": true,
+      "animation_length": 2,
+      "bones": {
+        "eyes": {
+          "rotation": {
+            "0.0": [0, 0, 0],
+            "0.5": [6, 8, 0],
+            "1.5": [-6, -8, 0],
+            "2.0": [0, 0, 0]
+          }
+        }
+      }
+    },
+    "animation.snail.walk": {
+      "loop": true,
+      "animation_length": 1,
+      "bones": {
+        "foot": {
+          "scale": {
+            "0.0": [1, 1, 1],
+            "0.5": [1, 1, 1.2],
+            "1.0": [1, 1, 1]
+          }
+        },
+        "shell": {
+          "rotation": {
+            "0.0": [0, 0, -4],
+            "0.5": [0, 0, 4],
+            "1.0": [0, 0, -4]
+          }
+        }
+      }
+    },
+    "animation.snail.hide": {
+      "animation_length": 2,
+      "bones": {
+        "eyes": {
+          "position": {
+            "0.0": [0, 0, 0],
+            "0.15": [0, -3, 1],
+            "1.6": [0, -3, 1],
+            "2.0": [0, 0, 0]
+          }
+        },
+        "shell": {
+          "position": {
+            "0.0": [0, 0, 0],
+            "0.15": [0, -1.5, 0],
+            "1.6": [0, -1.5, 0],
+            "2.0": [0, 0, 0]
+          }
+        }
+      }
+    }
+  }
+}

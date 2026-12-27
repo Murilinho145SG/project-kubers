@@ -2,6 +2,7 @@
 //! wants to know of blocks and items and an author need not write.
 
 use std::collections::BTreeMap;
+use std::iter;
 use std::path::Path;
 
 use serde_json::{Map, Value as Json, json};
@@ -9,7 +10,7 @@ use toml::{Table, Value};
 
 use crate::manifest::{Manifest, Name};
 use crate::package::{Package, PackageError, write_zip};
-use crate::{data, looks};
+use crate::{bodies, changes, data, fluids, gear, ground, looks, mobs, screen};
 
 /// Writes the jar.
 pub(crate) fn convert(package: Package, jar: &Path) -> Result<(), PackageError> {
@@ -28,12 +29,20 @@ pub(crate) fn contents(package: Package) -> BTreeMap<String, Vec<u8>> {
         manifest,
         program,
         mut files,
+        bodies,
         ..
     } = package;
 
     let id = &manifest.id;
-    let made = looks::files(&manifest, |file| files.contains_key(file));
-    for (file, content) in made.into_iter().chain(data::files(&manifest)) {
+    let mut made = bodies;
+    made.extend(looks::files(&manifest, |file| files.contains_key(file)));
+    made.extend(gear::files(&manifest, |file| files.contains_key(file)));
+    made.extend(mobs::files(&manifest, |file| files.contains_key(file)));
+    made.extend(data::files(&manifest));
+    made.extend(ground::files(&manifest));
+    made.extend(fluids::files(&manifest));
+    made.extend(changes::files(&manifest));
+    for (file, content) in made {
         // What the author wrote comes first.
         files
             .entry(file)
@@ -79,7 +88,17 @@ fn texts(manifest: &Manifest) -> impl Iterator<Item = (String, &Name)> {
         let tooltip = tooltip.map(|text| (format!("item.{id}.{item}.tooltip"), text));
         [Some(name), tooltip].into_iter().flatten()
     });
-    blocks.chain(items)
+    let mobs = manifest
+        .mobs
+        .iter()
+        .map(move |(mob, about)| (format!("entity.{id}.{mob}"), &about.name));
+    // The game goes by the block that a fluid is in the world.
+    let fluids = manifest.fluids.iter();
+    let fluids = fluids.map(move |(fluid, about)| (format!("block.{id}.{fluid}"), &about.name));
+    let screens = screen::all(manifest)
+        .flat_map(screen::Shown::names)
+        .map(move |(part, name)| (format!("screen.{id}.{part}"), name));
+    blocks.chain(items).chain(mobs).chain(fluids).chain(screens)
 }
 
 /// What kubers' part in the game needs to know.
@@ -100,6 +119,10 @@ fn description(package: &Package) -> Json {
                     "id": id,
                     "light": look.light.unwrap_or(block.light),
                 })).collect::<Vec<_>>(),
+                "boxes": block.boxes,
+                "solid": block.solid,
+                "clear": block.clear,
+                "storage": screen::storage(manifest, block),
             })
         })
         .collect();
@@ -109,11 +132,14 @@ fn description(package: &Package) -> Json {
         .map(|(id, item)| {
             json!({
                 "id": id,
-                "stack": item.stack,
+                "stack": item.stacks_to(),
                 "usable": item.usable,
                 "food": item.food,
                 "glint": item.glint,
                 "tooltip": item.tooltip.is_some(),
+                "durability": item.durability.unwrap_or(0),
+                "tool": item.tool_json(manifest),
+                "armor": item.armor_json(manifest),
             })
         })
         .collect();
@@ -128,6 +154,31 @@ fn description(package: &Package) -> Json {
         "blocks": blocks,
         "items": items,
         "commands": commands,
+        "mobs": manifest
+            .mobs
+            .iter()
+            .map(|(id, mob)| {
+                let animations = bodies::animation_names(&manifest.id, id, &package.files);
+                mob.json(manifest, id, &animations)
+            })
+            .collect::<Vec<_>>(),
+        "fluids": manifest
+            .fluids
+            .iter()
+            .map(|(id, fluid)| {
+                fluid.json(&manifest.id, id, |file| package.files.contains_key(file))
+            })
+            .collect::<Vec<_>>(),
+        "changes": manifest.changes.json(),
+        "asks": manifest.asks,
+        "hooks": manifest
+            .hooks
+            .iter()
+            .map(|(id, hook)| json!({"id": id, "class": hook.class}))
+            .collect::<Vec<_>>(),
+        "screens": screen::all(manifest)
+            .map(|shown| shown.layout(manifest))
+            .collect::<Vec<_>>(),
     })
 }
 
@@ -152,7 +203,18 @@ fn neoforge_manifest(package: &Package) -> String {
         ("ordering", "AFTER"),
         ("side", "BOTH"),
     ]);
-    let needs = Table::from_iter([(manifest.id.clone(), vec![runs_it].into())]);
+    let changed = manifest.changes.others();
+    let changed = changed.into_iter().map(|other| {
+        table(&[
+            ("modId", other),
+            ("type", "optional"),
+            ("versionRange", "*"),
+            ("ordering", "AFTER"),
+            ("side", "BOTH"),
+        ])
+    });
+    let needed: Vec<_> = iter::once(runs_it).chain(changed).collect();
+    let needs = Table::from_iter([(manifest.id.clone(), needed.into())]);
     Table::from_iter([
         ("modLoader".to_owned(), "javafml".into()),
         ("loaderVersion".to_owned(), "*".into()),

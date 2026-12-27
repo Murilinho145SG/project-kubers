@@ -58,9 +58,71 @@ name! {
     Look
 }
 
+name! {
+    /// Slots of a block that are for the same, such as `ore`. Those in
+    /// `mod.toml` come from [`names!`](crate::names): `blocks::crusher::slots::ORE`.
+    Slots
+}
+
+name! {
+    /// A bar on a screen, such as `progress`. Those in `mod.toml` come from
+    /// [`names!`](crate::names): `blocks::crusher::bars::PROGRESS`.
+    Bar
+}
+
+name! {
+    /// A text on a screen, such as `status`. Those in `mod.toml` come from
+    /// [`names!`](crate::names): `blocks::crusher::texts::STATUS`.
+    Text
+}
+
+name! {
+    /// A button, by its whole name with that of its screen, such as
+    /// `ores:crusher/start`. Those in `mod.toml` come from
+    /// [`names!`](crate::names): `blocks::crusher::buttons::START`.
+    Button
+}
+
+name! {
+    /// A screen that belongs to no block, such as `shop`. Those in `mod.toml`
+    /// come from [`names!`](crate::names): `screens::SHOP`.
+    Screen
+}
+
+name! {
+    /// A kind of creature, by its name, such as `minecraft:pig`. Those of the mod
+    /// itself come from [`names!`](crate::names): `mobs::IMP`.
+    MobKind
+}
+
+name! {
+    /// A kind of fluid, by its name, such as `minecraft:water`. Those of the mod
+    /// itself come from [`names!`](crate::names): `fluids::OIL`.
+    Fluid
+}
+
+name! {
+    /// A tank of a block, such as `fuel`. Those in `mod.toml` come from
+    /// [`names!`](crate::names): `blocks::generator::tanks::FUEL`.
+    Tank
+}
+
+name! {
+    /// One of the mod's own hooks. Those in `mod.toml` come from
+    /// [`names!`](crate::names): `hooks::CACTUS_GROWS`.
+    Hook
+}
+
 impl Look {
     /// How a block looks when nothing else is said.
     pub const PLAIN: Self = Self::named("plain");
+}
+
+impl Fluid {
+    /// The game's water.
+    pub const WATER: Self = Self::named("minecraft:water");
+    /// The game's lava.
+    pub const LAVA: Self = Self::named("minecraft:lava");
 }
 
 impl Block {

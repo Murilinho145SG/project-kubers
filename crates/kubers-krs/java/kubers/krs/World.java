@@ -20,6 +20,8 @@ public interface World {
     int NOT_ENOUGH = 4;
     /** It is more than the game gives at once. */
     int TOO_MANY = 5;
+    /** It does not fit. */
+    int NO_ROOM = 6;
 
     /** A place a block in size. */
     record Place(int x, int y, int z) {}
@@ -128,4 +130,19 @@ public interface World {
 
     /** Gives a player experience. */
     void experience(UUID player, int points);
+
+    /** Whether a player has a piece of armor on. */
+    boolean wears(UUID player, String item);
+
+    /** Uses up what a player holds a little, which breaks it in the end. */
+    void wearHeld(UUID player, int uses);
+
+    /** What can be done with creatures. */
+    Mobs mobs();
+
+    /** The fluids in blocks. */
+    Fluids fluids();
+
+    /** What blocks hold, and the screens that show it. */
+    Stores stores();
 }

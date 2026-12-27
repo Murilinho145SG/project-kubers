@@ -99,6 +99,7 @@ final class Reloads {
                 continue;
             }
             Content last = known.put(mod.id(), next);
+            mod.show(about.screens());
             if (!Arrays.equals(next.program(), last.program())) {
                 replace(mod, next.program());
             }

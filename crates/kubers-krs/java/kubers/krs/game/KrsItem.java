@@ -14,9 +14,11 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.food.FoodProperties;
+import net.minecraft.world.item.AxeItem;
+import net.minecraft.world.item.HoeItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ShovelItem;
 import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
@@ -27,19 +29,33 @@ final class KrsItem extends Item {
     private final String name;
     private final boolean isUsable;
 
-    KrsItem(KrsMod mod, Identifier id, Content.ItemAbout about) {
+    private KrsItem(KrsMod mod, Identifier id, Content.ItemAbout about) {
         super(properties(id, about));
         this.mod = mod;
         name = id.toString();
         isUsable = about.usable();
     }
 
-    static Item.Properties properties(Identifier id, Content.ItemAbout about) {
+    static Item of(KrsMod mod, Identifier id, Content.ItemAbout about) {
+        if (about.usable() || about.food() != null) {
+            return new KrsItem(mod, id, about);
+        }
+        Item.Properties properties = properties(id, about);
+        Content.ToolAbout tool = about.tool();
+        // These can do more than break blocks, such as making a path.
+        return switch (tool == null ? "" : tool.kind()) {
+            case "axe" -> new AxeItem(Gear.material(tool), tool.damage(), tool.attacks(), properties);
+            case "hoe" -> new HoeItem(Gear.material(tool), tool.damage(), tool.attacks(), properties);
+            case "shovel" -> new ShovelItem(Gear.material(tool), tool.damage(), tool.attacks(), properties);
+            default -> new Item(properties);
+        };
+    }
+
+    private static Item.Properties properties(Identifier id, Content.ItemAbout about) {
         Item.Properties properties =
                 new Item.Properties().setId(ResourceKey.create(Registries.ITEM, id)).stacksTo(about.stack());
         if (about.food() != null) {
-            Content.Food food = about.food();
-            properties = properties.food(new FoodProperties(food.hunger(), food.saturation(), food.always()));
+            properties = properties.food(about.food().properties());
         }
         if (about.glint()) {
             properties = properties.component(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
@@ -49,7 +65,10 @@ final class KrsItem extends Item {
                     .withStyle(style -> style.withColor(ChatFormatting.GRAY).withItalic(false));
             properties = properties.component(DataComponents.LORE, new ItemLore(List.of(text)));
         }
-        return properties;
+        if (about.durability() > 0) {
+            properties = properties.durability(about.durability());
+        }
+        return Gear.add(properties, id.getNamespace(), about);
     }
 
     @Override

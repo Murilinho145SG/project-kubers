@@ -11,15 +11,15 @@ pub fn players() -> Vec<Player> {
     host::players()
 }
 
-/// How the game tells players apart, whatever they are called.
+/// How the game tells players and creatures apart, whatever they are called.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) struct PlayerId(pub(crate) [u8; 16]);
+pub(crate) struct EntityId(pub(crate) [u8; 16]);
 
 /// A player. May be kept for later, when they might have left the game. The same
 /// one is equal to themselves even after they changed their name.
 #[derive(Debug, Clone)]
 pub struct Player {
-    pub(crate) id: PlayerId,
+    pub(crate) id: EntityId,
     name: String,
 }
 
@@ -50,7 +50,7 @@ impl Hash for Player {
 }
 
 impl Player {
-    pub(crate) fn new(id: PlayerId, name: String) -> Self {
+    pub(crate) fn new(id: EntityId, name: String) -> Self {
         Self { id, name }
     }
 
@@ -139,6 +139,18 @@ impl Player {
     #[must_use]
     pub fn held(&self) -> Option<Item> {
         host::held(self.id)
+    }
+
+    /// Whether they have a piece of armor on.
+    #[must_use]
+    pub fn wears(&self, item: &Item) -> bool {
+        host::wears(self.id, item)
+    }
+
+    /// Uses up the tool in their main hand a little, which breaks it in the end.
+    /// Nothing comes of it for items that do not wear out, and in creative mode.
+    pub fn wear_held(&self, uses: u32) {
+        host::wear_held(self.id, uses);
     }
 
     /// Whether they hold an item in their main hand.

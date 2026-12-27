@@ -4,6 +4,7 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import java.util.List;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import kubers.krs.Event;
 import net.minecraft.commands.CommandSourceStack;
@@ -12,10 +13,13 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.level.block.BreakBlockEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
@@ -45,11 +49,47 @@ record Happenings(List<KrsMod> mods, Turns turns) {
                 wakeAll(level, Event.mobKilled(kind, GameWorld.place(dead.blockPosition()), KrsMod.who(player)));
             }
         });
+        NeoForge.EVENT_BUS.addListener(LivingDamageEvent.Post.class, event -> {
+            // Not what they shot, nor what the mods' programs do.
+            if (event.getEntity() instanceof Mob hit
+                    && event.getSource().getEntity() instanceof ServerPlayer player
+                    && event.getSource().getDirectEntity() == player) {
+                withHeld(
+                        player,
+                        item -> Event.itemHit(
+                                item,
+                                MobKind.told(hit),
+                                GameWorld.place(hit.blockPosition()),
+                                event.getHealthDamage(),
+                                KrsMod.who(player)));
+            }
+        });
+        // Last, for other mods may still keep it whole.
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, BreakBlockEvent.class, event -> {
+            if (event.getPlayer() instanceof ServerPlayer player) {
+                String block = BuiltInRegistries.BLOCK
+                        .getKey(event.getState().getBlock())
+                        .toString();
+                withHeld(
+                        player,
+                        item -> Event.itemMined(item, block, GameWorld.place(event.getPos()), KrsMod.who(player)));
+            }
+        });
         NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent.class, event -> {
             for (KrsMod mod : mods) {
                 mod.about().commands().forEach(about -> add(event.getDispatcher(), mod, about));
             }
         });
+    }
+
+    /** Tells the mod whose item a player holds. */
+    private void withHeld(ServerPlayer player, Function<String, Event> event) {
+        for (KrsMod mod : mods) {
+            String item = mod.ownItem(player.getMainHandItem());
+            if (item != null) {
+                mod.tell(player.level(), event.apply(item), player);
+            }
+        }
     }
 
     private void wakeAll(ServerLevel level, Event event) {

@@ -444,6 +444,7 @@ dependencies = [
  "kubers-mod-macros",
  "serde",
  "serde_json",
+ "toml",
 ]
 
 [[package]]

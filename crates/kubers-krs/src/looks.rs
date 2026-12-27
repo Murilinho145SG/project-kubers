@@ -17,7 +17,7 @@ pub(crate) fn files(manifest: &Manifest, has: impl Fn(&str) -> bool) -> BTreeMap
     for (block, about) in &manifest.blocks {
         for look in looks(about) {
             let path = format!("assets/{id}/models/block/{}.json", model(block, look));
-            files.insert(path, cube(id, block, look, &has));
+            files.insert(path, model_of(id, block, about, look, &has));
         }
         let path = format!("assets/{id}/blockstates/{block}.json");
         files.insert(path, json!({"variants": variants(id, block, about)}));
@@ -26,13 +26,18 @@ pub(crate) fn files(manifest: &Manifest, has: impl Fn(&str) -> bool) -> BTreeMap
             item(&format!("{id}:block/{block}")),
         );
     }
-    for name in manifest.items.keys() {
+    for (name, about) in &manifest.items {
         let picture = format!("{id}:item/{name}");
         files.insert(format!("assets/{id}/items/{name}.json"), item(&picture));
-        // Held the way the game holds most items.
+        // Held the way the game holds its own.
+        let parent = if about.is_tool() {
+            "minecraft:item/handheld"
+        } else {
+            "minecraft:item/generated"
+        };
         files.insert(
             format!("assets/{id}/models/item/{name}.json"),
-            json!({"parent": "minecraft:item/generated", "textures": {"layer0": picture}}),
+            json!({"parent": parent, "textures": {"layer0": picture}}),
         );
     }
     files
@@ -54,9 +59,9 @@ fn item(model: &str) -> Json {
     json!({"model": {"type": "minecraft:model", "model": model}})
 }
 
-/// A cube, each side with the picture that fits it best: `lamp_lit_top` comes
+/// The shape of the block, each side with the picture that fits it best: `lamp_lit_top` comes
 /// before `lamp_top`, that before `lamp_lit`, and `lamp` is for all the rest.
-fn cube(id: &str, block: &str, look: &str, has: &impl Fn(&str) -> bool) -> Json {
+fn model_of(id: &str, block: &str, about: &Block, look: &str, has: &impl Fn(&str) -> bool) -> Json {
     let this = model(block, look);
     let picture = |sides: &[&str]| {
         let by_side = sides
@@ -68,7 +73,7 @@ fn cube(id: &str, block: &str, look: &str, has: &impl Fn(&str) -> bool) -> Json 
             .unwrap_or_else(|| block.to_owned());
         format!("{id}:block/{name}")
     };
-    json!({
+    let mut model = json!({
         "parent": "minecraft:block/cube",
         "textures": {
             "up": picture(&["top"]),
@@ -79,7 +84,37 @@ fn cube(id: &str, block: &str, look: &str, has: &impl Fn(&str) -> bool) -> Json 
             "west": picture(&["side"]),
             "particle": picture(&["side"]),
         },
-    })
+    });
+    if let Some(boxes) = &about.boxes {
+        model["parent"] = "minecraft:block/block".into();
+        model["elements"] = boxes.iter().map(element).collect();
+    }
+    model
+}
+
+/// A box of a model. The game takes the part of each picture that is where the
+/// box is.
+fn element(&[x, y, z, right, top, back]: &[f32; 6]) -> Json {
+    let sides = [
+        ("up", top >= 16.0),
+        ("down", y <= 0.0),
+        ("north", z <= 0.0),
+        ("south", back >= 16.0),
+        ("east", right >= 16.0),
+        ("west", x <= 0.0),
+    ];
+    let faces: Map<_, _> = sides
+        .into_iter()
+        .map(|(side, at_edge)| {
+            let mut face = json!({"texture": format!("#{side}")});
+            if at_edge {
+                // Not drawn where another block covers it.
+                face["cullface"] = side.into();
+            }
+            (side.to_owned(), face)
+        })
+        .collect();
+    json!({"from": [x, y, z], "to": [right, top, back], "faces": faces})
 }
 
 /// Which model goes with which state of the block. The names of those are in

@@ -1,0 +1,14 @@
+The hook a:which has no place: kubers.krs.hooks.TryHooks$Sample.quiet has several; takes = [...] tells which
+The hook a:gone has no place: kubers.krs.hooks.TryHooks$Sample.loud has no such method
+-6.5
+hello Zoë
+quiet 3
+quiet
+a:one,b:two starts false[int, long, float, boolean, double][1, 2, 3.5, true, null]
+a:after ends [10, 2, 3.5, true, -15.5]
+-15.0
+a:stops starts true[class [Ljava.lang.String;, int, class java.lang.String][[Zoë], 0, null]
+stopped
+quiet 3
+a:end ends [3, null]
+quiet

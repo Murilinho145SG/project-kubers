@@ -4,8 +4,8 @@
 //! Numbers have four bytes, the lowest first, and texts their length before
 //! them. What is added later comes at the end, where older mods do not look.
 
-use crate::player::PlayerId;
-use crate::{Place, Player};
+use crate::player::EntityId;
+use crate::{Mob, Place, Player};
 
 /// Reads what the game wrote. Gives nothing where there is no more.
 pub(crate) struct Reader<'a>(pub(crate) &'a [u8]);
@@ -15,6 +15,12 @@ impl Reader<'_> {
         let (number, rest) = self.0.split_first_chunk()?;
         self.0 = rest;
         Some(i32::from_le_bytes(*number))
+    }
+
+    pub(crate) fn long(&mut self) -> Option<u64> {
+        let (number, rest) = self.0.split_first_chunk()?;
+        self.0 = rest;
+        Some(u64::from_le_bytes(*number))
     }
 
     pub(crate) fn text(&mut self) -> Option<String> {
@@ -32,27 +38,36 @@ impl Reader<'_> {
         })
     }
 
+    pub(crate) fn decimal(&mut self) -> Option<f32> {
+        Some(f32::from_bits(self.number()?.cast_unsigned()))
+    }
+
     pub(crate) fn player(&mut self) -> Option<Player> {
+        Some(Player::new(self.id()?, self.text()?))
+    }
+
+    pub(crate) fn mob(&mut self) -> Option<Mob> {
+        Some(Mob::new(self.id()?, self.text()?.into()))
+    }
+
+    fn id(&mut self) -> Option<EntityId> {
         let (id, rest) = self.0.split_first_chunk()?;
         self.0 = rest;
-        Some(Player::new(PlayerId(*id), self.text()?))
+        Some(EntityId(*id))
     }
 }
 
 /// Writes what the game is to read.
 #[derive(Default)]
-#[cfg_attr(
-    not(target_arch = "wasm32"),
-    expect(dead_code, reason = "only the game reads it")
-)]
 pub(crate) struct Writer(pub(crate) Vec<u8>);
 
-#[cfg_attr(
-    not(target_arch = "wasm32"),
-    expect(dead_code, reason = "only the game reads it")
-)]
 impl Writer {
     pub(crate) fn number(mut self, number: i32) -> Self {
+        self.0.extend(number.to_le_bytes());
+        self
+    }
+
+    pub(crate) fn long(mut self, number: u64) -> Self {
         self.0.extend(number.to_le_bytes());
         self
     }
@@ -73,8 +88,9 @@ impl Writer {
         self.number(number.to_bits().cast_signed())
     }
 
-    pub(crate) fn player(mut self, player: PlayerId) -> Self {
-        self.0.extend(player.0);
+    /// A player or a creature.
+    pub(crate) fn id(mut self, id: EntityId) -> Self {
+        self.0.extend(id.0);
         self
     }
 }

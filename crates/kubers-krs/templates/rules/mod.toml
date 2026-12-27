@@ -1,0 +1,40 @@
+# What the mod is, and what it changes about the game.
+
+id = "{id}"
+name = "{name}"
+version = "0.1.0"
+description = "Other rules: land that is safe, soft landings and fields that last."
+
+# What the program wants to be asked before it happens. There are also "use" and
+# "spawn".
+asks = ["break", "place", "hurt", "chat"]
+
+# Things that are there without this mod, of the game or of other mods.
+[changes]
+without_recipes = ["minecraft:tnt"]
+
+[changes.items."minecraft:ender_pearl"]
+stack = 64
+
+[changes.items."minecraft:rotten_flesh"]
+food = { hunger = 6, saturation = 4.0 }
+
+[changes.blocks."minecraft:obsidian"]
+hardness = 10           # it has 50
+light = 4
+
+[changes.mobs."minecraft:zombie"]
+health = 30             # it has 20, in half hearts
+drops = [
+    { item = "minecraft:rotten_flesh", count = [1, 2] },
+    { item = "minecraft:emerald", chance = 0.1 },
+]
+
+# For all else there are hooks. This one is asked before Minecraft turns a field
+# back into dirt.
+[hooks.field_breaks]
+class = "net.minecraft.world.level.block.FarmlandBlock"
+method = "turnToDirt"
+
+[commands.protect]      # for operators: /protect 16, where they stand
+op = true

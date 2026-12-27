@@ -17,8 +17,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ItemLike;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.storage.LevelResource;
+import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.AddPackFindersEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -37,6 +39,9 @@ public final class KrsMods {
     private final List<KrsMod> mods = new ArrayList<>();
     private final List<Added> blocks = new ArrayList<>();
     private final Turns turns = new Turns();
+    private final Menus menus = new Menus(mods);
+    private final KrsFluids fluids = new KrsFluids(mods);
+    private final Creatures creatures = new Creatures(mods);
     private MinecraftServer server;
 
     public KrsMods(IEventBus bus) throws IOException {
@@ -44,12 +49,22 @@ public final class KrsMods {
         Reloads reloads = new Reloads(list.resolveSibling("reload"));
         for (String jar : Files.readAllLines(list)) {
             Content content = Content.ofJar(Path.of(jar));
-            KrsMod mod = new KrsMod(content, turns);
+            KrsMod mod = new KrsMod(content, turns, menus);
             mod.start();
             mods.add(mod);
             reloads.add(mod, content);
         }
         bus.addListener(RegisterEvent.class, this::register);
+        menus.follow(bus);
+        creatures.follow(bus);
+        if (FMLEnvironment.getDist() == Dist.CLIENT) {
+            Menus.OnClient.follow(bus, menus);
+            KrsMobRenderer.follow(bus, creatures);
+            KrsFluids.OnClient.follow(bus, fluids);
+        }
+        new Changes(mods).follow(bus);
+        new Questions(mods).follow();
+        Hooks.follow(mods, turns);
         bus.addListener(AddPackFindersEvent.class, event -> event.addRepositorySource(reloads::offer));
         followWorlds(reloads);
         new Happenings(mods, turns).follow();
@@ -63,6 +78,7 @@ public final class KrsMods {
             Path world = server.getWorldPath(LevelResource.ROOT);
             mods.forEach(mod -> mod.open(world));
             reloads.setServer(server);
+            Hooks.open(server);
         });
         NeoForge.EVENT_BUS.addListener(LevelEvent.Save.class, event -> {
             // Every dimension is saved, one after the other.
@@ -72,12 +88,16 @@ public final class KrsMods {
         });
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, event -> {
             reloads.setServer(null);
+            Hooks.close();
             turns.clear();
             server = null;
         });
     }
 
     private void register(RegisterEvent event) {
+        creatures.register(event);
+        fluids.register(event);
+        menus.register(event, blocks.stream().map(Added::block).toList());
         if (event.getRegistryKey().equals(Registries.BLOCK)) {
             for (KrsMod mod : mods) {
                 for (Content.BlockAbout about : mod.about().blocks()) {
@@ -95,12 +115,13 @@ public final class KrsMods {
             for (KrsMod mod : mods) {
                 for (Content.ItemAbout about : mod.about().items()) {
                     Identifier id = Identifier.fromNamespaceAndPath(mod.id(), about.id());
-                    boolean isUsed = about.usable() || about.food() != null;
-                    Item item = isUsed ? new KrsItem(mod, id, about) : new Item(KrsItem.properties(id, about));
+                    Item item = KrsItem.of(mod, id, about);
                     event.register(Registries.ITEM, id, () -> item);
                     shown.add(item);
                 }
             }
+            shown.addAll(fluids.registerBuckets(event));
+            shown.addAll(creatures.registerEggs(event));
         } else if (event.getRegistryKey().equals(Registries.CREATIVE_MODE_TAB) && !shown.isEmpty()) {
             event.register(
                     Registries.CREATIVE_MODE_TAB, Identifier.fromNamespaceAndPath("kubers_krs", "mods"), this::tab);

@@ -2,7 +2,7 @@
 
 use kubers_mod::kit::{Paint, draw};
 use kubers_mod::{
-    BlockBreak, Item, MobKill, Mod, Place, Player, WorldError, announce, command, names, register,
+    BlockBreak, Item, MobKill, MobKind, Mod, Place, Player, WorldError, announce, names, register,
 };
 
 // Gives blocks::LUCKY and all else that mod.toml has.
@@ -48,12 +48,7 @@ fn surprise(what: Surprise, place: Place, player: &Player) -> Result<(), WorldEr
         Surprise::Effect(effect) => player.effect(effect, 20, 2)?,
         Surprise::Experience(points) => player.experience(points),
         Surprise::Mob(mob) => {
-            let Place { x, y, z } = place;
-            // For what the library has no function for, there are the game's
-            // own commands.
-            if let Err(error) = command(&format!("summon {mob} {x} {y} {z}")) {
-                player.say(&error);
-            }
+            place.summon(&MobKind::named(mob))?;
         }
         Surprise::Explosion => {
             player.title(&"Oh no".red(), "");
@@ -112,7 +107,7 @@ mod tests {
             assert_eq!(surprise(what, PLACE, &game.player()), Ok(()), "{what:?}");
         }
         assert_eq!(game.experience(), 60);
-        assert_eq!(game.commands().len(), 2);
+        assert_eq!(PLACE.mobs(1.0, None).len(), 2);
         assert_eq!(game.said().len(), 1);
     }
 

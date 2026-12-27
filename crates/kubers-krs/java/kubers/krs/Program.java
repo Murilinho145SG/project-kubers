@@ -87,10 +87,27 @@ public final class Program {
      *
      * @return whether it did anything
      */
-    public synchronized boolean tell(World world, Event event) throws Failure {
+    public boolean tell(World world, Event event) throws Failure {
+        return with(running -> running.tell(world, event));
+    }
+
+    /**
+     * Asks the program about something that is about to happen.
+     *
+     * @return what it has to say, or null when all is to go on
+     */
+    public Answer ask(World world, Event event) throws Failure {
+        return with(running -> running.ask(world, event));
+    }
+
+    private interface Use<T> {
+        T of(Running running) throws Failure;
+    }
+
+    private synchronized <T> T with(Use<T> use) throws Failure {
         start();
         try {
-            return running.tell(world, event);
+            return use.of(running);
         } catch (Failure failure) {
             running = null;
             throw failure;

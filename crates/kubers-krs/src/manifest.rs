@@ -4,7 +4,14 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::changes::{self, Changes, Question};
 use crate::data::{Drop, Recipe};
+use crate::fluids::{self, Fluid, Tank};
+use crate::gear::{self, Material, Piece, ToolKind};
+use crate::ground::Found;
+use crate::hooks::{self, Hook};
+use crate::mobs::{self, Mob};
+use crate::screen::{self, Energy, Screen, Slots};
 
 pub(crate) const PATH: &str = "mod.toml";
 
@@ -25,9 +32,25 @@ pub(crate) struct Manifest {
     #[serde(default)]
     pub(crate) items: BTreeMap<String, Item>,
     #[serde(default)]
+    pub(crate) materials: BTreeMap<String, Material>,
+    #[serde(default)]
+    pub(crate) mobs: BTreeMap<String, Mob>,
+    #[serde(default)]
+    pub(crate) fluids: BTreeMap<String, Fluid>,
+    #[serde(default)]
     pub(crate) recipes: Vec<Recipe>,
     #[serde(default)]
+    pub(crate) changes: Changes,
+    /// What it wants to be asked before it happens.
+    #[serde(default)]
+    pub(crate) asks: Vec<Question>,
+    #[serde(default)]
+    pub(crate) hooks: BTreeMap<String, Hook>,
+    #[serde(default)]
     pub(crate) commands: BTreeMap<String, Command>,
+    /// Those that belong to no block.
+    #[serde(default)]
+    pub(crate) screens: BTreeMap<String, Screen>,
 }
 
 /// Something that players can write after a slash.
@@ -56,6 +79,17 @@ pub(crate) struct Item {
     pub(crate) glint: bool,
     /// What is written below its name.
     pub(crate) tooltip: Option<Name>,
+    /// How often it can be used up a little before it breaks.
+    pub(crate) durability: Option<u16>,
+    pub(crate) tool: Option<ToolKind>,
+    pub(crate) armor: Option<Piece>,
+    /// What a tool or armor is made of.
+    pub(crate) material: Option<String>,
+    /// How much a tool hurts, if not as much as others of its kind, in half
+    /// hearts.
+    pub(crate) damage: Option<f32>,
+    /// How often in a second it does so with all its might.
+    pub(crate) attacks: Option<f32>,
 }
 
 /// What comes of eating an item.
@@ -101,6 +135,30 @@ pub(crate) struct Block {
     pub(crate) tier: Option<Tier>,
     /// What it leaves when it is broken, if not itself.
     pub(crate) drops: Option<Vec<Drop>>,
+    /// Where items go in it.
+    #[serde(default)]
+    pub(crate) slots: BTreeMap<String, Slots>,
+    /// Where fluids go in it.
+    #[serde(default)]
+    pub(crate) tanks: BTreeMap<String, Tank>,
+    pub(crate) energy: Option<Energy>,
+    /// What players see when they use it. One with slots always has one.
+    pub(crate) screen: Option<Screen>,
+    /// Where it lies in the ground of new parts of the world.
+    pub(crate) found: Option<Found>,
+    /// What it is made up of when it is no whole cube: each from one corner to
+    /// the other, in sixteenths.
+    pub(crate) boxes: Option<Vec<[f32; 6]>>,
+    /// Whether players and all else bump into it.
+    #[serde(default = "yes")]
+    pub(crate) solid: bool,
+    /// Whether what is behind it shows through its picture, as with glass.
+    #[serde(default)]
+    pub(crate) clear: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// One of the looks of a block.
@@ -129,6 +187,7 @@ pub(crate) enum Tier {
     Stone,
     Iron,
     Diamond,
+    Netherite,
 }
 
 fn stone_hardness() -> f32 {
@@ -196,6 +255,25 @@ pub(crate) fn parse(text: &str) -> Result<Manifest, String> {
             drop.check(&manifest)
                 .map_err(|error| format!("the drops of \"{id}\": {error}"))?;
         }
+        if let Some(found) = &block.found {
+            found
+                .check()
+                .map_err(|error| format!("where \"{id}\" is found: {error}"))?;
+        }
+        let is_box = |[x, y, z, right, top, back]: &[f32; 6]| {
+            [(x, right), (y, top), (z, back)]
+                .iter()
+                .all(|(from, to)| from < to && **from >= 0.0 && **to <= 16.0)
+        };
+        if block
+            .boxes
+            .as_ref()
+            .is_some_and(|boxes| boxes.is_empty() || !boxes.iter().all(is_box))
+        {
+            return Err(format!(
+                "the boxes of \"{id}\" go from a lower to a higher corner, each from 0 to 16"
+            ));
+        }
         if !block.hardness.is_finite() || block.hardness < 0.0 {
             return Err(format!("the hardness of \"{id}\" makes no sense"));
         }
@@ -222,11 +300,25 @@ pub(crate) fn parse(text: &str) -> Result<Manifest, String> {
             ));
         }
     }
+    for (id, mob) in &manifest.mobs {
+        check_names("a creature's", id, &mob.name)?;
+        mob.check(&manifest)
+            .map_err(|error| format!("the creature \"{id}\": {error}"))?;
+        let egg = mobs::egg(id);
+        if manifest.items.contains_key(&egg) || manifest.blocks.contains_key(&egg) {
+            return Err(format!("\"{egg}\" comes with \"{id}\" already"));
+        }
+    }
     for recipe in &manifest.recipes {
         recipe
             .check(&manifest)
             .map_err(|error| format!("the recipe for \"{}\": {error}", recipe.makes))?;
     }
+    gear::check(&manifest)?;
+    fluids::check(&manifest)?;
+    changes::check(&manifest)?;
+    hooks::check(&manifest)?;
+    screen::check(&manifest)?;
     if let Some(command) = manifest.commands.keys().find(|command| !is_id(command)) {
         return Err(format!(
             "\"{command}\" cannot be a command: it takes small letters, digits and _, \
@@ -262,7 +354,11 @@ impl Manifest {
         };
         match name.split_once(':') {
             Some((of, name)) if is_known(of) && is_known(name) => Ok(format!("{of}:{name}")),
-            None if self.blocks.contains_key(name) || self.items.contains_key(name) => {
+            None if self.blocks.contains_key(name)
+                || self.items.contains_key(name)
+                || self.mobs.keys().any(|mob| mobs::egg(mob) == name)
+                || self.fluids.keys().any(|each| fluids::bucket(each) == name) =>
+            {
                 Ok(format!("{}:{name}", self.id))
             }
             None => Err(format!(
@@ -284,7 +380,7 @@ fn check_names(whose: &str, id: &str, name: &Name) -> Result<(), String> {
     check_languages(Some(name))
 }
 
-fn check_languages(name: Option<&Name>) -> Result<(), String> {
+pub(crate) fn check_languages(name: Option<&Name>) -> Result<(), String> {
     let is_language = |language: &str| {
         !language.is_empty()
             && language
@@ -306,7 +402,7 @@ pub(crate) fn is_mod_id(text: &str) -> bool {
     is_id(text) && text.len() >= 2 && !TAKEN.contains(&text)
 }
 
-fn is_id(text: &str) -> bool {
+pub(crate) fn is_id(text: &str) -> bool {
     text.len() <= 64
         && text.starts_with(|first: char| first.is_ascii_lowercase())
         && text
@@ -378,8 +474,16 @@ mod tests {
     #[test]
     fn what_the_guide_shows_is_right() {
         let guide = include_str!("../../../docs/making-mods.md");
-        let (_, rest) = guide.split_once("```toml\n").unwrap();
-        let (example, _) = rest.split_once("```").unwrap();
-        parse(example).unwrap();
+        let examples = guide.split("```toml\n").skip(1);
+        let examples = examples.filter_map(|text| text.split_once("```"));
+        let mut count = 0;
+        for (example, _) in examples {
+            let start = "id = \"shown\"\nname = \"Shown\"\nversion = \"1\"\n";
+            let is_whole = example.starts_with("id = ");
+            let start = if is_whole { "" } else { start };
+            parse(&format!("{start}{example}")).unwrap();
+            count += 1;
+        }
+        assert_eq!(count, 10);
     }
 }

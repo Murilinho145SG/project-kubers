@@ -79,17 +79,27 @@ pub fn command(command: &str) -> Result<(), String> {
 pub enum WorldError {
     /// The game has nothing of that name.
     UnknownName,
-    /// The place is not in the world or not loaded, or the player has left.
+    /// The place is not in the world or not loaded, or the player or creature is
+    /// not there any more.
     OutOfReach,
-    /// The block there is not one of the mod's own, or has no such look.
+    /// The block there is not one of the mod's own, or has nothing of that name.
     NotYours,
-    /// The player does not have that many.
+    /// The player or the block does not have that much.
     NotEnough,
     /// It is more than a player could ever carry.
     TooMany,
+    /// It does not fit.
+    NoRoom,
 }
 
 impl WorldError {
+    /// The same for what answers with how much it was, or with the number of what
+    /// went wrong below zero.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn check_amount(answer: i32) -> Result<u32, Self> {
+        u32::try_from(answer).or_else(|_| Self::check(-answer).map(|()| 0))
+    }
+
     /// By the numbers in `World.java` of `kubers-krs`.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn check(answer: i32) -> Result<(), Self> {
@@ -99,6 +109,7 @@ impl WorldError {
             3 => Err(Self::NotYours),
             4 => Err(Self::NotEnough),
             5 => Err(Self::TooMany),
+            6 => Err(Self::NoRoom),
             _ => Err(Self::OutOfReach),
         }
     }
@@ -109,9 +120,10 @@ impl fmt::Display for WorldError {
         formatter.write_str(match self {
             Self::UnknownName => "the game has nothing of that name",
             Self::OutOfReach => "it is out of reach",
-            Self::NotYours => "the block is not one of the mod's, or has no such look",
-            Self::NotEnough => "the player does not have that many",
+            Self::NotYours => "the block is not one of the mod's, or has nothing of that name",
+            Self::NotEnough => "there are not that many",
             Self::TooMany => "it is more than a player can carry",
+            Self::NoRoom => "it does not fit",
         })
     }
 }
@@ -152,6 +164,12 @@ impl Direction {
             Self::West => Self::East,
             Self::East => Self::West,
         }
+    }
+
+    /// By the same order as below.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn number(self) -> i32 {
+        self as i32
     }
 
     /// What it is in the game, which has them in the same order.

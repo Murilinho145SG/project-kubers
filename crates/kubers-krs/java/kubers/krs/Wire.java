@@ -25,6 +25,11 @@ final class Wire {
             return this;
         }
 
+        /** With eight bytes. */
+        Writer whole(long number) {
+            return number((int) number).number((int) (number >>> 32));
+        }
+
         Writer text(String text) {
             byte[] utf8 = text.getBytes(StandardCharsets.UTF_8);
             number(utf8.length);
@@ -36,12 +41,24 @@ final class Wire {
             return number(place.x()).number(place.y()).number(place.z());
         }
 
+        Writer decimal(float number) {
+            return number(Float.floatToIntBits(number));
+        }
+
         Writer player(Event.Who player) {
+            return id(player.id()).text(player.name());
+        }
+
+        Writer mob(Event.Mob mob) {
+            return id(mob.id()).text(mob.kind());
+        }
+
+        private Writer id(UUID id) {
             bytes.writeBytes(ByteBuffer.allocate(16)
-                    .putLong(player.id().getMostSignificantBits())
-                    .putLong(player.id().getLeastSignificantBits())
+                    .putLong(id.getMostSignificantBits())
+                    .putLong(id.getLeastSignificantBits())
                     .array());
-            return text(player.name());
+            return this;
         }
 
         byte[] bytes() {
@@ -56,8 +73,17 @@ final class Wire {
             this.bytes = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
         }
 
+        /** Everything, for someone else to read. */
+        byte[] all() {
+            return bytes.array();
+        }
+
         int number() {
             return bytes.getInt();
+        }
+
+        long whole() {
+            return bytes.getLong();
         }
 
         float decimal() {
@@ -75,7 +101,8 @@ final class Wire {
             return new Place(number(), number(), number());
         }
 
-        UUID player() {
+        /** The one that a player or a creature goes by. */
+        UUID id() {
             return new UUID(Long.reverseBytes(bytes.getLong()), Long.reverseBytes(bytes.getLong()));
         }
     }

@@ -5,19 +5,27 @@
 //! What runs their programs is Java, in this crate's `java` folder: a mod too,
 //! which brings Chicory, a WebAssembly machine.
 
+mod bodies;
 mod build;
+mod changes;
 mod convert;
 mod create;
 mod data;
 mod develop;
+mod fluids;
+mod gear;
+mod ground;
+mod hooks;
 mod looks;
 mod manifest;
+mod mobs;
 mod package;
+mod screen;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::{fs, io};
+use std::{fs, io, iter};
 
 use kubers_files::write_whole;
 use thiserror::Error;
@@ -30,6 +38,9 @@ pub use crate::package::PackageError;
 
 /// Where in kubers' folder the game looks for new versions of mods.
 const RELOAD: &str = "krs/reload";
+
+/// What puts hooks in the game's methods.
+const HOOKS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/hooks.jar"));
 
 const GAME_PART: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/kubers_krs.jar"));
 
@@ -120,6 +131,7 @@ pub fn prepare(
     fs::create_dir_all(&converted).map_err(failed(&converted))?;
 
     let mut mods = BTreeMap::new();
+    let mut hooks = String::new();
     for path in files {
         let file = path.file_name().unwrap_or_default().to_string_lossy();
         let broken = |source| PrepareError::Mod {
@@ -135,6 +147,7 @@ pub fn prepare(
                 second: file.into_owned(),
             });
         }
+        hooks.push_str(&hooks::plan(&id, &package.manifest.hooks));
         let jar = converted.join(format!("{id}.jar"));
         convert::convert(package, &jar).map_err(broken)?;
         mods.insert(id, (file.into_owned(), jar));
@@ -145,14 +158,19 @@ pub fn prepare(
     let lines: Vec<_> = jars.iter().map(|jar| jar.display().to_string()).collect();
     let lines = lines.join("\n");
     let game_part = game.join(own.join("kubers_krs.jar"));
+    let (editor, plan) = (own.join("hooks.jar"), own.join("hooks.txt"));
     for (path, bytes) in [
         (&game.join(&list), lines.as_bytes()),
         (&game_part, GAME_PART),
+        (&game.join(&editor), HOOKS),
+        (&game.join(&plan), hooks.as_bytes()),
     ] {
         write_whole(path, bytes).map_err(failed(path))?;
     }
     jars.push(game_part);
-    Ok(KrsMods { list, jars })
+    // Without hooks, no class of the game is touched.
+    let hooks = (!hooks.is_empty()).then_some((editor, plan));
+    Ok(KrsMods { list, jars, hooks })
 }
 
 /// The mods, ready to go along with `NeoForge`.
@@ -160,6 +178,8 @@ pub fn prepare(
 pub struct KrsMods {
     list: PathBuf,
     jars: Vec<PathBuf>,
+    /// What puts the mods' hooks in, and what it goes by.
+    hooks: Option<(PathBuf, PathBuf)>,
 }
 
 impl KrsMods {
@@ -174,6 +194,13 @@ impl KrsMods {
     pub fn options(&self) -> Vec<OsString> {
         let mut list = OsString::from("-Dkubers.krs=");
         list.push(&self.list);
-        vec![list]
+        let agent = self.hooks.as_ref().map(|(editor, plan)| {
+            let mut agent = OsString::from("-javaagent:");
+            agent.push(editor);
+            agent.push("=");
+            agent.push(plan);
+            agent
+        });
+        iter::once(list).chain(agent).collect()
     }
 }

@@ -66,6 +66,17 @@ impl Default for Count {
     }
 }
 
+impl Count {
+    fn json(self) -> Json {
+        match self {
+            Self::Always(count) => json!(count),
+            Self::Between([min, max]) => {
+                json!({"type": "minecraft:uniform", "min": min, "max": max})
+            }
+        }
+    }
+}
+
 fn always() -> f32 {
     1.0
 }
@@ -84,24 +95,53 @@ impl Drop {
         }
     }
 
-    fn pool(&self, manifest: &Manifest) -> Json {
-        let count = match self.count {
-            Count::Always(count) => json!(count),
-            Count::Between([min, max]) => {
-                json!({"type": "minecraft:uniform", "min": min, "max": max})
-            }
-        };
+    /// What a creature leaves. Tools with looting get more of it.
+    pub(crate) fn pool_of_mob(&self, manifest: &Manifest) -> Json {
         json!({
             "rolls": 1,
             "entries": [{
                 "type": "minecraft:item",
                 "name": manifest.full_name(&self.item).unwrap_or_default(),
-                "functions": [{"function": "minecraft:set_count", "count": count}],
+                "functions": [
+                    {"function": "minecraft:set_count", "count": self.count.json()},
+                    {
+                        "function": "minecraft:enchanted_count_increase",
+                        "enchantment": "minecraft:looting",
+                        "count": {"type": "minecraft:uniform", "min": 0, "max": 1},
+                    },
+                ],
             }],
             "conditions": [
-                {"condition": "minecraft:survives_explosion"},
                 {"condition": "minecraft:random_chance", "chance": self.chance},
             ],
+        })
+    }
+
+    /// Ores leave more to tools with fortune, and nothing but themselves to
+    /// those with silk touch.
+    fn pool(&self, manifest: &Manifest, is_ore: bool) -> Json {
+        let mut functions =
+            vec![json!({"function": "minecraft:set_count", "count": self.count.json()})];
+        let mut conditions = vec![
+            json!({"condition": "minecraft:survives_explosion"}),
+            json!({"condition": "minecraft:random_chance", "chance": self.chance}),
+        ];
+        if is_ore {
+            functions.push(json!({
+                "function": "minecraft:apply_bonus",
+                "enchantment": "minecraft:fortune",
+                "formula": "minecraft:ore_drops",
+            }));
+            conditions.push(json!({"condition": "minecraft:inverted", "term": with_silk_touch()}));
+        }
+        json!({
+            "rolls": 1,
+            "entries": [{
+                "type": "minecraft:item",
+                "name": manifest.full_name(&self.item).unwrap_or_default(),
+                "functions": functions,
+            }],
+            "conditions": conditions,
         })
     }
 }
@@ -198,7 +238,7 @@ impl Recipe {
 }
 
 /// An item, or with a `#` any of a tag's.
-fn ingredient(manifest: &Manifest, name: &str) -> Result<String, String> {
+pub(crate) fn ingredient(manifest: &Manifest, name: &str) -> Result<String, String> {
     match name.strip_prefix('#') {
         Some(tag) if tag.contains(':') => Ok(format!("#{}", manifest.full_name(tag)?)),
         Some(tag) => Err(format!("the game's tags are called \"#minecraft:{tag}\"")),
@@ -223,15 +263,42 @@ pub(crate) fn files(manifest: &Manifest) -> BTreeMap<String, Json> {
     for (block, about) in &manifest.blocks {
         let path = format!("data/{id}/loot_table/blocks/{block}.json");
         files.insert(path, loot(manifest, block, about));
-        for tag in tags_of(about) {
-            tags.entry(tag).or_default().push(format!("{id}:{block}"));
+        for (of, tag) in tags_of(about) {
+            let path = format!("data/{of}/tags/block/{tag}.json");
+            tags.entry(path).or_default().push(format!("{id}:{block}"));
         }
     }
-    for (tag, blocks) in tags {
-        let path = format!("data/minecraft/tags/block/{tag}.json");
+    for (path, blocks) in tags {
         files.insert(path, json!({"values": blocks}));
     }
     files
+}
+
+fn with_silk_touch() -> Json {
+    json!({
+        "condition": "minecraft:match_tool",
+        "predicate": {"predicates": {"minecraft:enchantments": [
+            {"enchantments": "minecraft:silk_touch", "levels": {"min": 1}},
+        ]}},
+    })
+}
+
+/// What a creature of others is to leave.
+pub(crate) fn loot_of_mob(manifest: &Manifest, drops: &[Drop]) -> Json {
+    let pools: Vec<_> = drops
+        .iter()
+        .map(|drop| drop.pool_of_mob(manifest))
+        .collect();
+    json!({"type": "minecraft:entity", "pools": pools})
+}
+
+/// What a block leaves. Of an ore there is more with the right enchantment.
+pub(crate) fn loot_of_block(manifest: &Manifest, drops: &[Drop], is_ore: bool) -> Json {
+    let pools: Vec<_> = drops
+        .iter()
+        .map(|drop| drop.pool(manifest, is_ore))
+        .collect();
+    json!({"type": "minecraft:block", "pools": pools})
 }
 
 fn loot(manifest: &Manifest, block: &str, about: &Block) -> Json {
@@ -241,12 +308,19 @@ fn loot(manifest: &Manifest, block: &str, about: &Block) -> Json {
         chance: always(),
     }];
     let drops = about.drops.as_deref().unwrap_or(&itself);
-    let pools: Vec<_> = drops.iter().map(|drop| drop.pool(manifest)).collect();
-    json!({"type": "minecraft:block", "pools": pools})
+    // What lies in the ground and leaves something else is an ore.
+    let is_ore = about.found.is_some() && about.drops.is_some();
+    let mut loot = loot_of_block(manifest, drops, is_ore);
+    if let (true, Some(pools)) = (is_ore, loot["pools"].as_array_mut()) {
+        let mut whole = itself[0].pool(manifest, false);
+        whole["conditions"] = json!([with_silk_touch()]);
+        pools.push(whole);
+    }
+    loot
 }
 
 /// Where the game looks for which tool a block takes.
-fn tags_of(block: &Block) -> impl Iterator<Item = String> {
+fn tags_of(block: &Block) -> impl Iterator<Item = (&'static str, String)> {
     let tool = block.tool.map(|tool| {
         let tool = match tool {
             Tool::Axe => "axe",
@@ -254,14 +328,16 @@ fn tags_of(block: &Block) -> impl Iterator<Item = String> {
             Tool::Pickaxe => "pickaxe",
             Tool::Shovel => "shovel",
         };
-        format!("mineable/{tool}")
+        ("minecraft", format!("mineable/{tool}"))
     });
     let tier = block.tier.and_then(|tier| match tier {
         // Any will do.
         Tier::Wood => None,
-        Tier::Stone => Some("needs_stone_tool".to_owned()),
-        Tier::Iron => Some("needs_iron_tool".to_owned()),
-        Tier::Diamond => Some("needs_diamond_tool".to_owned()),
+        Tier::Stone => Some(("minecraft", "needs_stone_tool".to_owned())),
+        Tier::Iron => Some(("minecraft", "needs_iron_tool".to_owned())),
+        Tier::Diamond => Some(("minecraft", "needs_diamond_tool".to_owned())),
+        // Nothing of the game's own needs that.
+        Tier::Netherite => Some(("neoforge", "needs_netherite_tool".to_owned())),
     });
     tool.into_iter().chain(tier)
 }

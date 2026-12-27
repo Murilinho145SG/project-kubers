@@ -204,6 +204,31 @@ public final class TryProgram {
         public void experience(UUID player, int points) {
             System.out.println("experience " + points);
         }
+
+        @Override
+        public boolean wears(UUID player, String item) {
+            return item.equals("tryout:hat");
+        }
+
+        @Override
+        public void wearHeld(UUID player, int uses) {
+            System.out.println("wear " + uses);
+        }
+
+        @Override
+        public Mobs mobs() {
+            return TryParts.of(Mobs.class);
+        }
+
+        @Override
+        public Stores stores() {
+            return TryParts.of(Stores.class);
+        }
+
+        @Override
+        public Fluids fluids() {
+            return TryParts.of(Fluids.class);
+        }
     };
 
     private static void use(Program program, int x, int y) {
@@ -216,6 +241,10 @@ public final class TryProgram {
         } catch (Failure failure) {
             System.out.println(failure.kind() + ": " + failure.getMessage());
         }
+    }
+
+    private static Answer ask(Program program, Event event) throws Failure {
+        return program.ask(WORLD, event);
     }
 
     public static void main(String[] arguments) throws Exception {
@@ -249,6 +278,35 @@ public final class TryProgram {
         tell(program, Event.playerJoined(PLAYER));
         tell(program, Event.mobKilled("minecraft:zombie", place, PLAYER));
         tell(program, Event.everySecond());
+        use(program, 1, 6);
+        use(program, 1, 7);
+        tell(program, Event.buttonPressed("tryout:box", "go", PLAYER, place));
+        tell(program, Event.buttonPressed("shop", "buy", PLAYER, null));
+        tell(program, Event.contentsChanged("tryout:box", place));
+        tell(program, Event.mobUsed(TryParts.PIG, place, PLAYER));
+        tell(program, Event.mobHurt(TryParts.PIG, place, 1.5F, PLAYER));
+        tell(program, Event.mobHurt(TryParts.PIG, place, 2, null));
+        tell(program, Event.mobDied(TryParts.PIG, place));
+        tell(program, Event.mobThinks(TryParts.PIG, place));
+        tell(program, Event.itemHit("tryout:rod", TryParts.PIG, place, 3, PLAYER));
+        tell(program, Event.itemMined("tryout:rod", "minecraft:dirt", place, PLAYER));
+
+        use(program, 1, 8);
+        for (Event event : List.of(
+                Event.mayBreak("minecraft:bedrock", place, PLAYER),
+                Event.mayBreak("minecraft:dirt", place, PLAYER),
+                Event.mayPlace("minecraft:tnt", place, PLAYER),
+                Event.mayUse("minecraft:chest", place, PLAYER),
+                Event.maySpawn("minecraft:bat", place))) {
+            System.out.println("against: " + (ask(program, event) != null));
+        }
+        Answer harm = ask(program, Event.hurting(PLAYER, place, 3, "minecraft:fall", null));
+        System.out.println("hurts " + harm.decimal());
+        harm = ask(program, Event.hurting(TryParts.PIG, place, 3, "minecraft:arrow", PLAYER));
+        System.out.println("goes on: " + (harm == null));
+        System.out.println("says " + ask(program, Event.chat("Olá", PLAYER)).text());
+        System.out.println("silent: " + ask(program, Event.chat("", PLAYER)).isEmpty());
+        TryParts.values(program, WORLD);
 
         System.out.println("saved " + new String(program.save(), StandardCharsets.UTF_8));
         use(program, 1, 0);

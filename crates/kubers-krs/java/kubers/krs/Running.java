@@ -33,6 +33,8 @@ final class Running {
     private TimeLimit limit;
     /** What comes with the last answer. */
     private byte[] reply = {};
+    /** What the program has answered to what it was asked last. */
+    private byte[] answered;
 
     /** @param saved what a program of the same mod gave to be kept, or nothing */
     Running(Code code, byte[] saved, Consumer<String> log) throws Failure {
@@ -68,6 +70,12 @@ final class Running {
         } finally {
             this.world = null;
         }
+    }
+
+    /** Asks the program, and gives null when it has nothing against it and nothing to add. */
+    Answer ask(World world, Event event) throws Failure {
+        answered = new byte[0];
+        return tell(world, event) ? new Answer(answered) : null;
     }
 
     /** What the program wants to have kept. */
@@ -111,7 +119,12 @@ final class Running {
     private ImportValues imports() {
         return ImportValues.builder()
                 .addFunction(
-                        new Calls(this::world, this::answer, log, text -> panic = text)
+                        new Calls(
+                                        this::world,
+                                        this::answer,
+                                        bytes -> answered = bytes,
+                                        log,
+                                        text -> panic = text)
                                 .all()
                                 .map(this::call)
                                 .toArray(HostFunction[]::new))

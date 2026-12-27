@@ -1,4 +1,7 @@
 {
+  "kubers_krs.bucket": "%1$s Bucket",
+  "kubers_krs.in_tank": "%1$s: %2$s",
+  "kubers_krs.spawn_egg": "%1$s Spawn Egg",
   "kubers_krs.tab": "kubers Mods",
   "kubers_krs.pack": "New versions of kubers' mods",
   "kubers_krs.cannot_start": "The mod %1$s does not work: %2$s",
@@ -6,7 +9,7 @@
   "kubers_krs.too_slow": "The mod %1$s got stuck and was stopped, so that the game could go on",
   "kubers_krs.new_version": "%1$s: the new version is running",
   "kubers_krs.bad_version": "%1$s: the new version does not start, so the old one goes on: %2$s",
-  "kubers_krs.new_blocks": "%1$s: its blocks, items or commands have changed; close the game and open it again to see them",
+  "kubers_krs.new_blocks": "%1$s: something has changed that the game only takes while it opens; close it and open it again to see it",
   "kubers_krs.new_mod": "%1$s is a new mod; close the game and open it again to have it",
   "kubers_krs.new_assets": "Loading the new textures and texts"
 }

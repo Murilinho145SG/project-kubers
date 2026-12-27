@@ -249,14 +249,6 @@ fn what_is_wrong_with_a_mod_is_said() {
     assert!(error.contains("create.jar and own.krs"), "{error}");
 }
 
-/// The one of the JDK that builds kubers.
-fn tool(name: &str) -> PathBuf {
-    env::var_os("JAVA_HOME").map_or_else(
-        || name.into(),
-        |home| Path::new(&home).join("bin").join(name),
-    )
-}
-
 #[test]
 fn a_mod_being_worked_on_gets_to_the_game() {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -310,105 +302,18 @@ fn a_mod_being_worked_on_gets_to_the_game() {
     assert!(!offered.exists());
 }
 
-#[test]
-fn a_program_runs_and_outlives_its_errors() {
-    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let built = build(&here.join("tests/mod")).unwrap();
-    assert_eq!(built.file_name().unwrap(), "tryout-1.0.krs");
-
-    let game = tempfile::tempdir().unwrap();
-    let mods = prepare(game.path(), &[built]).unwrap();
-    let [jar, game_part] = mods.jars() else {
-        panic!("{mods:?}");
-    };
-    let mut program = Vec::new();
-    ZipArchive::new(File::open(jar).unwrap())
-        .unwrap()
-        .by_name("krs/mod.wasm")
-        .unwrap()
-        .read_to_end(&mut program)
-        .unwrap();
-    let wasm = game.path().join("mod.wasm");
-    fs::write(&wasm, program).unwrap();
-
-    let classes = game.path().join("classes");
-    let vendor = here.join("../../vendor");
-    let asm = ["asm", "asm-analysis", "asm-commons", "asm-tree", "asm-util"]
-        .map(|part| vendor.join(format!("{part}-9.11.jar")));
-    let class_path = [classes.clone(), game_part.clone()].into_iter().chain(asm);
-    let class_path = env::join_paths(class_path).unwrap();
-    let compiled = Command::new(tool("javac"))
-        .args(["-Xlint:-options", "--release", "21", "-d"])
-        .arg(&classes)
-        .arg("-cp")
-        .arg(&class_path)
-        .arg(here.join("tests/java/kubers/krs/TryProgram.java"))
-        .status()
-        .unwrap();
-    assert!(compiled.success());
-    let output = Command::new(tool("java"))
-        .arg("-cp")
-        .arg(&class_path)
-        .arg("kubers.krs.TryProgram")
-        .arg(&wasm)
+/// Runs a mod's own tests and builds it. With one `target`, what all mods are made
+/// with is compiled once.
+fn try_mod(place: &Path, target: &Path) -> PathBuf {
+    let tested = Command::new("cargo")
+        .args(["test", "--quiet"])
+        .current_dir(place)
+        .env("RUSTFLAGS", "-D warnings")
+        .env("CARGO_TARGET_DIR", target)
         .output()
         .unwrap();
-    assert!(output.status.success(), "{output:?}");
-
-    let long = "long".repeat(30);
-    let place = "Place { x: -1, y: 5, z: 70000 }";
-    let expected = format!(
-        "log started\n\
-         said use 1 of Some(Block(\"a:long\"))\ntrue\n\
-         said use 2 of Some(Block(\"a:{long}\"))\ntrue\n\
-         said use 3 of None\ntrue\n\
-         set minecraft:stone\nset no such\ntrue\n\
-         false\n\
-         ERROR: on purpose (src/lib.rs:80)\n\
-         log started\n\
-         said use 1 of Some(Block(\"a:long\"))\ntrue\n\
-         TOO_SLOW: it took more than 5 seconds\n\
-         interrupted: false\n\
-         log started\n\
-         said use 1 of Some(Block(\"a:long\"))\ntrue\n\
-         shown Zoë at Some(Place {{ x: 1, y: -2, z: 3 }}) holds None of 7\n\
-         give 3 minecraft:stick\ntake 2147483647\nwake after 20\nsound a:bell\ntrue\n\
-         announced Zoë placed tryout:box\ntrue\n\
-         announced broken at {place}\ntrue\n\
-         announced tryout:box woke at {place}\ntrue\n\
-         announced tryout:rod on Some({place})\ntrue\n\
-         announced tryout:rod on None\nfalse\n\
-         announced 1099511627776 a:moon true false Ok(()) Err(\"no bad\") [\"Zoë\", \"Rui\"]\n\
-         announced Some(Look(\"lit\")) Some(East) None true 15\n\
-         look plain\nbreak, drops true\ndrop 9 minecraft:stick\n\
-         4 particles minecraft:heart\nexplode 2.5\n\
-         announced true false 7.5\ntitle Big over small\n\
-         teleport to Place[x=1, y=5, z=0]\nheal 1.5\nhurt 0.0\n\
-         minecraft:speed 2 for 30\nexperience 11\ntrue\n\
-         announced Zoë ate tryout:pie\ntrue\n\
-         announced Zoë on tryout:box\ntrue\n\
-         announced tryout:box updated at {place}\ntrue\n\
-         announced /home with \"of Zoë\"\ntrue\n\
-         announced hello Zoë\ntrue\n\
-         announced Zoë killed minecraft:zombie\ntrue\n\
-         announced a second\ntrue\n\
-         saved 3 uses\n\
-         said use 4 of Some(Block(\"a:long\"))\ntrue\n\
-         ERROR: on purpose (src/lib.rs:80)\n\
-         to save: null\n\
-         log started\n\
-         said use 4 of Some(Block(\"a:long\"))\ntrue\n\
-         log started\n\
-         said use 5 of Some(Block(\"a:long\"))\ntrue\n\
-         CANNOT_START\n\
-         said use 6 of Some(Block(\"a:long\"))\ntrue\n\
-         log started\n\
-         said use 1 of Some(Block(\"a:long\"))\ntrue\n\
-         log started\n\
-         CANNOT_START: no uses (src/lib.rs:66)\n\
-         to save: null\n"
-    );
-    assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+    assert!(tested.status.success(), "{}: {tested:?}", place.display());
+    build(place).unwrap()
 }
 
 #[test]
@@ -424,17 +329,9 @@ fn every_starter_works_as_it_is() {
         create(&place, starter, sdk).unwrap();
         let manifest = fs::read_to_string(place.join("mod.toml")).unwrap();
         assert!(manifest.contains(&format!("id = \"my_{name}\"")));
-        let tested = Command::new("cargo")
-            .args(["test", "--quiet"])
-            .current_dir(&place)
-            .env("RUSTFLAGS", "-D warnings")
-            // So that what they are all made with is compiled once.
-            .env("CARGO_TARGET_DIR", folder.path().join("target"))
-            .output()
-            .unwrap();
-        assert!(tested.status.success(), "{name}: {tested:?}");
-        built.push(build(&place).unwrap());
+        built.push(try_mod(&place, &folder.path().join("target")));
     }
+
     // All of them at once, too.
     prepare(folder.path(), &built).unwrap();
 }

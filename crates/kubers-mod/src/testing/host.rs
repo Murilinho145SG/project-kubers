@@ -1,8 +1,22 @@
 //! What the game would do.
 
 use super::{AIR, HEIGHTS, MOST, PLAYER, Timer, World, world};
-use crate::player::PlayerId;
+use crate::player::EntityId;
+use crate::wire::Writer;
 use crate::{Block, Direction, Item, Look, Place, Player, WorldError};
+
+pub(crate) use super::fluid::{add_fluid, fluid, offer_fluid, request_fluid, use_fluid};
+pub(crate) use super::mob::{
+    calm_mob, heal_mob, hurt_mob, mob_attack, mob_effect, mob_health, mob_place, mobs_near,
+    move_mob, name_mob, play_mob, remove_mob, summon, walk_mob,
+};
+pub(crate) use super::store::{
+    add_energy, contents, energy, extract, insert, offer_energy, offer_item, open_block,
+    open_screen, request_item, set_bar, set_text, use_energy,
+};
+
+/// Only the game asks in a way that takes this.
+pub(crate) fn answer(_: Writer) {}
 
 pub(crate) fn log(text: &str) {
     println!("{text}");
@@ -25,7 +39,7 @@ pub(crate) fn random() -> u32 {
     })
 }
 
-fn check(place: Place, name: &str) -> Result<(), WorldError> {
+pub(super) fn check(place: Place, name: &str) -> Result<(), WorldError> {
     if !name.contains(':') {
         Err(WorldError::UnknownName)
     } else if !HEIGHTS.contains(&place.y) {
@@ -68,27 +82,27 @@ pub(crate) fn play_sound(place: Place, sound: &str) -> Result<(), WorldError> {
     Ok(())
 }
 
-pub(crate) fn say(_: PlayerId, text: &str) {
+pub(crate) fn say(_: EntityId, text: &str) {
     world(|world| world.said.push(text.to_owned()));
 }
 
-pub(crate) fn show(_: PlayerId, text: &str) {
+pub(crate) fn show(_: EntityId, text: &str) {
     world(|world| world.shown.push(text.to_owned()));
 }
 
-pub(crate) fn player_place(_: PlayerId) -> Option<Place> {
+pub(crate) fn player_place(_: EntityId) -> Option<Place> {
     world(|world| world.stands)
 }
 
-pub(crate) fn held(player: PlayerId) -> Option<Item> {
+pub(crate) fn held(player: EntityId) -> Option<Item> {
     world(|world| world.held.clone()).filter(|item| count(player, item) > 0)
 }
 
-pub(crate) fn count(_: PlayerId, item: &Item) -> u32 {
+pub(crate) fn count(_: EntityId, item: &Item) -> u32 {
     world(|world| world.items.get(item).copied().unwrap_or(0))
 }
 
-pub(crate) fn give(_: PlayerId, item: &Item, count: u32) -> Result<(), WorldError> {
+pub(crate) fn give(_: EntityId, item: &Item, count: u32) -> Result<(), WorldError> {
     if !item.id().contains(':') {
         return Err(WorldError::UnknownName);
     }
@@ -99,7 +113,7 @@ pub(crate) fn give(_: PlayerId, item: &Item, count: u32) -> Result<(), WorldErro
     Ok(())
 }
 
-pub(crate) fn take(player: PlayerId, item: &Item, count: u32) -> Result<(), WorldError> {
+pub(crate) fn take(player: EntityId, item: &Item, count: u32) -> Result<(), WorldError> {
     if !item.id().contains(':') {
         return Err(WorldError::UnknownName);
     }
@@ -108,6 +122,14 @@ pub(crate) fn take(player: PlayerId, item: &Item, count: u32) -> Result<(), Worl
         .ok_or(WorldError::NotEnough)?;
     world(|world| world.items.insert(item.clone(), left));
     Ok(())
+}
+
+pub(crate) fn wears(_: EntityId, item: &Item) -> bool {
+    world(|world| world.dressed.contains(item))
+}
+
+pub(crate) fn wear_held(_: EntityId, uses: u32) {
+    world(|world| world.worn += uses);
 }
 
 pub(crate) fn now() -> u64 {
@@ -193,7 +215,7 @@ pub(crate) fn explode(place: Place, _: f32) -> Result<(), WorldError> {
     break_block(place, false)
 }
 
-pub(crate) fn title(_: PlayerId, text: &str, below: &str) {
+pub(crate) fn title(_: EntityId, text: &str, below: &str) {
     world(|world| {
         world.shown.push(text.to_owned());
         if !below.is_empty() {
@@ -202,33 +224,33 @@ pub(crate) fn title(_: PlayerId, text: &str, below: &str) {
     });
 }
 
-pub(crate) fn teleport(_: PlayerId, place: Place) -> Result<(), WorldError> {
+pub(crate) fn teleport(_: EntityId, place: Place) -> Result<(), WorldError> {
     check(place, ":")?;
     world(|world| world.stands = Some(place));
     Ok(())
 }
 
-pub(crate) fn is_sneaking(_: PlayerId) -> bool {
+pub(crate) fn is_sneaking(_: EntityId) -> bool {
     world(|world| world.is_sneaking)
 }
 
-pub(crate) fn is_creative(_: PlayerId) -> bool {
+pub(crate) fn is_creative(_: EntityId) -> bool {
     false
 }
 
-pub(crate) fn health(_: PlayerId) -> f32 {
+pub(crate) fn health(_: EntityId) -> f32 {
     world(|world| world.health)
 }
 
-pub(crate) fn heal(_: PlayerId, half_hearts: f32) {
+pub(crate) fn heal(_: EntityId, half_hearts: f32) {
     world(|world| world.health = (world.health + half_hearts).min(20.0));
 }
 
-pub(crate) fn hurt(_: PlayerId, half_hearts: f32) {
+pub(crate) fn hurt(_: EntityId, half_hearts: f32) {
     world(|world| world.health = (world.health - half_hearts).max(0.0));
 }
 
-pub(crate) fn effect(_: PlayerId, effect: &str, _: u32, _: u8) -> Result<(), WorldError> {
+pub(crate) fn effect(_: EntityId, effect: &str, _: u32, _: u8) -> Result<(), WorldError> {
     if !effect.contains(':') {
         return Err(WorldError::UnknownName);
     }
@@ -236,7 +258,7 @@ pub(crate) fn effect(_: PlayerId, effect: &str, _: u32, _: u8) -> Result<(), Wor
     Ok(())
 }
 
-pub(crate) fn experience(_: PlayerId, points: u32) {
+pub(crate) fn experience(_: EntityId, points: u32) {
     world(|world| world.experience += points);
 }
 

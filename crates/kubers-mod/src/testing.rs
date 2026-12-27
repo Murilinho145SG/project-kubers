@@ -31,20 +31,28 @@
 //! a `:` in it for one of the game's, and knows no rules: blocks do not fall, and
 //! items do not run out by being used.
 
+mod ask;
+mod fluid;
 pub(crate) mod host;
+mod manifest;
+mod mob;
+mod store;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
-use crate::player::PlayerId;
+use self::manifest::Manifest;
+use self::mob::Mobs;
+use self::store::Stores;
+use crate::player::EntityId;
 use crate::{
     Block, BlockBreak, BlockPlace, BlockStep, BlockTimer, BlockUpdate, BlockUse, CommandUse,
-    Direction, Item, ItemEat, ItemUse, Look, MobKill, Mod, Place, Player,
+    Direction, Item, ItemEat, ItemMine, ItemUse, Look, MobKill, Mod, Place, Player,
 };
 
 const AIR: Block = Block::named("minecraft:air");
-const PLAYER: PlayerId = PlayerId([7; 16]);
+const PLAYER: EntityId = EntityId([7; 16]);
 
 /// Where the worlds of the game begin and end, from below.
 const HEIGHTS: std::ops::Range<i32> = -64..320;
@@ -82,6 +90,11 @@ struct World {
     shown: Vec<String>,
     sounds: Vec<(Place, String)>,
     drawn: u32,
+    stores: Stores,
+    mobs: Mobs,
+    about: Manifest,
+    worn: u32,
+    dressed: Vec<Item>,
 }
 
 thread_local! {
@@ -107,11 +120,16 @@ impl<M: Mod> Game<M> {
         reason = "it takes the place of the last one"
     )]
     pub fn new() -> Self {
+        Self::open(Manifest::of_this_mod())
+    }
+
+    fn open(about: Manifest) -> Self {
         world(|world| {
             *world = World {
                 stands: Some(Place { x: 0, y: 64, z: 0 }),
                 health: 20.0,
                 dimension: "minecraft:overworld".to_owned(),
+                about,
                 ..World::default()
             };
         });
@@ -177,11 +195,16 @@ impl<M: Mod> Game<M> {
     /// The player uses the block that is there. Gives whether the mod did
     /// anything.
     pub fn use_block(&mut self, place: Place) -> bool {
-        self.made.block_used(BlockUse {
+        let did = self.made.block_used(BlockUse {
             block: at(place),
             place,
             player: player(),
-        })
+        });
+        if !did {
+            // Its screen is there for when the mod does nothing else.
+            let _ = self.player().open_block(place);
+        }
+        did
     }
 
     /// The player uses one of the mod's items, on a block or not. Gives whether
@@ -215,7 +238,9 @@ impl<M: Mod> Game<M> {
             }
             if world(|world| world.now) % 20 == 0 {
                 self.made.every_second();
+                self.mobs_think();
             }
+            self.tell_of_mobs();
         }
     }
 
@@ -280,6 +305,31 @@ impl<M: Mod> Game<M> {
             place,
             player: player(),
         });
+    }
+
+    /// The player breaks the block that is there with one of the mod's items. For
+    /// one of the mod's blocks there is [`break_block`](Self::break_block).
+    pub fn mine(&mut self, item: &Item, place: Place) {
+        self.hold(item);
+        self.made.item_mined(ItemMine {
+            item: item.clone(),
+            block: at(place),
+            place,
+            player: player(),
+        });
+        world(|world| world.put(place, &AIR));
+    }
+
+    /// Has the player wear these pieces of armor, and no others.
+    pub fn dress(&mut self, armor: &[Item]) {
+        world(|world| world.dressed = armor.to_vec());
+    }
+
+    /// How much the mod wore out what the player holds since this was last
+    /// asked.
+    #[must_use]
+    pub fn worn(&mut self) -> u32 {
+        world(|world| mem::take(&mut world.worn))
     }
 
     /// Has the player sneak, or stop to.
@@ -353,6 +403,7 @@ fn at(place: Place) -> Block {
 impl World {
     fn put(&mut self, place: Place, block: &Block) {
         if self.blocks.insert(place, block.clone()).as_ref() != Some(block) {
+            self.empty_out(place);
             self.looks.remove(&place);
             self.fronts.remove(&place);
         }
