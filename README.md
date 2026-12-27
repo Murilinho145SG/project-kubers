@@ -1,8 +1,9 @@
 <h1 align="center"><img src="docs/images/banner.jpg" alt="kubers: the Minecraft mod loader that runs Fabric and NeoForge mods together"></h1>
 
 <p align="center">
-  <a href="https://github.com/Murilinho145SG/kubers/actions/workflows/check.yml"><img src="https://github.com/Murilinho145SG/kubers/actions/workflows/check.yml/badge.svg" alt="Check"></a>
+  <a href="https://github.com/Murilinho145SG/project-kubers/actions/workflows/check.yml"><img src="https://github.com/Murilinho145SG/project-kubers/actions/workflows/check.yml/badge.svg" alt="Check"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-LGPL--2.1--or--later-blue" alt="License: LGPL-2.1-or-later"></a>
+  <a href="https://discord.gg/HFmm7XczdH"><img src="https://img.shields.io/badge/Discord-Project%20Kubers-5865F2?logo=discord&logoColor=white" alt="Discord: Project Kubers"></a>
 </p>
 
 <p align="center">
@@ -12,6 +13,7 @@
   <a href="#explaining-crashes">Crashes</a> ·
   <a href="#mixing-fabric-and-neoforge">Mixing mods</a> ·
   <a href="#roadmap">Roadmap</a> ·
+  <a href="#community">Community</a> ·
   <a href="#contributing">Contributing</a>
 </p>
 
@@ -52,8 +54,8 @@ There is nothing to download yet, so kubers has to be built. That needs
 [Rust](https://rustup.rs) and a JDK, 21 or newer:
 
 ```sh
-git clone https://github.com/Murilinho145SG/kubers.git
-cd kubers
+git clone https://github.com/Murilinho145SG/project-kubers.git
+cd project-kubers
 cargo build --release
 ```
 
@@ -227,13 +229,19 @@ The file it names goes in the `mods` folder, beside mods of any other kind.
 - [ ] Both kinds in one game: *works on Minecraft 26.1.2*
 - [ ] **Mods of kubers' own**: *just begun, with blocks that react to a click*
 
+## Community
+
+[Project Kubers](https://discord.gg/HFmm7XczdH) is the project's Discord server, in
+English and Portuguese. Go there for help, to show a crash that kubers explained
+badly, to tell which mods work, or for news of the next release.
+
 ## Contributing
 
 [AGENTS.md](AGENTS.md) holds the rules of the project: how it is divided, what is
 known about the loaders, and what has to pass before a commit.
 
 When a mod does not work, open an
-[issue](https://github.com/Murilinho145SG/kubers/issues) with the versions of
+[issue](https://github.com/Murilinho145SG/project-kubers/issues) with the versions of
 Minecraft and of the mod, what kubers said, and `logs/latest.log` or the crash
 report.
 
