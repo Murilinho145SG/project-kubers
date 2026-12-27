@@ -12,6 +12,7 @@
   <a href="#how-it-is-built">How it is built</a> ·
   <a href="#explaining-crashes">Crashes</a> ·
   <a href="#mixing-fabric-and-neoforge">Mixing mods</a> ·
+  <a href="#making-mods-for-kubers">Making mods</a> ·
   <a href="#roadmap">Roadmap</a> ·
   <a href="#community">Community</a> ·
   <a href="#contributing">Contributing</a>
@@ -19,8 +20,8 @@
 
 kubers is a mod loader for Minecraft: Java Edition, written in Rust. It is a
 loader in its own right, as NeoForge and Fabric are, with **compatibility layers**
-that load the mods made for those two, **even in the same game**. Mods of its own,
-`.krs` files written in Rust, have [just begun](#making-mods-for-kubers).
+that load the mods made for those two, **even in the same game**. It also has mods
+of its own: `.krs` files, [written in Rust](#making-mods-for-kubers).
 
 - **Needs no other loader installed:** put the mods in the folder and play.
 - **Finds problems before the game opens:** what is missing, outdated or in
@@ -28,6 +29,8 @@ that load the mods made for those two, **even in the same game**. Mods of its ow
 - **Explains crashes:** which mod is behind it, and the way out.
 - **Loads faster:** with NeoForge's mods, the game no longer repeats the same work
   while it starts.
+- **Has a kit for mods of its own:** blocks, machines, creatures and more in a few
+  lines of Rust, which change while the game is open.
 
 ![A workshop in the game: a power cell from Powah and a pipe from Pipez, both NeoForge mods, run a grinder from Tech Reborn, a Fabric mod. Another pipe from Pipez takes what it grinds to a drawer from Extended Drawers, a Fabric mod.](docs/images/together.jpg)
 
@@ -193,6 +196,10 @@ A `.krs` file is a mod made for kubers itself: a program written in Rust and
 compiled to WebAssembly, with its textures. One file runs on every system. When the
 program has an error, kubers stops it, tells the player which mod it was and in
 which line, and the game goes on.
+
+![On a lawn in the game: a lamp, a generator, a crusher, a fruit press, a ruby lamp and a pool of apple juice, with ruby ore and a lucky block behind, and a snail, a piggy bank and a small red imp in front.](docs/images/krs-mods.jpg)
+
+*All of this comes from the mods that `kubers new` makes for you to start from.*
 
 This is young, and runs on Minecraft 26.1.2. It comes with much that is ready to be
 used:
