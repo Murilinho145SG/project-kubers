@@ -23,6 +23,7 @@ import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
+import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.player.Player;
 
 /** A kind of creature that a mod adds, and what all of them have in common. */
@@ -114,7 +115,9 @@ final class MobKind {
     }
 
     AttributeSupplier attributes() {
-        return Mob.createMobAttributes()
+        AttributeSupplier.Builder kept =
+                isMonster() ? Mob.createMobAttributes() : Animal.createAnimalAttributes();
+        return kept
                 .add(Attributes.MAX_HEALTH, about.health())
                 .add(Attributes.ATTACK_DAMAGE, about.damage())
                 .add(Attributes.MOVEMENT_SPEED, about.speed())

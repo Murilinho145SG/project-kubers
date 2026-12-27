@@ -191,7 +191,10 @@ What machines, gear and creatures teach:
   `setItem` of its own, and tells `setChanged` after that.
 - The game asks a creature for its goals before the fields of its class are set. They
   are added in its constructor instead, on the server's side only.
-- The `SCALE` attribute changes a creature's body, box and steps alike.
+- An animal that follows food needs the attribute `TEMPT_RANGE`, and the world closes
+  without it. `Animal.createAnimalAttributes` has it, that of `Mob` does not.
+- The `SCALE` attribute changes a creature's body, box and steps alike. One that a kind has
+  from the start reaches the box only after `refreshDimensions`.
 - The young of the game's creatures have models and pictures of their own since 26.1.
 - The game registers fluids before blocks, and blocks before items. A fluid, its block and
   its bucket need each other, so they are made together at the first of these.
