@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::hash::{Hash, Hasher};
 
 use crate::player::EntityId;
-use crate::{Item, MobKind, Place, Player, WorldError, host};
+use crate::{Effect, MobKind, Place, Player, Result, host};
 
 /// A creature. May be kept for later, when it might have died. All that is done
 /// with it needs it to be alive, in the world where what the mod is dealing with
@@ -41,20 +41,16 @@ impl Hash for Mob {
     }
 }
 
-impl MobKind {
-    /// The item that brings one, which each of the mod's own has.
-    #[must_use]
-    pub fn egg(&self) -> Item {
-        format!("{self}_spawn_egg").into()
-    }
-}
-
 impl Place {
     /// The creatures that are so many blocks around here, up to 128: of one
     /// kind, or with `None` of all. Players are not among them.
     #[must_use]
-    pub fn mobs(self, distance: f32, kind: Option<&MobKind>) -> Vec<Mob> {
-        host::mobs_near(self, distance.max(0.0), kind)
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "so are names everywhere else"
+    )]
+    pub fn mobs(self, distance: f32, kind: Option<MobKind>) -> Vec<Mob> {
+        host::mobs_near(self, distance.max(0.0), kind.as_ref())
     }
 
     /// Brings a creature here, which then stays until it dies.
@@ -63,8 +59,9 @@ impl Place {
     ///
     /// Fails when there is no such creature, the place is out of reach, or the
     /// world is too peaceful for it.
-    pub fn summon(self, kind: &MobKind) -> Result<Mob, WorldError> {
-        host::summon(self, kind)
+    #[expect(clippy::needless_pass_by_value, reason = "as with all other names")]
+    pub fn summon(self, kind: MobKind) -> Result<Mob> {
+        host::summon(self, &kind)
     }
 }
 
@@ -96,7 +93,7 @@ impl Mob {
     /// # Errors
     ///
     /// Fails when it is not there any more.
-    pub fn heal(&self, half_hearts: f32) -> Result<(), WorldError> {
+    pub fn heal(&self, half_hearts: f32) -> Result {
         host::heal_mob(self.id, half_hearts.max(0.0))
     }
 
@@ -106,17 +103,18 @@ impl Mob {
     /// # Errors
     ///
     /// Fails when it is not there any more.
-    pub fn hurt(&self, half_hearts: f32) -> Result<(), WorldError> {
+    pub fn hurt(&self, half_hearts: f32) -> Result {
         host::hurt_mob(self.id, half_hearts.max(0.0))
     }
 
-    /// Gives it an effect, such as `minecraft:slowness`, from level 1 on.
+    /// Gives it an effect, such as
+    /// [`effects::SLOWNESS`](crate::effects::SLOWNESS), from level 1 on.
     ///
     /// # Errors
     ///
     /// Fails when there is no such effect, or it is not there any more.
-    pub fn effect(&self, effect: &str, seconds: u32, level: u8) -> Result<(), WorldError> {
-        host::mob_effect(self.id, effect, seconds, level)
+    pub fn effect(&self, effect: impl Into<Effect>, seconds: u32, level: u8) -> Result {
+        host::mob_effect(self.id, effect.into().id(), seconds, level)
     }
 
     /// Has it walk somewhere, at 1 as fast as it always does. It may still find
@@ -125,7 +123,7 @@ impl Mob {
     /// # Errors
     ///
     /// Fails when it finds no way, or is not there any more.
-    pub fn walk_to(&self, place: Place, speed: f32) -> Result<(), WorldError> {
+    pub fn walk_to(&self, place: Place, speed: f32) -> Result {
         host::walk_mob(self.id, place, speed)
     }
 
@@ -134,7 +132,7 @@ impl Mob {
     /// # Errors
     ///
     /// Fails when the place is out of reach, or it is not there any more.
-    pub fn teleport(&self, place: Place) -> Result<(), WorldError> {
+    pub fn teleport(&self, place: Place) -> Result {
         host::move_mob(self.id, place)
     }
 
@@ -143,7 +141,7 @@ impl Mob {
     /// # Errors
     ///
     /// Fails when one of them is not there any more.
-    pub fn attack(&self, player: &Player) -> Result<(), WorldError> {
+    pub fn attack(&self, player: &Player) -> Result {
         host::mob_attack(self.id, player.id)
     }
 
@@ -152,7 +150,7 @@ impl Mob {
     /// # Errors
     ///
     /// Fails when one of them is not there any more.
-    pub fn attack_mob(&self, other: &Self) -> Result<(), WorldError> {
+    pub fn attack_mob(&self, other: &Self) -> Result {
         host::mob_attack(self.id, other.id)
     }
 
@@ -161,7 +159,7 @@ impl Mob {
     /// # Errors
     ///
     /// Fails when it is not there any more.
-    pub fn calm(&self) -> Result<(), WorldError> {
+    pub fn calm(&self) -> Result {
         host::calm_mob(self.id)
     }
 
@@ -170,7 +168,7 @@ impl Mob {
     /// # Errors
     ///
     /// Fails when it is not there any more.
-    pub fn set_name(&self, name: &str) -> Result<(), WorldError> {
+    pub fn set_name(&self, name: &str) -> Result {
         host::name_mob(self.id, name)
     }
 
@@ -183,7 +181,7 @@ impl Mob {
     ///
     /// Fails when its body has no such animation, it is another mod's, or not
     /// there any more.
-    pub fn play(&self, animation: &str) -> Result<(), WorldError> {
+    pub fn play(&self, animation: &str) -> Result {
         host::play_mob(self.id, animation)
     }
 
@@ -192,7 +190,7 @@ impl Mob {
     /// # Errors
     ///
     /// Fails when it is not there any more.
-    pub fn remove(&self) -> Result<(), WorldError> {
+    pub fn remove(&self) -> Result {
         host::remove_mob(self.id)
     }
 }

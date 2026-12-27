@@ -37,11 +37,17 @@ pub enum PackageError {
     /// Something that every mod needs is not there.
     #[error("it has no {0}")]
     Missing(String),
+    /// It says what it adds in the way that mods did before.
+    #[error(
+        "it has no {}: it was built with an older kubers, and has to be built again",
+        manifest::PATH
+    )]
+    Old,
     /// The program is not one.
     #[error("{PROGRAM} is not a WebAssembly program")]
     NoProgram,
-    /// The mod's description makes no sense.
-    #[error("mod.toml is wrong: {0}")]
+    /// What it says of itself makes no sense.
+    #[error("what the mod adds makes no sense: {0}")]
     Manifest(String),
     /// The body of a creature cannot be used.
     #[error("{0}")]
@@ -135,10 +141,9 @@ impl Package {
                 }
             }
         }
-        let missing = |name: &str| PackageError::Missing(name.to_owned());
         Self::new(
-            text.ok_or_else(|| missing(manifest::PATH))?,
-            program.ok_or_else(|| missing(PROGRAM))?,
+            text.ok_or(PackageError::Old)?,
+            program.ok_or_else(|| PackageError::Missing(PROGRAM.to_owned()))?,
             files,
         )
     }

@@ -1,275 +1,208 @@
 //! What mods for kubers are written with.
 //!
 //! ```
-//! use kubers_mod::{BlockUse, Mod, recall, register, remember};
-//! use serde::{Deserialize, Serialize};
+//! use kubers_mod::prelude::*;
 //!
-//! #[derive(Default, Serialize, Deserialize)]
-//! #[serde(default)]
+//! /// Counts how often it was clicked.
+//! #[block(name = "Counter", hardness = 2, sound = Wood, tool = Axe)]
 //! struct Counter {
-//!     clicks: u32,
+//!     clicks: u32, // each block has its own, kept with the world
 //! }
 //!
-//! impl Mod for Counter {
-//!     fn start() -> Self {
-//!         Self::default()
-//!     }
-//!
-//!     fn save(&self) -> Vec<u8> {
-//!         remember(self)
-//!     }
-//!
-//!     fn load(&mut self, saved: &[u8]) {
-//!         *self = recall(saved);
-//!     }
-//!
-//!     fn block_used(&mut self, used: BlockUse) -> bool {
+//! impl BlockEvents for Counter {
+//!     fn used(&mut self, e: &Used) -> Action {
 //!         self.clicks += 1;
-//!         used.player.say(&format!("{} clicks", self.clicks));
-//!         true
+//!         e.player.show(&format!("{} clicks", self.clicks));
+//!         Action::Done
 //!     }
 //! }
 //!
-//! register!(Counter);
+//! #[kubers_mod::main]
+//! fn start(game: &mut Registry) {
+//!     game.block::<Counter>()
+//!         .recipe(shaped!["PPP", "PRP", "PPP"; P = tags::PLANKS, R = items::REDSTONE]);
+//! }
 //! ```
 //!
-//! Which blocks and items there are is told in the mod's `mod.toml`, and
-//! [`names!`] gives each a constant. `kubers new` starts a mod, `kubers build`
-//! makes the file that players get, and `kubers dev` keeps a running game up to
-//! date with it. [`testing`] tries a mod without the game, and [`kit`] has ready
-//! what many mods need.
+//! A mod is a Rust library. [`#[block]`](macro@block), [`#[item]`](macro@item),
+//! [`#[mob]`](macro@mob) and [`#[fluid]`](macro@fluid) make things for the game out
+//! of structs, [`BlockEvents`] and the others say what they do, and the function
+//! with [`#[kubers_mod::main]`](macro@main) adds all of it to the game. The mod's
+//! id, version and description are those in its `Cargo.toml`.
+//!
+//! `kubers new` starts a mod, `kubers build` makes the file that players get, and
+//! `kubers dev` keeps a running game up to date with it. [`testing`] tries a mod
+//! without the game, and [`kit`] has ready what many mods need.
 
-mod ask;
+// Mods name this crate, and so do the examples here.
+extern crate self as kubers_mod;
+
+#[doc(hidden)]
+pub mod content;
+mod dispatch;
 mod event;
-mod fluid;
 mod hook;
 mod host;
 pub mod kit;
 mod mob;
 mod name;
+mod neighbor;
+mod part;
 mod player;
-mod program;
+#[doc(hidden)]
+pub mod program;
+mod registry;
 mod saved;
-mod store;
+mod settings;
+mod state;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod testing;
+mod vanilla;
+mod watch;
 mod wire;
 mod world;
 
-pub use kubers_mod_macros::names;
+/// Makes a kind of block out of a struct.
+///
+/// What it can have in its brackets are the methods of [`BlockSettings`]. Its id is
+/// the name of the struct: `BigLamp` is `big_lamp`, whose picture is
+/// `assets/<mod>/textures/block/big_lamp.png`. `id = "..."` gives it another.
+///
+/// Its fields are what each block of the kind remembers, kept with the world: all
+/// that serde can write and that has a default. Those with an attribute stand for
+/// something of the block instead: a [`Slot`], a [`Tank`], its [`Energy`], a
+/// [`Look`], and a [`Bar`], a [`Label`] or a [`Button`] on its screen.
+///
+/// ```
+/// use kubers_mod::prelude::*;
+///
+/// #[block(name(en_us = "Oven", pt_br = "Forno"), front, sound = Metal, tool = Pickaxe)]
+/// struct Oven {
+///     #[slot(input, at = (56, 35), only = [items::POTATO])]
+///     food: Slot,
+///     #[bar(at = (80, 35))]
+///     progress: Bar,
+///     #[look(light = 12)]
+///     hot: Look,
+///     done: u32,
+/// }
+/// ```
+pub use kubers_mod_macros::block;
+/// Makes a kind of fluid out of a struct without fields, with its bucket.
+///
+/// What it can have in its brackets are the methods of [`FluidSettings`]. Its
+/// pictures are `textures/block/juice.png` and `textures/item/juice_bucket.png` for
+/// a struct `Juice`.
+pub use kubers_mod_macros::fluid;
+/// Makes a kind of item out of a struct without fields.
+///
+/// What it can have in its brackets are the methods of [`ItemSettings`]. Its
+/// picture is `assets/<mod>/textures/item/<id>.png`.
+///
+/// ```
+/// use kubers_mod::prelude::*;
+///
+/// #[item(name = "Berry Pie", food(hunger = 6, saturation = 7.2, always))]
+/// struct Pie;
+/// ```
+pub use kubers_mod_macros::item;
+/// Marks the function where a mod starts, in the crate's root.
+///
+/// What it can have in its brackets are the methods of [`ModSettings`].
+pub use kubers_mod_macros::main;
+/// Makes a material for tools and armor out of a struct without fields.
+///
+/// What it can have in its brackets are the methods of [`MaterialSettings`]. It
+/// comes along with the items that are made of it.
+///
+/// ```
+/// use kubers_mod::prelude::*;
+///
+/// #[item(name = "Ruby")]
+/// struct Ruby;
+///
+/// #[material(id = "ruby", durability = 900, level = Diamond, repair = Ruby)]
+/// struct OfRuby;
+///
+/// #[item(name = "Ruby Sword", tool = Sword, material = OfRuby)]
+/// struct RubySword;
+/// ```
+pub use kubers_mod_macros::material;
+/// Makes a kind of creature out of a struct.
+///
+/// What it can have in its brackets are the methods of [`MobSettings`], of which
+/// `monster` or `animal` is needed. Its fields are what each creature of the kind
+/// remembers. Its picture is `assets/<mod>/textures/entity/<id>.png`.
+pub use kubers_mod_macros::mob;
+/// Makes a screen out of a struct that belongs to no block, and that the mod opens.
+///
+/// What it can have in its brackets are the methods of [`ScreenSettings`]. Its
+/// fields are [`Label`]s and [`Button`]s.
+///
+/// ```
+/// use kubers_mod::prelude::*;
+///
+/// #[screen(title = "Shop", inventory = true)]
+/// struct Shop {
+///     #[label(at = (8, 20))]
+///     money: Label,
+///     #[button(at = (8, 34), item = items::BREAD, name = "Bread for an emerald")]
+///     bread: Button,
+/// }
+///
+/// fn open(player: &Player) -> Result {
+///     Shop::open(player, |shop| shop.money.set("You have nothing"))
+/// }
+/// ```
+pub use kubers_mod_macros::screen;
 
-pub use ask::{Being, ChatLine, Harm, MobSpawn};
+pub use content::{BlockType, FluidType, ItemType, MobType, ScreenType};
 pub use event::{
-    BlockBreak, BlockPlace, BlockStep, BlockTimer, BlockUpdate, BlockUse, ButtonPress, CommandUse,
-    ContentsChange, ItemEat, ItemHit, ItemMine, ItemUse, MobDeath, MobHurt, MobKill, MobThink,
-    MobUse,
+    Action, BlockEvents, Broken, Changed, Died, Eaten, Hit, ItemEvents, ItemUsed, Mined, MobEvents,
+    MobHurt, MobUsed, Placed, Pressed, ScreenEvents, Stepped, Think, Tick, Updated, Used,
 };
-pub use fluid::{BUCKET, FluidAmount};
-pub use hook::{HookAnswer, HookCall, Value};
+pub use hook::{HookCall, Value};
 pub use mob::Mob;
-pub use name::{Bar, Block, Button, Fluid, Hook, Item, Look, MobKind, Screen, Slots, Tank, Text};
+pub use name::{Biome, Block, Effect, Fluid, Item, MobKind, Particle, Sound, Tag};
+pub use part::{BUCKET, Bar, Button, Energy, FluidAmount, Label, Look, Slot, Stack, Tank};
 pub use player::{Player, players};
-#[doc(hidden)]
-pub use program::{REVISION, buffer, fill_buffer, report_panics, take_buffer, tell};
-pub use saved::{recall, remember};
-pub use store::Stack;
+pub use registry::{
+    Added, AddedCommand, AddedHook, BlockChange, Changeable, ItemChange, MobChange, Recipe,
+    Registry,
+};
+pub use settings::{
+    Armor, ArmorSettings, BarSettings, BlockSettings, BlockSound, Body, ButtonSettings, Color,
+    Cuboid, EnergySettings, Fills, FluidSettings, FoodSettings, Ground, Ingredient, ItemSettings,
+    LabelSettings, LookSettings, Loot, Material, MaterialSettings, MobSettings, ModSettings, Name,
+    Number, OreSettings, ScreenSettings, SlotSettings, SpawnSettings, TankSettings, Tier, Tool,
+};
+pub use state::{Here, Lent, Saved};
+pub use vanilla::{Cause, biomes, blocks, effects, fluids, items, mobs, particles, sounds, tags};
+pub use watch::{
+    Being, Breaking, Chat, Command, Event, EverySecond, Hurt, Joined, Killed, Placing, Reply,
+    Spawning, Using,
+};
 pub use world::{
     Direction, Place, WorldError, announce, command, dimension, is_day, is_raining, log, now,
     random,
 };
 
-/// A mod: what it remembers, and what it does.
-///
-/// There is one for each world that is opened, and another whenever a new
-/// version takes over or the last one panicked. What goes from one to the next
-/// is only what [`save`](Mod::save) gives.
-///
-/// All of it runs on the server's side, one call at a time, and the game waits
-/// meanwhile. A mod that takes longer than five seconds is stopped. What comes of
-/// the mod's own doing, such as a creature that dies in its explosion, it gets to
-/// know after it has finished.
-pub trait Mod {
-    /// Makes the mod. There is no world yet.
-    fn start() -> Self;
+/// What comes of trying something in the game. With `?`, a function that gives one
+/// ends where something fails.
+pub type Result<T = (), E = WorldError> = std::result::Result<T, E>;
 
-    /// Gives what is to be kept: with the world, and for a new version of the
-    /// mod. Nothing, unless the mod says otherwise. [`remember`](crate::remember)
-    /// makes it out of the mod itself.
-    fn save(&self) -> Vec<u8> {
-        Vec::new()
-    }
-
-    /// Takes back what [`save`](Mod::save) gave, maybe that of an older version.
-    /// Comes right after [`start`](Mod::start), if there is anything.
-    ///
-    /// A panic here keeps what was saved from being written over.
-    fn load(&mut self, saved: &[u8]) {
-        let _ = saved;
-    }
-
-    /// A player used one of the mod's blocks, with a right click. Gives
-    /// whether that did anything; if not, the player uses what they hold.
-    fn block_used(&mut self, used: BlockUse) -> bool {
-        let _ = used;
-        false
-    }
-
-    /// A player put one of the mod's blocks somewhere.
-    fn block_placed(&mut self, placed: BlockPlace) {
-        let _ = placed;
-    }
-
-    /// A player is breaking one of the mod's blocks, which is still there. Not
-    /// called for what else takes blocks away, such as explosions.
-    fn block_broken(&mut self, broken: BlockBreak) {
-        let _ = broken;
-    }
-
-    /// The time that [`Place::wake_after`] was given is over.
-    fn block_timer(&mut self, timer: BlockTimer) {
-        let _ = timer;
-    }
-
-    /// A player used one of the mod's items, with a right click. Only for
-    /// those that `mod.toml` says are `usable`. Gives whether that did anything.
-    fn item_used(&mut self, used: ItemUse) -> bool {
-        let _ = used;
-        false
-    }
-
-    /// A player ate one of the mod's items that are food.
-    fn item_eaten(&mut self, eaten: ItemEat) {
-        let _ = eaten;
-    }
-
-    /// A player is walking over one of the mod's blocks. Called again and again
-    /// while they do, up to 20 times a second.
-    fn block_stepped_on(&mut self, stepped: BlockStep) {
-        let _ = stepped;
-    }
-
-    /// Something next to one of the mod's blocks has changed, such as the
-    /// redstone there: see [`Place::is_powered`].
-    fn block_updated(&mut self, updated: BlockUpdate) {
-        let _ = updated;
-    }
-
-    /// A player used one of the commands in the mod's `mod.toml`.
-    fn command_used(&mut self, used: CommandUse) {
-        let _ = used;
-    }
-
-    /// A player entered the world.
-    fn player_joined(&mut self, player: Player) {
-        let _ = player;
-    }
-
-    /// A player killed a creature, or another player.
-    fn mob_killed(&mut self, killed: MobKill) {
-        let _ = killed;
-    }
-
-    /// A player pressed a button on one of the mod's screens.
-    fn button_pressed(&mut self, pressed: ButtonPress) {
-        let _ = pressed;
-    }
-
-    /// Players or pipes put items or fluids in one of the mod's blocks, or took
-    /// some out.
-    /// What the mod itself does there is not told, nor what energy comes and
-    /// goes.
-    fn contents_changed(&mut self, changed: ContentsChange) {
-        let _ = changed;
-    }
-
-    /// A player used one of the mod's creatures, with a right click. Gives
-    /// whether that did anything; if not, animals take what they are fed with.
-    fn mob_used(&mut self, used: MobUse) -> bool {
-        let _ = used;
-        false
-    }
-
-    /// One of the mod's creatures was hurt, and lives.
-    fn mob_hurt(&mut self, hurt: MobHurt) {
-        let _ = hurt;
-    }
-
-    /// One of the mod's creatures died, of whatever it was.
-    fn mob_died(&mut self, died: MobDeath) {
-        let _ = died;
-    }
-
-    /// A creature of the mod may do something. Called once a second for each of
-    /// those that `mod.toml` says that `thinks`.
-    fn mob_thinks(&mut self, thinks: MobThink) {
-        let _ = thinks;
-    }
-
-    /// A player hit a creature with one of the mod's items in their hand.
-    fn item_hit(&mut self, hit: ItemHit) {
-        let _ = hit;
-    }
-
-    /// A player is breaking a block with one of the mod's items in their hand.
-    /// The block is still there.
-    fn item_mined(&mut self, mined: ItemMine) {
-        let _ = mined;
-    }
-
-    /// A player goes about breaking a block: any, not only one of the mod's. Gives
-    /// whether they may. Asked only with `"break"` among the `asks` in `mod.toml`,
-    /// as it goes for all of these questions. What the mod itself does is never
-    /// asked about.
-    fn may_break(&mut self, broken: BlockBreak) -> bool {
-        let _ = broken;
-        true
-    }
-
-    /// A player goes about placing a block: any, which is there for a moment
-    /// already. Gives whether they may. Asked with `"place"` among the `asks`.
-    fn may_place(&mut self, placed: BlockPlace) -> bool {
-        let _ = placed;
-        true
-    }
-
-    /// A player goes about using a block, such as a door or a chest, or something
-    /// they hold on it. Gives whether they may. Asked with `"use"` among the
-    /// `asks`, and once for each hand.
-    fn may_use(&mut self, used: BlockUse) -> bool {
-        let _ = used;
-        true
-    }
-
-    /// A creature is about to come by itself. Gives whether it may. Asked with
-    /// `"spawn"` among the `asks`, but not for those that come along with new
-    /// land.
-    fn may_spawn(&mut self, spawn: MobSpawn) -> bool {
-        let _ = spawn;
-        true
-    }
-
-    /// A player or any creature is about to be hurt. Gives how many half hearts
-    /// it is to take, before armor and the like: 0 for none. Asked with `"hurt"`
-    /// among the `asks`.
-    fn hurting(&mut self, harm: Harm) -> f32 {
-        harm.half_hearts
-    }
-
-    /// A player is about to say something to all. Gives what they are to read, or
-    /// `None` for nothing. Asked with `"chat"` among the `asks`.
-    fn chat(&mut self, line: ChatLine) -> Option<String> {
-        Some(line.text)
-    }
-
-    /// A method of the game that the mod has one of its `hooks` in is being
-    /// called. Gives what is to come of it.
-    fn hooked(&mut self, call: HookCall) -> HookAnswer {
-        let _ = call;
-        HookAnswer::GoOn
-    }
-
-    /// Another second has passed. Places are in the overworld here.
-    fn every_second(&mut self) {}
+/// All that most mods need: `use kubers_mod::prelude::*;`
+pub mod prelude {
+    pub use crate::{
+        Action, BUCKET, Bar, Being, Biome, Block, BlockEvents, BlockType, Breaking, Broken, Button,
+        Cause, Changed, Chat, Command, Died, Direction, Eaten, Effect, Energy, EverySecond, Fluid,
+        FluidType, Hit, HookCall, Hurt, Item, ItemEvents, ItemType, ItemUsed, Joined, Killed,
+        Label, Look, Loot, Mined, Mob, MobEvents, MobHurt, MobKind, MobType, MobUsed, Particle,
+        Place, Placed, Placing, Player, Pressed, Recipe, Registry, Result, Saved, ScreenEvents,
+        ScreenType, Slot, Sound, Spawning, Stack, Stepped, Tag, Tank, Think, Tick, Updated, Used,
+        Using, Value, WorldError, biomes, block, blocks, effects, fluid, fluids, item, items,
+        material, mob, mobs, particles, screen, shaped, shapeless, sounds, tags,
+    };
 }
 
 /// Has the code in the guide compiled and run with the other tests.

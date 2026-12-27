@@ -2,14 +2,14 @@
 
 use super::{at, reply, whole};
 use crate::wire::Reader;
-use crate::{Direction, Fluid, FluidAmount, Place, Tank, WorldError};
+use crate::{Direction, Fluid, FluidAmount, Place, WorldError};
 
 calls! {
     in_tank_ fill_tank_ drain_tank_ offer_fluid_ request_fluid_
 }
 
-pub(crate) fn fluid(place: Place, tank: &Tank) -> Option<FluidAmount> {
-    let bytes = reply(in_tank_(at(place).text(tank.id())))?;
+pub(crate) fn fluid(place: Place, tank: &str) -> Option<FluidAmount> {
+    let bytes = reply(in_tank_(at(place).text(tank)))?;
     let mut there = Reader(&bytes);
     let fluid = there.text()?.into();
     let amount = u32::try_from(there.number()?).ok()?;
@@ -18,21 +18,21 @@ pub(crate) fn fluid(place: Place, tank: &Tank) -> Option<FluidAmount> {
 
 pub(crate) fn add_fluid(
     place: Place,
-    tank: &Tank,
+    tank: &str,
     fluid: &Fluid,
     amount: u32,
 ) -> Result<(), WorldError> {
-    let request = at(place).text(tank.id()).text(fluid.id());
+    let request = at(place).text(tank).text(fluid.id());
     WorldError::check(fill_tank_(request.number(whole(amount))))
 }
 
 pub(crate) fn use_fluid(
     place: Place,
-    tank: &Tank,
+    tank: &str,
     fluid: &Fluid,
     amount: u32,
 ) -> Result<(), WorldError> {
-    let request = at(place).text(tank.id()).text(fluid.id());
+    let request = at(place).text(tank).text(fluid.id());
     WorldError::check(drain_tank_(request.number(whole(amount))))
 }
 

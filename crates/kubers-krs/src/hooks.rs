@@ -73,7 +73,7 @@ pub(crate) fn check(manifest: &Manifest) -> Result<(), String> {
             return Err(format!("a hook cannot be called \"{name}\""));
         }
         hook.check()
-            .map_err(|error| format!("the hook \"{name}\": {error}"))
+            .map_err(|error| format!("the hook in \"{}\": {error}", hook.method))
     })
 }
 
@@ -119,7 +119,7 @@ mod tests {
 
     #[test]
     fn hooks_are_written_down_in_lines() {
-        let manifest = manifest::parse(CACTI).expect("it is right");
+        let manifest = manifest::parse_toml(CACTI).expect("it is right");
         let plan = plan(&manifest.id, &manifest.hooks);
         assert_eq!(
             plan,
@@ -150,7 +150,7 @@ mod tests {
             } else {
                 format!("\"{by}\"")
             };
-            let error = manifest::parse(&CACTI.replacen(&wrong, &by, 1)).expect_err(what);
+            let error = manifest::parse_toml(&CACTI.replacen(&wrong, &by, 1)).expect_err(what);
             assert!(error.contains(what), "{error}");
         }
     }

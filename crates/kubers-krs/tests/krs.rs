@@ -21,6 +21,12 @@ const MANIFEST: &str = "id = \"lamps\"\nname = \"Lamps\"\nversion = \"1\"\n\
 const TEXTURE: &str = "assets/lamps/textures/block/lamp.png";
 const ITEM_TEXTURE: &str = "assets/lamps/textures/item/wick.png";
 
+/// What a mod's program says of it when it is built, written with fewer brackets.
+fn json(manifest: &str) -> String {
+    let manifest: Json = toml::from_str(manifest).unwrap();
+    manifest.to_string()
+}
+
 fn krs(path: &Path, files: &[(&str, &str)]) {
     let mut zip = ZipWriter::new(File::create(path).unwrap());
     for (name, text) in files {
@@ -45,6 +51,11 @@ fn text(jar: &Path, name: &str) -> String {
     text
 }
 
+fn library() -> PathBuf {
+    let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kubers-mod");
+    library.canonicalize().unwrap()
+}
+
 /// Everything that is wrong, down to its cause.
 fn why(error: &dyn std::error::Error) -> String {
     let mut text = error.to_string();
@@ -63,7 +74,7 @@ fn a_mod_becomes_one_for_neoforge() {
     krs(
         &file,
         &[
-            ("mod.toml", MANIFEST),
+            ("mod.json", &json(MANIFEST)),
             ("mod.wasm", "\0asm"),
             (TEXTURE, "picture"),
             (ITEM_TEXTURE, "picture"),
@@ -160,7 +171,8 @@ fn what_needs_no_program_comes_from_the_manifest() {
     "####;
     let picture = |name: &str| format!("assets/ovens/textures/block/{name}.png");
     let pictures = ["oven", "oven_front", "oven_lit_front", "oven_top"].map(picture);
-    let mut files = vec![("mod.toml", manifest), ("mod.wasm", "\0asm")];
+    let manifest = json(manifest);
+    let mut files = vec![("mod.json", &*manifest), ("mod.wasm", "\0asm")];
     files.extend(pictures.iter().map(|name| (name.as_str(), "picture")));
     files.push(("assets/ovens/textures/item/pie.png", "picture"));
     krs(&file, &files);
@@ -220,13 +232,19 @@ fn what_is_wrong_with_a_mod_is_said() {
     let program = ("mod.wasm", "\0asm");
     let picture = (TEXTURE, "picture");
     let item_picture = (ITEM_TEXTURE, "picture");
-    let why_not = attempt(&[program]);
-    assert!(why_not.contains("mod.toml"), "{why_not}");
-    let why_not = attempt(&[("mod.toml", MANIFEST), program]);
+    let manifest = &json(MANIFEST);
+    let why_not = attempt(&[program, ("mod.toml", "of before")]);
+    assert!(why_not.contains("older kubers"), "{why_not}");
+    let why_not = attempt(&[
+        ("mod.json", r#"{"id": "lamps", "name": "", "version": 1}"#),
+        program,
+    ]);
+    assert!(why_not.contains("version: "), "{why_not}");
+    let why_not = attempt(&[("mod.json", manifest), program]);
     assert!(why_not.contains(TEXTURE), "{why_not}");
-    let why_not = attempt(&[("mod.toml", MANIFEST), program, picture]);
+    let why_not = attempt(&[("mod.json", manifest), program, picture]);
     assert!(why_not.contains(ITEM_TEXTURE), "{why_not}");
-    let why_not = attempt(&[("mod.toml", MANIFEST), ("mod.wasm", "MZ"), picture]);
+    let why_not = attempt(&[("mod.json", manifest), ("mod.wasm", "MZ"), picture]);
     assert!(why_not.contains("WebAssembly"), "{why_not}");
     fs::write(&file, "no zip").unwrap();
     let error = prepare(game.path(), slice::from_ref(&file)).unwrap_err();
@@ -234,7 +252,7 @@ fn what_is_wrong_with_a_mod_is_said() {
 
     krs(
         &file,
-        &[("mod.toml", MANIFEST), program, picture, item_picture],
+        &[("mod.json", manifest), program, picture, item_picture],
     );
     let copy = game.path().join("copy.krs");
     fs::copy(&file, &copy).unwrap();
@@ -244,9 +262,43 @@ fn what_is_wrong_with_a_mod_is_said() {
 
     let create = game.path().join("own.krs");
     let manifest = "id = \"create\"\nname = \"Mine\"\nversion = \"1\"";
-    krs(&create, &[("mod.toml", manifest), program]);
+    krs(&create, &[("mod.json", &json(manifest)), program]);
     let error = prepare(game.path(), &[create]).unwrap_err().to_string();
     assert!(error.contains("create.jar and own.krs"), "{error}");
+}
+
+#[test]
+fn what_is_wrong_with_a_start_function_is_said() {
+    let game = tempfile::tempdir().unwrap();
+    let folder = game.path().join("trial");
+    create(&folder, &Starter::ALL[0], Sdk::Folder(&library())).unwrap();
+    let attempt = |program: &str| {
+        let program = format!("use kubers_mod::prelude::*;\n{program}");
+        fs::write(folder.join("src/lib.rs"), program).unwrap();
+        why(&build(&folder).unwrap_err())
+    };
+    let started = |does: &str| {
+        attempt(&format!(
+            "#[item]\nstruct Bolt;\n#[kubers_mod::main]\nfn start(game: &mut Registry) {{ {does} }}"
+        ))
+    };
+    for (does, why_not) in [
+        ("panic!(\"no {}\", 1 + 1)", "no 2 (src/lib.rs:5)"),
+        (
+            "game.remove_recipe(\"a:b\"); kubers_mod::announce(\"hi\")",
+            "only says what",
+        ),
+        ("loop { game.remove_recipe(\"a:b\"); }", "start function"),
+        (
+            "game.recipe(items::STICK, shapeless![Bolt])",
+            "\"bolt\", which the start function",
+        ),
+    ] {
+        let said = started(does);
+        assert!(said.contains(why_not), "{said}");
+    }
+    let said = attempt("pub fn start(_: &mut Registry) {}");
+    assert!(said.contains("#[kubers_mod::main]"), "{said}");
 }
 
 #[test]
@@ -256,12 +308,12 @@ fn a_mod_being_worked_on_gets_to_the_game() {
     let folder = game.path().join("trial");
     fs::create_dir_all(folder.join("src")).unwrap();
     let cargo = fs::read_to_string(here.join("tests/mod/Cargo.toml")).unwrap();
-    let library = here.join("../kubers-mod").canonicalize().unwrap();
+    let library = library();
     let cargo = cargo.replace("../../../kubers-mod", library.to_str().unwrap());
     fs::write(folder.join("Cargo.toml"), cargo).unwrap();
-    fs::copy(here.join("tests/mod/src/lib.rs"), folder.join("src/lib.rs")).unwrap();
-    let manifest = "id = \"tryout\"\nname = \"Tryout\"\nversion = \"2\"\n";
-    fs::write(folder.join("mod.toml"), manifest).unwrap();
+    // One without blocks, which need pictures.
+    let program = "#[kubers_mod::main]\nfn start(_: &mut kubers_mod::Registry) {}\n";
+    fs::write(folder.join("src/lib.rs"), program).unwrap();
     fs::create_dir_all(folder.join("assets/tryout")).unwrap();
     let texts = folder.join("assets/tryout/texts.json");
     fs::write(&texts, "old").unwrap();
@@ -270,7 +322,8 @@ fn a_mod_being_worked_on_gets_to_the_game() {
     let mods = game.path().join("mods");
     fs::create_dir(&mods).unwrap();
     let there = mods.join("first.krs");
-    krs(&there, &[("mod.toml", manifest), ("mod.wasm", "\0asm")]);
+    let manifest = json("id = \"tryout\"\nname = \"Tryout\"\nversion = \"2\"");
+    krs(&there, &[("mod.json", &manifest), ("mod.wasm", "\0asm")]);
 
     let mut workshop = Workshop::new(folder.clone(), mods, &game.path().join(".kubers"));
     assert_eq!(workshop.update().unwrap(), there);
@@ -319,16 +372,13 @@ fn try_mod(place: &Path, target: &Path) -> PathBuf {
 #[test]
 fn every_starter_works_as_it_is() {
     let folder = tempfile::tempdir().unwrap();
-    let library = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kubers-mod");
-    let library = library.canonicalize().unwrap();
+    let library = library();
     let sdk = Sdk::Folder(&library);
     let mut built = Vec::new();
     for starter in Starter::ALL {
         let name = starter.name();
         let place = folder.path().join(format!("my_{name}"));
         create(&place, starter, sdk).unwrap();
-        let manifest = fs::read_to_string(place.join("mod.toml")).unwrap();
-        assert!(manifest.contains(&format!("id = \"my_{name}\"")));
         built.push(try_mod(&place, &folder.path().join("target")));
     }
 
@@ -346,7 +396,6 @@ fn every_starter_works_as_it_is() {
             .unwrap()
             .0
     };
-    fs::write(place.join("mod.toml"), shown("```toml\n")).unwrap();
     fs::write(place.join("src/lib.rs"), shown("```rust,ignore\n")).unwrap();
     let pictures = place.join("assets/my_gifts/textures/block");
     fs::copy(pictures.join("lamp.png"), pictures.join("gift.png")).unwrap();
@@ -367,8 +416,7 @@ fn a_new_mod_takes_the_place_of_nothing() {
     create(&place, starter, sdk).unwrap();
     let cargo = fs::read_to_string(place.join("Cargo.toml")).unwrap();
     assert!(cargo.contains("git = \"https://example.com/kubers\""));
-    let manifest = fs::read_to_string(place.join("mod.toml")).unwrap();
-    assert!(manifest.contains("\"Big Lamps\""));
+    assert!(cargo.contains("name = \"big_lamps\"") && cargo.contains(starter.about()));
 
     let again = create(&place, starter, sdk).unwrap_err();
     assert!(matches!(again, CreateError::Exists(_)), "{again}");

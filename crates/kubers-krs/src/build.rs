@@ -8,7 +8,7 @@ use std::{fs, io};
 use serde_json::Value as Json;
 use thiserror::Error;
 
-use crate::manifest;
+use crate::describe::describe;
 use crate::package::{FOLDERS, Package, PackageError};
 
 /// The kind of machine that mods are compiled for, which is none in
@@ -38,6 +38,9 @@ pub enum BuildError {
     /// What came out is no program for the game to run.
     #[error("the mod is no library of the kind \"cdylib\", which its Cargo.toml has to say")]
     NotALibrary,
+    /// The mod does not say what it adds to the game.
+    #[error("the mod does not say what it adds: {0}")]
+    Silent(String),
     /// What the mod is made of does not fit together.
     #[error("the mod cannot be packed")]
     Package(#[from] PackageError),
@@ -49,19 +52,16 @@ pub enum BuildError {
 ///
 /// Fails when the mod does not compile, or lacks something.
 pub fn build(folder: &Path) -> Result<PathBuf, BuildError> {
-    let text = read(&folder.join(manifest::PATH))?;
-    let text = String::from_utf8_lossy(&text).into_owned();
-    // Before compiling, which takes longer to say what is wrong.
-    manifest::parse(&text).map_err(PackageError::Manifest)?;
-
     let program = compile(folder)?;
+    let bytes = read(&program)?;
+    let text = describe(&bytes).map_err(BuildError::Silent)?;
     let mut files = BTreeMap::new();
     for name in FOLDERS {
         if folder.join(name).is_dir() {
             gather(folder, name, &mut files)?;
         }
     }
-    let package = Package::new(text, read(&program)?, files)?;
+    let package = Package::new(text, bytes, files)?;
     let about = &package.manifest;
     // Beside what Cargo makes.
     let target = program

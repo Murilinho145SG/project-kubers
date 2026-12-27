@@ -387,7 +387,7 @@ impl<'a> Shown<'a> {
                 .find(|(_, other)| one.area().overlaps(other.area()));
             if let Some((other, _)) = over {
                 return Err(format!(
-                    "the slots \"{name}\" are over \"{other}\"; at = [x, y] puts them elsewhere"
+                    "the slots \"{name}\" are over \"{other}\"; at = (x, y) puts them elsewhere"
                 ));
             }
         }

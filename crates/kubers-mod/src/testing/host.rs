@@ -3,7 +3,7 @@
 use super::{AIR, HEIGHTS, MOST, PLAYER, Timer, World, world};
 use crate::player::EntityId;
 use crate::wire::Writer;
-use crate::{Block, Direction, Item, Look, Place, Player, WorldError};
+use crate::{Block, Direction, Item, Place, Player, WorldError};
 
 pub(crate) use super::fluid::{add_fluid, fluid, offer_fluid, request_fluid, use_fluid};
 pub(crate) use super::mob::{
@@ -157,17 +157,17 @@ pub(crate) fn players() -> Vec<Player> {
     vec![super::player()]
 }
 
-pub(crate) fn look_at(place: Place) -> Option<Look> {
-    let is_plain = |world: &mut World| world.looks.get(&place).cloned().unwrap_or(Look::PLAIN);
-    is_own(place).then(|| world(is_plain))
+pub(crate) fn look_at(place: Place) -> Option<String> {
+    let look = |world: &mut World| world.looks.get(&place).cloned();
+    is_own(place).then(|| world(look).unwrap_or_else(|| "plain".to_owned()))
 }
 
-pub(crate) fn set_look(place: Place, look: &Look) -> Result<(), WorldError> {
+pub(crate) fn set_look(place: Place, look: &str) -> Result<(), WorldError> {
     check(place, ":")?;
     if !is_own(place) {
         return Err(WorldError::NotYours);
     }
-    world(|world| world.looks.insert(place, look.clone()));
+    world(|world| world.looks.insert(place, look.to_owned()));
     Ok(())
 }
 

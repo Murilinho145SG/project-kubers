@@ -1,12 +1,12 @@
 //! What a mod adds to the rules of the world: recipes, and what blocks drop. The
-//! game has files of its own for these, which are made here out of `mod.toml`.
+//! game has files of its own for these, which are made here out of what the mod says that there is.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
-use crate::manifest::{Block, Manifest, Tier, Tool};
+use crate::manifest::{Block, Manifest, Tier, Tool, whole_name};
 
 /// A way to make something.
 #[derive(Debug, Clone, Deserialize)]
@@ -176,7 +176,7 @@ impl Recipe {
             .filter(is_letter)
             .find(|letter| !self.letters.contains_key(letter))
         {
-            return Err(format!("its where does not say what \"{letter}\" is"));
+            return Err(format!("it does not say what \"{letter}\" is"));
         }
         // The game refuses these.
         match self
@@ -184,7 +184,9 @@ impl Recipe {
             .keys()
             .find(|letter| !used.contains(letter) || **letter == ' ')
         {
-            Some(letter) => Err(format!("\"{letter}\" is not in its shape")),
+            Some(letter) => Err(format!(
+                "it says what \"{letter}\" is, which its shape does not have"
+            )),
             None if used.iter().all(|letter| *letter == ' ') => {
                 Err("its shape is empty".to_owned())
             }
@@ -240,7 +242,7 @@ impl Recipe {
 /// An item, or with a `#` any of a tag's.
 pub(crate) fn ingredient(manifest: &Manifest, name: &str) -> Result<String, String> {
     match name.strip_prefix('#') {
-        Some(tag) if tag.contains(':') => Ok(format!("#{}", manifest.full_name(tag)?)),
+        Some(tag) if tag.contains(':') => Ok(format!("#{}", whole_name(tag)?)),
         Some(tag) => Err(format!("the game's tags are called \"#minecraft:{tag}\"")),
         None => manifest.full_name(name),
     }

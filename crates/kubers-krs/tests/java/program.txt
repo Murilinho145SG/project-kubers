@@ -1,0 +1,174 @@
+log started
+said use 1, 1 in all, of Some(Block("a:long"))
+true
+said use 1, 2 in all, of Some(Block("a:{long}"))
+true
+said use 1, 3 in all, of None
+true
+set minecraft:stone
+set no such
+true
+false
+ERROR: on purpose (src/lib.rs:175)
+log started
+said use 1, 1 in all, of Some(Block("a:long"))
+true
+openBlock [ffffffff-ffff-fffe-0000-000000000003, Place[x=0, y=10, z=0]]
+true
+TOO_SLOW: it took more than 5 seconds
+interrupted: false
+log started
+said use 1, 1 in all, of Some(Block("a:long"))
+true
+shown Zoë at Some(Place { x: 1, y: -2, z: 3 }) holds None of 7
+give 3 minecraft:stick
+take 2147483647
+wake after 20
+sound a:bell
+true
+announced Zoë placed a box
+true
+announced broken at Place { x: -1, y: 5, z: 70000 }
+true
+announced woke at Place { x: -1, y: 5, z: 70000 }
+wake after 7
+true
+announced rod on Some(Place { x: -1, y: 5, z: 70000 })
+true
+announced rod on None
+false
+announced 1099511627776 a:moon true false Ok(()) Err("no bad") ["Zoë", "Rui"]
+announced Some(East) None true 15
+break, drops true
+drop 9 minecraft:stick
+4 particles minecraft:heart
+explode 2.5
+announced true false 7.5
+title Big over small
+teleport to Place[x=1, y=5, z=0]
+heal 1.5
+hurt 0.0
+minecraft:speed 2 for 30
+experience 11
+true
+announced Zoë ate a pie
+true
+announced Zoë on a box
+true
+announced updated at Place { x: -1, y: 5, z: 70000 }
+true
+said /home with "of Zoë"
+true
+said §cno luck§r
+true
+announced hello Zoë
+true
+announced Zoë killed minecraft:zombie
+true
+announced a second
+true
+contents [Place[x=1, y=6, z=0], ore]
+announced [Some(Stack { item: Item("minecraft:stick"), count: 3 }), None]
+insert [Place[x=1, y=6, z=0], ore, minecraft:stick, 2]
+extract [Place[x=1, y=6, z=0], ore, minecraft:stick, 2]
+energy [Place[x=1, y=6, z=0]]
+addEnergy [Place[x=1, y=6, z=0], 9]
+useEnergy [Place[x=1, y=6, z=0], 8]
+offerItem [Place[x=1, y=6, z=0], 1, minecraft:stick, 7]
+requestItem [Place[x=1, y=6, z=0], 5, minecraft:stick, 7]
+offerEnergy [Place[x=1, y=6, z=0], 0, 7]
+setBar [Place[x=1, y=6, z=0], fuel, 250]
+setText [Place[x=1, y=6, z=0], status, Olá]
+openBlock [ffffffff-ffff-fffe-0000-000000000003, Place[x=1, y=6, z=0]]
+openScreen [ffffffff-ffff-fffe-0000-000000000003, shop, {status=hi}]
+look plain
+true
+near [Place[x=1, y=7, z=0], 2.5, ]
+announced ["minecraft:pig", "tryout:imp"]
+summon [Place[x=1, y=7, z=0], tryout:imp]
+isKind [tryout:imp]
+summon [Place[x=1, y=7, z=0], no such]
+isKind [no such]
+summon [Place[x=1, y=7, z=0], minecraft:pig]
+placeOf [00000000-0000-0005-ffff-fffffffffffa]
+health [00000000-0000-0005-ffff-fffffffffffa]
+announced Some(Place { x: 4, y: 5, z: 6 }) 4.5
+heal [00000000-0000-0005-ffff-fffffffffffa, 1.0]
+hurt [00000000-0000-0005-ffff-fffffffffffa, 2.0]
+effect [00000000-0000-0005-ffff-fffffffffffa, minecraft:glowing, 3, 1]
+walkTo [00000000-0000-0005-ffff-fffffffffffa, Place[x=1, y=7, z=0], 1.5]
+move [00000000-0000-0005-ffff-fffffffffffa, Place[x=1, y=7, z=0]]
+attack [00000000-0000-0005-ffff-fffffffffffa, ffffffff-ffff-fffe-0000-000000000003]
+attack [00000000-0000-0005-ffff-fffffffffffa, ffffffff-ffff-fff9-0000-000000000008]
+calm [00000000-0000-0005-ffff-fffffffffffa]
+name [00000000-0000-0005-ffff-fffffffffffa, Bob]
+remove [00000000-0000-0005-ffff-fffffffffffa]
+wear 3
+true
+announced go: true
+true
+announced buy: true
+true
+announced a box has something else
+true
+announced imp used 1 times
+false
+announced imp used 2 times
+false
+announced lost 1.5 by Some("Zoë")
+true
+announced lost 2 by None
+true
+announced tryout:imp thinks
+true
+announced died at -1 after 2
+true
+true
+announced imp used 1 times
+false
+announced rod hit minecraft:pig for 3
+true
+announced rod mined minecraft:dirt
+true
+inTank [Place[x=1, y=8, z=0], tank]
+announced Some(FluidAmount { fluid: Fluid("minecraft:lava"), amount: 250 })
+fill [Place[x=1, y=8, z=0], tank, minecraft:lava, 9]
+drain [Place[x=1, y=8, z=0], tank, minecraft:water, 8]
+offer [Place[x=1, y=8, z=0], 1, minecraft:lava, 70]
+request [Place[x=1, y=8, z=0], 0, minecraft:lava, 60]
+near [Place[x=1, y=8, z=0], 1.0, ]
+play [00000000-0000-0005-ffff-fffffffffffa, wave]
+true
+against: true
+against: false
+against: true
+against: false
+against: true
+hurts 1.5
+goes on: true
+says Olá Zoë
+silent: true
+back as they were: true
+Value[held=3]
+goes on: null
+saved {"blocks":{"a:moon":{"-1 5 70000":{"block":"tryout:box","data":{"uses":0}},"1 0 0":{"block":"tryout:box","data":{"uses":1}},"1 4 0":{"block":"tryout:box","data":{"uses":1}},"1 5 0":{"block":"tryout:box","data":{"uses":1}},"1 6 0":{"block":"tryout:box","data":{"uses":1}},"1 7 0":{"block":"tryout:box","data":{"uses":1}},"1 8 0":{"block":"tryout:box","data":{"uses":1}}}},"mobs":{"fffffffffffffff90000000000000008 tryout:imp":{"uses":1}},"saved":{"uses":6}}
+said use 2, 7 in all, of Some(Block("a:long"))
+true
+ERROR: on purpose (src/lib.rs:175)
+to save: null
+log started
+said use 2, 7 in all, of Some(Block("a:long"))
+true
+log started
+said use 3, 8 in all, of Some(Block("a:long"))
+true
+true
+CANNOT_START
+said use 1, 9 in all, of Some(Block("a:long"))
+true
+log started
+said use 1, 1 in all, of Some(Block("a:long"))
+true
+log started
+CANNOT_START: what was saved with this world is not from this version of kubers: Error("expected ident", line: 1, column: 2) (kubers-mod/src/state.rs:113)
+to save: null

@@ -5,7 +5,7 @@ import java.util.UUID;
 import kubers.krs.World.Place;
 
 /**
- * Something that happened, for a mod to know. The other half is {@code event.rs} in the crate {@code
+ * Something that happened, for a mod to know. The other half is {@code dispatch.rs} in the crate {@code
  * kubers-mod}. New kinds may be added, and more at the end of what is told of each: mods built before
  * pass over both.
  */

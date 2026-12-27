@@ -11,7 +11,7 @@ import java.util.stream.Stream;
 /** What blocks hold, and creatures: prints what was asked of them, and always answers the same. */
 final class TryParts implements InvocationHandler {
     static final Event.Mob PIG = new Event.Mob(new UUID(5, -6), "minecraft:pig");
-    private static final Event.Mob IMP = new Event.Mob(new UUID(-7, 8), "tryout:imp");
+    static final Event.Mob IMP = new Event.Mob(new UUID(-7, 8), "tryout:imp");
 
     private TryParts() {}
 
@@ -19,8 +19,12 @@ final class TryParts implements InvocationHandler {
         return part.cast(Proxy.newProxyInstance(part.getClassLoader(), new Class<?>[] {part}, new TryParts()));
     }
 
-    /** Has the program change some values that a method takes, of every kind there is. */
-    static void values(Program program, World world) throws Failure {
+    /**
+     * Has the program change some values that a method takes, of every kind there is.
+     *
+     * @param arguments the names of the program's hooks, after the program itself
+     */
+    static void values(Program program, World world, String[] arguments) throws Failure {
         List<Value> takes = Stream.of(
                         null,
                         true,
@@ -35,13 +39,13 @@ final class TryParts implements InvocationHandler {
                         new Value.Other("Level"))
                 .map(Value::new)
                 .toList();
-        List<Value> after = program.ask(world, Event.hooked("back", new Value(PIG), takes, null))
+        List<Value> after = program.ask(world, Event.hooked(arguments[1], new Value(PIG), takes, null))
                 .takes();
         System.out.println("back as they were: " + after.reversed().equals(takes));
         Value gives = new Value(2L);
-        System.out.println(program.ask(world, Event.hooked("more", new Value(null), List.of(), gives))
+        System.out.println(program.ask(world, Event.hooked(arguments[2], new Value(null), List.of(), gives))
                 .gives());
-        System.out.println("goes on: " + program.ask(world, Event.hooked("none", new Value(null), List.of(), null)));
+        System.out.println("goes on: " + program.ask(world, Event.hooked(arguments[3], new Value(null), List.of(), null)));
     }
 
     @Override

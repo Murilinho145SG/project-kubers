@@ -187,7 +187,7 @@ fn check_item(manifest: &Manifest, item: &Item) -> Result<(), String> {
     let own = manifest.materials.get(material);
     if item.armor.is_some() && own.is_none_or(|own| own.armor.is_none()) {
         return Err(format!(
-            "needs armor = {{ helmet = 2, ... }} in [materials.{material}]"
+            "is armor, but its material \"{material}\" has no armor(helmet = 2, ...)"
         ));
     }
     Ok(())
@@ -378,7 +378,7 @@ mod tests {
 
     #[test]
     fn tools_have_the_numbers_of_their_material() {
-        let manifest = manifest::parse(RUBIES).expect("it is right");
+        let manifest = manifest::parse_toml(RUBIES).expect("it is right");
         let sword = manifest.items["sword"].tool_json(&manifest);
         assert_eq!(sword["durability"], 900);
         assert_eq!(sword["wrong"], "minecraft:incorrect_for_diamond_tool");
@@ -409,9 +409,9 @@ mod tests {
         for (wrong, by, what) in [
             ("material = \"iron\"", "material = \"cheese\"", "cheese"),
             ("material = \"iron\"", "", "material"),
-            ("armor = { h", "#", "materials.ruby"),
+            ("armor = { h", "#", "material \"ruby\""),
         ] {
-            let error = manifest::parse(&RUBIES.replacen(wrong, by, 1)).expect_err(what);
+            let error = manifest::parse_toml(&RUBIES.replacen(wrong, by, 1)).expect_err(what);
             assert!(error.contains(what), "{error}");
         }
     }

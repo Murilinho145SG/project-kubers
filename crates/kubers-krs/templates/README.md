@@ -2,13 +2,12 @@
 
 A Minecraft mod for [kubers](https://github.com/Murilinho145SG/project-kubers).
 
-- `mod.toml` says which blocks, items, creatures, recipes and commands there are.
-- `src/lib.rs` is what they do.
-- `assets/` has their pictures, 16 by 16 pixels for most.
-- What `mod.toml` has no words for goes in `assets/` and `data/`, the way
-  Minecraft's own does.
+- `src/lib.rs` is the whole mod: what it adds, and what that does. It starts at the
+  function with `#[kubers_mod::main]`.
+- `assets/` has the pictures, 16 by 16 pixels for most.
+- `Cargo.toml` has the mod's version and what it is about.
 
-All that `mod.toml` takes, and all that programs can do, is in
+All that mods can do is in
 [kubers' guide](https://github.com/Murilinho145SG/project-kubers/blob/main/docs/making-mods.md).
 
 ```sh

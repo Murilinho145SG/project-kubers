@@ -1,126 +1,113 @@
 //! A press: an apple and a bucket of water become a bucket of juice, step by step.
 
-use std::collections::BTreeMap;
+use kubers_mod::prelude::*;
 
-use kubers_mod::{
-    BUCKET, BlockBreak, BlockTimer, ContentsChange, Fluid, Item, Mod, Place, WorldError, names,
-    recall, register, remember,
-};
-use serde::{Deserialize, Serialize};
-
-// Gives blocks::PRESS, fluids::JUICE and all else that mod.toml has.
-names!();
-
-const APPLE: Item = Item::named("minecraft:apple");
-
-/// How many steps an apple takes, and how long each is, in ticks.
+/// How many steps an apple takes.
 const STEPS: u32 = 8;
-const STEP: u32 = 5;
 
-/// How far the presses are. The game itself keeps what is in them.
-#[derive(Default, Serialize, Deserialize)]
-#[serde(default)]
-struct Presses {
-    done: BTreeMap<Place, u32>,
+/// The block, with what it holds, what its screen shows and what it remembers. Its
+/// pictures are press.png, press_front.png and press_top.png in
+/// assets/{id}/textures/block.
+#[block(
+    name(en_us = "Press", pt_br = "Prensa"),
+    hardness = 2,
+    sound = Wood,
+    tool = Axe,
+    front,     // turns to the player who places it
+    ticks = 5, // calls `tick` every so often; a second has 20
+)]
+struct Press {
+    #[slot(input, at = (56, 35), only = [items::APPLE])]
+    fruit: Slot,
+    // Buckets and the pipes of all mods fill and empty tanks.
+    #[tank(input, at = (30, 18), holds = 4 * BUCKET, only = [fluids::WATER])]
+    water: Tank,
+    #[tank(output, at = (116, 18), holds = 4 * BUCKET)]
+    juice: Tank,
+    #[bar(at = (82, 35))]
+    progress: Bar,
+    /// How far this press is. Each has its own, kept with the world.
+    done: u32,
 }
 
-impl Presses {
-    /// One step. When there is nothing to do it does not ask to be woken again:
-    /// that comes when something is put in or taken out.
-    fn press(&mut self, place: Place) -> Result<(), WorldError> {
-        use blocks::press::{bars, slots, tanks};
+/// A fluid comes with its bucket, and players can pour it out. Its pictures are
+/// juice.png among the blocks, and juice_bucket.png among the items.
+#[fluid(name(en_us = "Apple Juice", pt_br = "Suco de maçã"), light = 3)]
+struct Juice;
 
-        let water = place.fluid(&tanks::WATER);
-        let has_water = water.is_some_and(|water| water.amount >= BUCKET);
-        if place.stored(&slots::FRUIT, &APPLE) == 0 || !has_water {
-            self.done.remove(&place);
-            return place.set_bar(&bars::PROGRESS, 0, STEPS);
-        }
-        let done = self.done.entry(place).or_default();
-        if *done < STEPS {
-            *done += 1;
+impl Press {
+    fn has_all(&self) -> bool {
+        self.fruit.has(items::APPLE) && self.water.amount(fluids::WATER) >= BUCKET
+    }
+}
+
+impl BlockEvents for Press {
+    fn tick(&mut self, e: &Tick) -> Result {
+        if !self.has_all() {
+            self.done = 0;
+        } else if self.done < STEPS {
+            self.done += 1;
         } else {
-            // Fails when the tank is full, and then nothing is used up.
-            place.add_fluid(&tanks::JUICE, &fluids::JUICE, BUCKET)?;
-            place.use_fluid(&tanks::WATER, &Fluid::WATER, BUCKET)?;
-            place.extract(&slots::FRUIT, &APPLE, 1)?;
-            place.play_sound("minecraft:block.honey_block.break")?;
-            *done = 0;
+            // Ends here when the tank is full, and then nothing is used up.
+            self.juice.add(Juice, BUCKET)?;
+            self.water.take(fluids::WATER, BUCKET)?;
+            self.fruit.take(items::APPLE, 1)?;
+            self.done = 0;
+            e.place.play_sound(sounds::BLOCK_HONEY_BLOCK_BREAK)?;
         }
-        place.set_bar(&bars::PROGRESS, *done, STEPS)?;
-        place.wake_after(STEP)
+        self.progress.set(self.done, STEPS);
+        Ok(())
     }
 }
 
-impl Mod for Presses {
-    fn start() -> Self {
-        Self::default()
-    }
-
-    // Kept with the world, and when a new version of the mod takes over.
-    fn save(&self) -> Vec<u8> {
-        remember(self)
-    }
-
-    fn load(&mut self, saved: &[u8]) {
-        *self = recall(saved);
-    }
-
-    fn contents_changed(&mut self, changed: ContentsChange) {
-        let _ = changed.place.wake_after(1);
-    }
-
-    fn block_timer(&mut self, timer: BlockTimer) {
-        // A press that is full waits until some juice is taken out.
-        let _ = self.press(timer.place);
-    }
-
-    fn block_broken(&mut self, broken: BlockBreak) {
-        self.done.remove(&broken.place);
-    }
+/// Where the mod starts: says all that it adds to the game.
+#[kubers_mod::main]
+fn start(game: &mut Registry) {
+    game.fluid::<Juice>();
+    game.block::<Press>().recipe(shaped![
+        "PSP",
+        "B B",
+        "PPP";
+        P = tags::PLANKS, S = items::PISTON, B = items::BUCKET
+    ]);
 }
-
-register!(Presses);
 
 #[cfg(test)]
 mod tests {
     use kubers_mod::testing::Game;
 
-    use super::blocks::press::{slots, tanks};
     use super::*;
 
     const PLACE: Place = Place { x: 0, y: 64, z: 0 };
 
-    fn amount(tank: &kubers_mod::Tank) -> u32 {
-        PLACE.fluid(tank).map_or(0, |fluid| fluid.amount)
-    }
-
     #[test]
     fn apples_and_water_become_juice() {
-        let mut game = Game::<Presses>::new();
-        game.place_block(PLACE, &blocks::PRESS);
-        game.put_in(PLACE, &slots::FRUIT, &APPLE, 3);
-        assert_eq!(game.pour(PLACE, &tanks::WATER, &Fluid::LAVA, BUCKET), 0);
-        assert_eq!(game.pour(PLACE, &tanks::WATER, &Fluid::WATER, 2500), 2500);
+        let mut game = Game::new(start);
+        game.place_block(PLACE, Press::BLOCK);
+        let press = Press::at(PLACE).unwrap();
+        game.put_in(&press.fruit, items::APPLE, 3);
+        assert_eq!(game.pour(&press.water, fluids::LAVA, BUCKET), 0);
+        assert_eq!(game.pour(&press.water, fluids::WATER, 2500), 2500);
         game.pass(400);
-        assert_eq!(amount(&tanks::JUICE), 2 * BUCKET);
-        assert_eq!(amount(&tanks::WATER), 500);
-        assert_eq!(PLACE.stored(&slots::FRUIT, &APPLE), 1);
+        assert_eq!(press.juice.amount(Juice), 2 * BUCKET);
+        assert_eq!(press.water.amount(fluids::WATER), 500);
+        assert_eq!(press.fruit.count(items::APPLE), 1);
     }
 
     #[test]
     fn a_full_press_goes_on_when_juice_is_taken() {
-        let mut game = Game::<Presses>::new();
-        game.place_block(PLACE, &blocks::PRESS);
-        game.put_in(PLACE, &slots::FRUIT, &APPLE, 6);
+        let mut game = Game::new(start);
+        game.place_block(PLACE, Press::BLOCK);
+        let press = Press::at(PLACE).unwrap();
+        game.put_in(&press.fruit, items::APPLE, 6);
         for _ in 0..3 {
-            game.pour(PLACE, &tanks::WATER, &Fluid::WATER, 2 * BUCKET);
+            game.pour(&press.water, fluids::WATER, 2 * BUCKET);
             game.pass(200);
         }
-        assert_eq!(amount(&tanks::JUICE), 4 * BUCKET);
-        game.draw(PLACE, &tanks::JUICE, &fluids::JUICE, BUCKET);
+        assert_eq!(press.juice.amount(Juice), 4 * BUCKET);
+        game.draw(&press.juice, Juice, BUCKET);
         game.pass(200);
-        assert_eq!(amount(&tanks::JUICE), 4 * BUCKET);
-        assert_eq!(PLACE.stored(&slots::FRUIT, &APPLE), 1);
+        assert_eq!(press.juice.amount(Juice), 4 * BUCKET);
+        assert_eq!(press.fruit.count(items::APPLE), 1);
     }
 }

@@ -7,8 +7,8 @@ use thiserror::Error;
 
 use crate::manifest;
 
-/// The files that all new mods have. Those that are texts have `{id}`, `{name}`
-/// and `{sdk}` where the mod's own go.
+/// The files that all new mods have. Those that are texts have `{id}`, `{name}`,
+/// `{about}` and `{sdk}` where the mod's own go.
 const FILES: [(&str, &[u8]); 3] = [
     (".gitignore", b"/target\n"),
     ("Cargo.toml", include_bytes!("../templates/Cargo.toml")),
@@ -30,7 +30,6 @@ macro_rules! starter {
             name: $name,
             about: $about,
             files: &[
-                ("mod.toml", include_bytes!(concat!("../templates/", $name, "/mod.toml"))),
                 ("src/lib.rs", include_bytes!(concat!("../templates/", $name, "/lib.rs"))),
                 $((
                     concat!("assets/{id}/textures/block/", $block, ".png"),
@@ -76,7 +75,8 @@ impl Starter {
             "an ore to find, with tools and armor that can do more",
             blocks: ["ruby_ore", "ruby_lamp"],
             items: [
-                "ruby", "sword", "hammer", "axe", "helmet", "chestplate", "leggings", "boots"
+                "ruby", "ruby_sword", "ruby_hammer", "ruby_axe", "ruby_helmet",
+                "ruby_chestplate", "ruby_leggings", "ruby_boots"
             ],
             others: ["equipment/humanoid/ruby", "equipment/humanoid_leggings/ruby"]
         ),
@@ -191,6 +191,7 @@ pub fn create(folder: &Path, starter: &Starter, sdk: Sdk<'_>) -> Result<(), Crea
     let fill = |text: &str| {
         text.replace("{id}", &id)
             .replace("{name}", &title(&id))
+            .replace("{about}", starter.about)
             .replace("{sdk}", &sdk)
     };
     for (name, content) in FILES.iter().chain(starter.files) {

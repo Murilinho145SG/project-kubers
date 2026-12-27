@@ -69,7 +69,7 @@ impl Ground {
 impl Found {
     pub(crate) fn check(&self) -> Result<(), String> {
         let Some(first) = self.inside.first() else {
-            return Err("it is in no ground; in = [\"stone\"] says which".to_owned());
+            return Err("it is in no ground; ground = Stone says which".to_owned());
         };
         let is_far = |ground: &Ground| ground.biomes() != first.biomes();
         if self.inside.iter().any(is_far) {

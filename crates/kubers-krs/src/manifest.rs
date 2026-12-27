@@ -1,8 +1,10 @@
-//! `mod.toml`, where a mod says what it is and what it adds.
+//! `mod.json`, which says what a mod is and what it adds. The mod's own program
+//! writes it when it is built: the other half is `registry.rs` in `kubers-mod`.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value as Json;
 
 use crate::changes::{self, Changes, Question};
 use crate::data::{Drop, Recipe};
@@ -13,7 +15,7 @@ use crate::hooks::{self, Hook};
 use crate::mobs::{self, Mob};
 use crate::screen::{self, Energy, Screen, Slots};
 
-pub(crate) const PATH: &str = "mod.toml";
+pub(crate) const PATH: &str = "mod.json";
 
 /// Names in the game's own files, or in kubers' part of it.
 const TAKEN: [&str; 4] = ["minecraft", "neoforge", "kubers_krs", "kubers_bridge"];
@@ -233,8 +235,18 @@ pub(crate) enum Sound {
 
 /// Reads a manifest, or says what is wrong with it.
 pub(crate) fn parse(text: &str) -> Result<Manifest, String> {
-    let manifest: Manifest =
-        toml::from_str(text).map_err(|error| error.to_string().trim_end().to_owned())?;
+    let json: Json = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    // With where it is, such as blocks.press.tanks.juice.
+    check(serde_path_to_error::deserialize(json).map_err(|error| error.to_string())?)
+}
+
+/// The same for one that is written in TOML, which takes fewer brackets.
+#[cfg(test)]
+pub(crate) fn parse_toml(text: &str) -> Result<Manifest, String> {
+    check(toml::from_str(text).map_err(|error| error.to_string())?)
+}
+
+fn check(manifest: Manifest) -> Result<Manifest, String> {
     if !is_mod_id(&manifest.id) {
         return Err(format!(
             "\"{}\" cannot be a mod's id: it takes small letters, digits and _, \
@@ -343,29 +355,50 @@ fn check_looks(id: &str, block: &Block) -> Result<(), String> {
 }
 
 impl Manifest {
-    /// The whole name of something in the game: one without a `:` is the mod's
-    /// own, which has to be there.
+    /// The whole name of an item or a block. One of the mod's own, which it is
+    /// without a `:` too, has to be there.
     pub(crate) fn full_name(&self, name: &str) -> Result<String, String> {
-        let is_known = |part: &str| {
-            !part.is_empty()
-                && part.chars().all(|each| {
-                    each.is_ascii_lowercase() || each.is_ascii_digit() || "_-./".contains(each)
-                })
-        };
-        match name.split_once(':') {
-            Some((of, name)) if is_known(of) && is_known(name) => Ok(format!("{of}:{name}")),
-            None if self.blocks.contains_key(name)
+        let is_there = |name: &str| {
+            self.blocks.contains_key(name)
                 || self.items.contains_key(name)
                 || self.mobs.keys().any(|mob| mobs::egg(mob) == name)
-                || self.fluids.keys().any(|each| fluids::bucket(each) == name) =>
-            {
-                Ok(format!("{}:{name}", self.id))
-            }
-            None => Err(format!(
-                "the mod has no \"{name}\"; those of the game are called \"minecraft:{name}\""
-            )),
-            Some(_) => Err(format!("nothing in the game can be called \"{name}\"")),
+                || self.fluids.keys().any(|each| fluids::bucket(each) == name)
+        };
+        self.found(name, is_there)
+    }
+
+    /// The whole name of something, of which there have to be the mod's own ones.
+    pub(crate) fn found(
+        &self,
+        name: &str,
+        is_there: impl Fn(&str) -> bool,
+    ) -> Result<String, String> {
+        let own = match name.split_once(':') {
+            Some((of, _)) if of != self.id => return whole_name(name),
+            Some((_, own)) => own,
+            None => name,
+        };
+        if is_there(own) {
+            Ok(format!("{}:{own}", self.id))
+        } else {
+            Err(format!(
+                "it names \"{own}\", which the start function does not add to the game"
+            ))
         }
+    }
+}
+
+/// Checks the name of something that only the game knows whether it is there.
+pub(crate) fn whole_name(name: &str) -> Result<String, String> {
+    let is_known = |part: &str| {
+        !part.is_empty()
+            && part.chars().all(|each| {
+                each.is_ascii_lowercase() || each.is_ascii_digit() || "_-./".contains(each)
+            })
+    };
+    match name.split_once(':') {
+        Some((of, name)) if is_known(of) && is_known(name) => Ok(format!("{of}:{name}")),
+        _ => Err(format!("nothing in the game can be called \"{name}\"")),
     }
 }
 
@@ -415,7 +448,7 @@ mod tests {
     use super::*;
 
     fn with_id(id: &str) -> Result<Manifest, String> {
-        parse(&format!("id = \"{id}\"\nname = \"A\"\nversion = \"1\""))
+        parse_toml(&format!("id = \"{id}\"\nname = \"A\"\nversion = \"1\""))
     }
 
     #[test]
@@ -429,22 +462,12 @@ mod tests {
 
     #[test]
     fn what_is_misspelled_is_not_passed_over() {
-        let error = parse(
+        let error = parse_toml(
             "id = \"lamps\"\nname = \"Lamps\"\nversion = \"1\"\n\
              [blocks.lamp]\nname = \"Lamp\"\nlihgt = 3",
         )
         .unwrap_err();
         assert!(error.contains("lihgt"), "{error}");
-    }
-
-    #[test]
-    fn a_block_and_an_item_cannot_share_an_id() {
-        let error = parse(
-            "id = \"lamps\"\nname = \"Lamps\"\nversion = \"1\"\n\
-             [blocks.lamp]\nname = \"Lamp\"\n[items.lamp]\nname = \"Lamp\"",
-        )
-        .unwrap_err();
-        assert!(error.contains("\"lamp\" is a block already"), "{error}");
     }
 
     #[test]
@@ -454,7 +477,7 @@ mod tests {
         for (text, said) in [
             ("looks.front = {}", "\"front\""),
             ("tier = \"iron\"", "no tool"),
-            ("drops = [{ item = \"coal\" }]", "minecraft:coal"),
+            ("drops = [{ item = \"coal\" }]", "\"coal\""),
             ("[[recipes]]\nmakes = \"lamp\"", "shape"),
             (
                 "[[recipes]]\nmakes = \"lamp\"\nshape = [\"A\"]\nwhere = { B = \"minecraft:coal\" }",
@@ -464,26 +487,14 @@ mod tests {
                 "[items.a]\nname = \"A\"\nusable = true\nfood.hunger = 1",
                 "eating",
             ),
+            (
+                "[items.lamp]\nname = \"Lamp\"",
+                "\"lamp\" is a block already",
+            ),
             ("[commands.Home]", "\"Home\""),
         ] {
-            let error = parse(&format!("{START}{text}")).unwrap_err();
+            let error = parse_toml(&format!("{START}{text}")).unwrap_err();
             assert!(error.contains(said), "{error}");
         }
-    }
-
-    #[test]
-    fn what_the_guide_shows_is_right() {
-        let guide = include_str!("../../../docs/making-mods.md");
-        let examples = guide.split("```toml\n").skip(1);
-        let examples = examples.filter_map(|text| text.split_once("```"));
-        let mut count = 0;
-        for (example, _) in examples {
-            let start = "id = \"shown\"\nname = \"Shown\"\nversion = \"1\"\n";
-            let is_whole = example.starts_with("id = ");
-            let start = if is_whole { "" } else { start };
-            parse(&format!("{start}{example}")).unwrap();
-            count += 1;
-        }
-        assert_eq!(count, 11);
     }
 }

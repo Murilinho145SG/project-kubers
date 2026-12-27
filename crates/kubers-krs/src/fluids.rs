@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
-use crate::manifest::{Manifest, Name, check_languages, is_id};
+use crate::manifest::{Manifest, Name, check_languages, is_id, whole_name};
 use crate::screen::{Area, Color, SlotKind};
 
 /// What a fluid goes in, in a block.
@@ -53,12 +53,8 @@ impl Manifest {
     /// The whole name of a fluid: one without a `:` is the mod's own.
     fn fluid_name(&self, name: &str) -> Result<String, String> {
         match name.strip_prefix('#') {
-            Some(tag) if tag.contains(':') => Ok(format!("#{}", self.full_name(tag)?)),
-            None if self.fluids.contains_key(name) => Ok(format!("{}:{name}", self.id)),
-            None if name.contains(':') => self.full_name(name),
-            _ => Err(format!(
-                "the mod has no fluid \"{name}\"; those of the game are called \"minecraft:lava\""
-            )),
+            Some(tag) => Ok(format!("#{}", whole_name(tag)?)),
+            None => self.found(name, |name| self.fluids.contains_key(name)),
         }
     }
 }
@@ -200,7 +196,7 @@ mod tests {
 
     #[test]
     fn tanks_and_fluids_get_to_the_game() {
-        let manifest = manifest::parse(OILS).expect("it is right");
+        let manifest = manifest::parse_toml(OILS).expect("it is right");
         let tank = &storage(&manifest, &manifest.blocks["pump"])["tanks"][0];
         assert_eq!(tank["takes"], serde_json::json!(["oils:oil", "#c:water"]));
         assert_eq!(tank["kind"], "input");
@@ -216,7 +212,7 @@ mod tests {
             ("[blocks.pump]", "[blocks.oil]", "comes with"),
             ("at = [8, 18]", "at = [170, 18]", "outside"),
         ] {
-            let error = manifest::parse(&OILS.replacen(wrong, by, 1)).expect_err(what);
+            let error = manifest::parse_toml(&OILS.replacen(wrong, by, 1)).expect_err(what);
             assert!(error.contains(what), "{error}");
         }
     }

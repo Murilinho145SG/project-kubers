@@ -1,10 +1,10 @@
-//! What the small world knows of the mod's `mod.toml`.
+//! What the small world knows of all that the mod adds.
 
 use std::collections::BTreeMap;
-use std::path::Path;
-use std::{env, fs};
 
-use toml::{Table, Value};
+use serde_json::Value;
+
+use crate::Registry;
 
 /// All that the mod adds, by whole names.
 #[derive(Default)]
@@ -12,8 +12,6 @@ pub(super) struct Manifest {
     pub(super) blocks: BTreeMap<String, About>,
     pub(super) screens: BTreeMap<String, ScreenAbout>,
     pub(super) mobs: BTreeMap<String, MobAbout>,
-    /// What the mod wants to be asked.
-    pub(super) asks: Vec<String>,
 }
 
 /// A kind of creature.
@@ -59,38 +57,24 @@ pub(super) struct ScreenAbout {
 }
 
 impl Manifest {
-    /// That of the mod that is being tested, which Cargo tells the folder of.
-    pub(super) fn of_this_mod() -> Self {
-        let folder = env::var_os("CARGO_MANIFEST_DIR").unwrap_or_default();
-        match fs::read_to_string(Path::new(&folder).join("mod.toml")) {
-            Ok(manifest) => Self::described(&manifest),
-            Err(_) => Self::described(""),
-        }
-    }
-
-    /// # Panics
-    ///
-    /// Panics when the manifest is none.
-    pub(super) fn described(manifest: &str) -> Self {
-        let manifest: Table = manifest.parse().expect("mod.toml is wrong");
-        let id = manifest.get("id").and_then(Value::as_str).unwrap_or("");
-        let section = |name: &str| entries(manifest.get(name));
-        let mut blocks: BTreeMap<_, _> = section("blocks")
-            .map(|(block, about)| (format!("{id}:{block}"), About::read(id, about)))
-            .collect();
+    pub(super) fn of(game: &Registry) -> Self {
+        let about = &game.about.0;
+        // Those that add nothing of it have no such part.
+        let section = |part: &str| entries(about.get(part));
+        let mut blocks = BTreeMap::new();
         for chest in ["minecraft:chest", "minecraft:barrel"] {
             blocks.insert(chest.to_owned(), About::chest());
         }
-        let asks = manifest.get("asks").and_then(Value::as_array);
-        let asks = asks.into_iter().flatten().filter_map(Value::as_str);
+        for (id, about) in section("blocks") {
+            blocks.insert(id.clone(), About::read(about));
+        }
         Self {
-            asks: asks.map(str::to_owned).collect(),
             blocks,
             screens: section("screens")
                 .map(|(screen, about)| (screen.clone(), ScreenAbout::read(about)))
                 .collect(),
             mobs: section("mobs")
-                .map(|(mob, about)| (format!("{id}:{mob}"), MobAbout::read(about)))
+                .map(|(mob, about)| (mob.clone(), MobAbout::read(about)))
                 .collect(),
         }
     }
@@ -105,31 +89,30 @@ impl MobAbout {
     };
 
     fn read(about: &Value) -> Self {
-        let health = about.get("health").cloned();
+        let health = about.get("health").and_then(Value::as_f64);
         Self {
-            health: health
-                .and_then(|health| health.try_into().ok())
-                .unwrap_or(Self::USUAL.health),
+            #[expect(clippy::cast_possible_truncation, reason = "it was an f32")]
+            health: health.map_or(Self::USUAL.health, |health| health as f32),
             thinks: about.get("thinks").and_then(Value::as_bool) == Some(true),
         }
     }
 }
 
 fn entries(section: Option<&Value>) -> impl Iterator<Item = (&String, &Value)> {
-    section.and_then(Value::as_table).into_iter().flatten()
+    section.and_then(Value::as_object).into_iter().flatten()
 }
 
 fn number(value: Option<&Value>) -> Option<u32> {
-    value?.as_integer()?.try_into().ok()
+    value?.as_u64()?.try_into().ok()
 }
 
 impl About {
-    fn read(id: &str, about: &Value) -> Self {
+    fn read(about: &Value) -> Self {
         let slots: BTreeMap<_, _> = entries(about.get("slots"))
-            .map(|(name, slots)| (name.clone(), SlotsAbout::read(id, slots)))
+            .map(|(name, slots)| (name.clone(), SlotsAbout::read(slots)))
             .collect();
         let tanks: BTreeMap<_, _> = entries(about.get("tanks"))
-            .map(|(name, tank)| (name.clone(), TankAbout::read(id, tank)))
+            .map(|(name, tank)| (name.clone(), TankAbout::read(tank)))
             .collect();
         let screen = about.get("screen").map(ScreenAbout::read);
         Self {
@@ -157,38 +140,31 @@ impl About {
 }
 
 impl SlotsAbout {
-    fn read(id: &str, about: &Value) -> Self {
+    fn read(about: &Value) -> Self {
         let sizes = about.get("size").and_then(Value::as_array);
         let sizes = sizes.into_iter().flatten();
         let count: u32 = sizes.filter_map(|size| number(Some(size))).product();
         Self {
             count: usize::try_from(count).unwrap_or(1),
-            rules: Rules::read(id, about),
+            rules: Rules::read(about),
         }
     }
 }
 
 impl TankAbout {
-    fn read(id: &str, about: &Value) -> Self {
+    fn read(about: &Value) -> Self {
         Self {
             holds: number(about.get("holds")).unwrap_or(0),
-            rules: Rules::read(id, about),
+            rules: Rules::read(about),
         }
     }
 }
 
 impl Rules {
-    fn read(id: &str, about: &Value) -> Self {
+    fn read(about: &Value) -> Self {
         let takes = about.get("takes").and_then(Value::as_array).map(|takes| {
             let names = takes.iter().filter_map(Value::as_str);
-            let full = |name: &str| {
-                if name.contains(':') {
-                    name.to_owned()
-                } else {
-                    format!("{id}:{name}")
-                }
-            };
-            names.map(full).collect()
+            names.map(str::to_owned).collect()
         });
         Self {
             kind: about

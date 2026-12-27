@@ -128,7 +128,7 @@ mod tests {
 
     #[test]
     fn a_screen_is_as_large_as_what_is_on_it() {
-        let manifest = manifest::parse(CRUSHER).expect("it is right");
+        let manifest = manifest::parse_toml(CRUSHER).expect("it is right");
         let shown = all(&manifest).next().expect("it has one");
         let layout = shown.layout(&manifest);
         // The energy goes down to 72, like the slots of a chest, which has the
@@ -158,7 +158,7 @@ mod tests {
             ("[2, 1]", "[2, 0]", "from 1 to 162"),
             ("\"dust\"]", "\"gravel\"]", "gravel"),
         ] {
-            let error = manifest::parse(&CRUSHER.replace(wrong, by)).expect_err(what);
+            let error = manifest::parse_toml(&CRUSHER.replace(wrong, by)).expect_err(what);
             assert!(error.contains(what) && error.contains("crusher"), "{error}");
         }
     }

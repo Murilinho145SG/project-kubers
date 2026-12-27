@@ -11,11 +11,8 @@ use crate::{Place, now, random};
 ///
 /// ```
 /// # use kubers_mod::testing::Game;
-/// # use kubers_mod::Mod;
 /// use kubers_mod::kit::Cooldowns;
-/// # struct Nothing;
-/// # impl Mod for Nothing { fn start() -> Self { Self } }
-/// # let mut game = Game::<Nothing>::new();
+/// # let mut game = Game::new(|_| ());
 /// let mut spells = Cooldowns::default();
 /// assert_eq!(spells.try_use("Ana", 5), Ok(()));
 /// game.pass(20);
@@ -235,24 +232,16 @@ impl<T: AsRef<str> + ?Sized> Paint for T {}
 mod tests {
     use super::{Area, Paint, connected};
     use crate::testing::Game;
-    use crate::{Block, Mod, Place};
-
-    struct Nothing;
-
-    impl Mod for Nothing {
-        fn start() -> Self {
-            Self
-        }
-    }
+    use crate::{Block, Place};
 
     #[test]
     fn a_vein_ends_where_its_ore_does() {
         const ORE: Block = Block::named("minecraft:coal_ore");
-        let _game = Game::<Nothing>::new();
+        let _game = Game::new(|_| ());
         let start = Place { x: 5, y: 10, z: 5 };
         let vein = [start, start.offset(1, 1, 0), start.offset(2, 1, 1)];
         for place in vein.into_iter().chain([start.offset(5, 0, 0)]) {
-            assert_eq!(place.set_block(&ORE), Ok(()));
+            assert_eq!(place.set_block(ORE), Ok(()));
         }
         assert_eq!(connected(start, 64), vein);
         assert_eq!(connected(start, 2), vein[..2]);

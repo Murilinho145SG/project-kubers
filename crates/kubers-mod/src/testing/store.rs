@@ -2,12 +2,13 @@
 
 use std::collections::BTreeMap;
 
-use super::manifest::{About, Manifest, ScreenAbout, SlotsAbout};
-use super::{Game, World, at, host, player, world};
+use super::manifest::{About, ScreenAbout, SlotsAbout};
+use super::{Game, World, at, host, player, tell_block, world};
+use crate::content::BlockEvent;
 use crate::player::EntityId;
 use crate::{
-    Bar, Block, Button, ButtonPress, ContentsChange, Direction, FluidAmount, Item, Mod, Place,
-    Screen, Slots, Stack, Text, WorldError,
+    Bar, Block, Button, Changed, Direction, FluidAmount, Item, Label, Place, ScreenType, Slot,
+    Stack, WorldError, dispatch,
 };
 
 /// Every item has this for the largest stack here.
@@ -110,7 +111,7 @@ fn known(item: &Item) -> Result<(), WorldError> {
 /// all.
 fn all_or_none(
     place: Place,
-    slots: &Slots,
+    slots: &str,
     item: &Item,
     count: u32,
     does: fn(&mut [Option<Stack>], &Item, u32) -> u32,
@@ -119,7 +120,7 @@ fn all_or_none(
     known(item)?;
     world(|world| {
         let (_, held) = world.own(place)?;
-        let there = held.slots.get_mut(slots.id()).ok_or(WorldError::NotYours)?;
+        let there = held.slots.get_mut(slots).ok_or(WorldError::NotYours)?;
         let mut after = there.clone();
         if does(&mut after, item, count) > 0 {
             return Err(failure);
@@ -129,22 +130,17 @@ fn all_or_none(
     })
 }
 
-pub(crate) fn contents(place: Place, slots: &Slots) -> Option<Vec<Option<Stack>>> {
-    world(|world| world.own(place).ok()?.1.slots.get(slots.id()).cloned())
+pub(crate) fn contents(place: Place, slots: &str) -> Option<Vec<Option<Stack>>> {
+    world(|world| world.own(place).ok()?.1.slots.get(slots).cloned())
 }
 
-pub(crate) fn insert(
-    place: Place,
-    slots: &Slots,
-    item: &Item,
-    count: u32,
-) -> Result<(), WorldError> {
+pub(crate) fn insert(place: Place, slots: &str, item: &Item, count: u32) -> Result<(), WorldError> {
     all_or_none(place, slots, item, count, fill, WorldError::NoRoom)
 }
 
 pub(crate) fn extract(
     place: Place,
-    slots: &Slots,
+    slots: &str,
     item: &Item,
     count: u32,
 ) -> Result<(), WorldError> {
@@ -242,22 +238,22 @@ pub(crate) fn offer_energy(place: Place, _: Direction, amount: u32) -> Result<u3
     Ok(charge(place, amount).unwrap_or(0))
 }
 
-pub(crate) fn set_bar(place: Place, bar: &Bar, thousandths: u32) -> Result<(), WorldError> {
+pub(crate) fn set_bar(place: Place, bar: &str, thousandths: u32) -> Result<(), WorldError> {
     on_screen(
         place,
-        |screen| screen.bars.iter().any(|name| name == bar.id()),
+        |screen| screen.bars.iter().any(|name| name == bar),
         |held| {
-            held.bars.insert(bar.id().to_owned(), thousandths);
+            held.bars.insert(bar.to_owned(), thousandths);
         },
     )
 }
 
-pub(crate) fn set_text(place: Place, text: &Text, content: &str) -> Result<(), WorldError> {
+pub(crate) fn set_text(place: Place, text: &str, content: &str) -> Result<(), WorldError> {
     on_screen(
         place,
-        |screen| screen.texts.iter().any(|name| name == text.id()),
+        |screen| screen.texts.iter().any(|name| name == text),
         |held| {
-            held.texts.insert(text.id().to_owned(), content.to_owned());
+            held.texts.insert(text.to_owned(), content.to_owned());
         },
     )
 }
@@ -286,40 +282,32 @@ pub(crate) fn open_block(_: EntityId, place: Place) -> Result<(), WorldError> {
 
 pub(crate) fn open_screen(
     _: EntityId,
-    screen: &Screen,
-    texts: &[(&Text, &str)],
+    screen: &str,
+    texts: &[(&str, String)],
 ) -> Result<(), WorldError> {
     world(|world| {
-        if !world.about.screens.contains_key(screen.id()) {
+        if !world.about.screens.contains_key(screen) {
             return Err(WorldError::NotYours);
         }
-        world.stores.opened.push(screen.id().to_owned());
+        world.stores.opened.push(screen.to_owned());
         world
             .shown
-            .extend(texts.iter().map(|(_, content)| (*content).to_owned()));
+            .extend(texts.iter().map(|(_, content)| content.clone()));
         Ok(())
     })
 }
 
 /// What blocks hold, and screens.
-impl<M: Mod> Game<M> {
-    /// The same as [`new`](Self::new), for a mod with this for its `mod.toml`.
-    /// The other one reads the file that is there.
-    ///
-    /// # Panics
-    ///
-    /// Panics when there is a mistake in it.
-    #[must_use]
-    pub fn with_manifest(manifest: &str) -> Self {
-        Self::open(Manifest::described(manifest))
-    }
-
+impl Game {
     /// The player, or a pipe, puts items in slots of one of the mod's blocks, as
     /// many as fit and may go there. Gives how many that were.
-    pub fn put_in(&mut self, place: Place, slots: &Slots, item: &Item, count: u32) -> u32 {
-        self.by_hand(place, slots, count, |about, slots| {
+    ///
+    /// The slots are a field of the block: `&Press::at(place).unwrap().fruit`.
+    pub fn put_in(&mut self, slots: &Slot, item: impl Into<Item>, count: u32) -> u32 {
+        let item = item.into();
+        by_hand(slots, count, |about, slots| {
             if about.rules.is_for(item.id()) {
-                fill(slots, item, count)
+                fill(slots, &item, count)
             } else {
                 count
             }
@@ -328,32 +316,9 @@ impl<M: Mod> Game<M> {
 
     /// The player, or a pipe, takes items out of slots of one of the mod's
     /// blocks. Gives how many that were.
-    pub fn take_out(&mut self, place: Place, slots: &Slots, item: &Item, count: u32) -> u32 {
-        self.by_hand(place, slots, count, |_, slots| drain(slots, item, count))
-    }
-
-    fn by_hand(
-        &mut self,
-        place: Place,
-        slots: &Slots,
-        count: u32,
-        does: impl FnOnce(&SlotsAbout, &mut [Option<Stack>]) -> u32,
-    ) -> u32 {
-        let moved = world(|world| {
-            let (about, held) = world.own(place).ok()?;
-            let there = held.slots.get_mut(slots.id())?;
-            Some(count - does(about.slots.get(slots.id())?, there))
-        });
-        self.moved(place, moved.unwrap_or(0))
-    }
-
-    /// Has the mod know when something was moved, and gives how much that was.
-    pub(super) fn moved(&mut self, place: Place, much: u32) -> u32 {
-        if much > 0 {
-            let block = at(place);
-            self.made.contents_changed(ContentsChange { block, place });
-        }
-        much
+    pub fn take_out(&mut self, slots: &Slot, item: impl Into<Item>, count: u32) -> u32 {
+        let item = item.into();
+        by_hand(slots, count, |_, slots| drain(slots, &item, count))
     }
 
     /// Cables bring energy to a block, as much as fits.
@@ -361,26 +326,29 @@ impl<M: Mod> Game<M> {
         let _ = charge(place, amount);
     }
 
-    /// The player presses a button on a screen, of a block or not.
-    pub fn press(&mut self, button: &Button, place: Option<Place>) {
-        self.made.button_pressed(ButtonPress {
-            button: button.clone(),
-            place,
-            player: player(),
-        });
+    /// The player presses a button on the screen of a block: one of its fields.
+    pub fn press(&mut self, button: &Button) {
+        dispatch::tell_button(button.of, button.name, player(), button.place);
+    }
+
+    /// The player presses a button on a screen that belongs to no block, by the
+    /// name of its field.
+    pub fn press_on<T: ScreenType>(&mut self, button: &str) {
+        dispatch::tell_button(T::ID, button, player(), None);
     }
 
     /// How full a bar is on the screen of a block, in thousandths.
     #[must_use]
-    pub fn bar(&self, place: Place, bar: &Bar) -> u32 {
-        let shown = world(|world| world.held(place)?.1.bars.get(bar.id()).copied());
+    pub fn bar(&self, bar: &Bar) -> u32 {
+        let shown = world(|world| world.held(bar.place?)?.1.bars.get(bar.name).copied());
         shown.unwrap_or(0)
     }
 
     /// What the mod wrote on the screen of a block.
     #[must_use]
-    pub fn text(&self, place: Place, text: &Text) -> String {
-        world(|world| world.held(place)?.1.texts.get(text.id()).cloned()).unwrap_or_default()
+    pub fn text(&self, label: &Label) -> String {
+        world(|world| world.held(label.place?)?.1.texts.get(label.name).cloned())
+            .unwrap_or_default()
     }
 
     /// What is in any block, a chest or barrel of the game among them.
@@ -399,4 +367,30 @@ impl<M: Mod> Game<M> {
     pub fn opened(&mut self) -> Vec<String> {
         world(|world| std::mem::take(&mut world.stores.opened))
     }
+}
+
+/// Has the mod know when something was moved, and gives how much that was.
+pub(super) fn moved(place: Place, much: u32) -> u32 {
+    if much > 0 {
+        tell_block(BlockEvent::Changed(Changed { place }));
+    }
+    much
+}
+
+/// Does something with some of the slots there are, by hand or by pipe. `does`
+/// gives how many were left over.
+fn by_hand(
+    slots: &Slot,
+    count: u32,
+    does: impl FnOnce(&SlotsAbout, &mut [Option<Stack>]) -> u32,
+) -> u32 {
+    let Some(place) = slots.place else {
+        return 0;
+    };
+    let much = world(|world| {
+        let (about, held) = world.own(place).ok()?;
+        let there = held.slots.get_mut(slots.name)?;
+        Some(count - does(about.slots.get(slots.name)?, there))
+    });
+    moved(place, much.unwrap_or(0))
 }

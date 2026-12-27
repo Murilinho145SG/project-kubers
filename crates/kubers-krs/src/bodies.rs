@@ -121,7 +121,7 @@ pub(crate) fn files(
         if !about.has_box() {
             let [width, height] = body.measures();
             return Err(format!(
-                "\"{mob}\" has a body of its own, so mod.toml has to say how much room it \
+                "\"{mob}\" has a body of its own, so its #[mob] has to say how much room it \
                  takes up: box = [{width:.1}, {height:.1}] would be about right"
             ));
         }
@@ -404,7 +404,7 @@ mod tests {
     }
 
     fn made(toml: &str, body: &Json, motion: Option<&Json>) -> Result<Json, String> {
-        let manifest = manifest::parse(toml).expect("it is right");
+        let manifest = manifest::parse_toml(toml).expect("it is right");
         let mut there = BTreeMap::from([(
             "assets/ducks/bodies/duck.geo.json".to_owned(),
             body.to_string().into_bytes(),

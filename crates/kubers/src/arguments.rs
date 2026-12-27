@@ -83,14 +83,14 @@ pub(crate) struct New {
 
 #[derive(Debug, Args)]
 pub(crate) struct Build {
-    /// The mod's folder, with its `mod.toml`.
+    /// The mod's folder, with its `Cargo.toml`.
     #[arg(default_value = ".")]
     pub(crate) path: PathBuf,
 }
 
 #[derive(Debug, Args)]
 pub(crate) struct Dev {
-    /// The mod's folder, with its `mod.toml`.
+    /// The mod's folder, with its `Cargo.toml`.
     #[arg(default_value = ".")]
     pub(crate) path: PathBuf,
     /// The folder of the instance to try it in.

@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Block, Item, Look, host};
+use crate::{Block, Item, Particle, Result, Sound, host, state};
 
 /// Writes to the game's log, for those who look into the mod.
 pub fn log(text: &str) {
@@ -17,7 +17,7 @@ pub fn log(text: &str) {
 ///
 /// # Panics
 ///
-/// Panics in [`Mod::start`](crate::Mod::start), when there is no world yet.
+/// Panics when the mod is just being started, and there is no world yet.
 pub fn announce(text: &str) {
     host::announce(text);
 }
@@ -240,11 +240,15 @@ impl Place {
     /// # Errors
     ///
     /// Fails when there is no such block, or the place is out of reach.
-    pub fn set_block(self, block: &Block) -> Result<(), WorldError> {
-        host::set_block(self, block)
+    pub fn set_block(self, block: impl Into<Block>) -> Result {
+        let block = block.into();
+        host::set_block(self, &block)?;
+        // Whatever was remembered here was of another one.
+        state::forget_block(self);
+        Ok(())
     }
 
-    /// Has [`Mod::block_timer`](crate::Mod::block_timer) called for the block
+    /// Has [`BlockEvents::tick`](crate::BlockEvents::tick) called for the block
     /// here, which must be one of the mod's, when so much time has passed. The
     /// game counts in ticks: 20 are a second. That is kept with the world, and
     /// forgotten when another block takes the place. A block that is waiting
@@ -253,38 +257,22 @@ impl Place {
     /// # Errors
     ///
     /// Fails when the block is not the mod's, or the place is out of reach.
-    pub fn wake_after(self, ticks: u32) -> Result<(), WorldError> {
+    pub fn wake_after(self, ticks: u32) -> Result {
         host::wake_after(self, ticks)
     }
 
     /// Plays a sound here for all who are near, such as
-    /// `minecraft:block.bell.use`.
+    /// [`sounds::BLOCK_BELL_USE`](crate::sounds::BLOCK_BELL_USE).
     ///
     /// # Errors
     ///
     /// Fails when there is no such sound, or the place is out of reach.
-    pub fn play_sound(self, sound: &str) -> Result<(), WorldError> {
-        host::play_sound(self, sound)
-    }
-
-    /// How the block here looks, or `None` when it is not one with looks.
-    #[must_use]
-    pub fn look(self) -> Option<Look> {
-        host::look_at(self)
-    }
-
-    /// Has the block here look another way. It stays the same block: it goes on
-    /// waiting, and keeps its front.
-    ///
-    /// # Errors
-    ///
-    /// Fails when the block has no such look, or the place is out of reach.
-    pub fn set_look(self, look: &Look) -> Result<(), WorldError> {
-        host::set_look(self, look)
+    pub fn play_sound(self, sound: impl Into<Sound>) -> Result {
+        host::play_sound(self, sound.into().id())
     }
 
     /// Where the front of the block here is, or `None` when it has none. That is
-    /// for the mod's own blocks, with `front = true` in `mod.toml`, and those of
+    /// for the mod's own blocks, with `front` in their `#[block]`, and those of
     /// the game and others that turn the same way.
     #[must_use]
     pub fn front(self) -> Option<Direction> {
@@ -309,7 +297,7 @@ impl Place {
     /// # Errors
     ///
     /// Fails when the place is out of reach.
-    pub fn break_block(self, drops: bool) -> Result<(), WorldError> {
+    pub fn break_block(self, drops: bool) -> Result {
         host::break_block(self, drops)
     }
 
@@ -319,19 +307,19 @@ impl Place {
     ///
     /// Fails when there is no such item, it is too many, or the place is out of
     /// reach.
-    pub fn drop_item(self, item: &Item, count: u32) -> Result<(), WorldError> {
-        host::drop_item(self, item, count)
+    pub fn drop_item(self, item: impl Into<Item>, count: u32) -> Result {
+        host::drop_item(self, &item.into(), count)
     }
 
     /// Shows so many particles around the middle of this place, such as
-    /// `minecraft:happy_villager`. Not for those kinds that need to be told
+    /// [`particles::HAPPY_VILLAGER`](crate::particles::HAPPY_VILLAGER). Not for those kinds that need to be told
     /// more, such as a color.
     ///
     /// # Errors
     ///
     /// Fails when there are none of that kind, or the place is out of reach.
-    pub fn particles(self, kind: &str, count: u32) -> Result<(), WorldError> {
-        host::particles(self, kind, count)
+    pub fn particles(self, kind: impl Into<Particle>, count: u32) -> Result {
+        host::particles(self, kind.into().id(), count)
     }
 
     /// Sets off an explosion here. TNT has a power of 4. More than 16 is taken
@@ -340,7 +328,7 @@ impl Place {
     /// # Errors
     ///
     /// Fails when the place is out of reach.
-    pub fn explode(self, power: f32) -> Result<(), WorldError> {
+    pub fn explode(self, power: f32) -> Result {
         host::explode(self, power.clamp(0.0, 16.0))
     }
 }

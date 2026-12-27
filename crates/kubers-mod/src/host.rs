@@ -14,10 +14,7 @@ mod game {
 
     use crate::player::EntityId;
     use crate::wire::{Reader, Writer};
-    use crate::{
-        Bar, Block, Direction, Item, Look, Mob, MobKind, Place, Player, Screen, Slots, Stack, Text,
-        WorldError,
-    };
+    use crate::{Block, Direction, Item, Mob, MobKind, Place, Player, Stack, WorldError};
 
     macro_rules! calls {
         ($($name:ident)*) => {
@@ -182,12 +179,12 @@ mod game {
         Writer::default().place(place)
     }
 
-    pub(crate) fn look_at(place: Place) -> Option<Look> {
-        text(look_at_(at(place))).map(Look::from)
+    pub(crate) fn look_at(place: Place) -> Option<String> {
+        text(look_at_(at(place)))
     }
 
-    pub(crate) fn set_look(place: Place, look: &Look) -> Result<(), WorldError> {
-        WorldError::check(set_look_(at(place).text(look.id())))
+    pub(crate) fn set_look(place: Place, look: &str) -> Result<(), WorldError> {
+        WorldError::check(set_look_(at(place).text(look)))
     }
 
     pub(crate) fn front(place: Place) -> Option<Direction> {
@@ -260,8 +257,8 @@ mod game {
         experience_(to(player).number(whole(points)));
     }
 
-    pub(crate) fn contents(place: Place, slots: &Slots) -> Option<Vec<Option<Stack>>> {
-        let bytes = reply(contents_(at(place).text(slots.id())))?;
+    pub(crate) fn contents(place: Place, slots: &str) -> Option<Vec<Option<Stack>>> {
+        let bytes = reply(contents_(at(place).text(slots)))?;
         let mut stacks = Reader(&bytes);
         let stack = || {
             let item = stacks.text()?;
@@ -276,21 +273,21 @@ mod game {
 
     pub(crate) fn insert(
         place: Place,
-        slots: &Slots,
+        slots: &str,
         item: &Item,
         count: u32,
     ) -> Result<(), WorldError> {
-        let request = at(place).text(slots.id()).text(item.id());
+        let request = at(place).text(slots).text(item.id());
         WorldError::check(insert_(request.number(whole(count))))
     }
 
     pub(crate) fn extract(
         place: Place,
-        slots: &Slots,
+        slots: &str,
         item: &Item,
         count: u32,
     ) -> Result<(), WorldError> {
-        let request = at(place).text(slots.id()).text(item.id());
+        let request = at(place).text(slots).text(item.id());
         WorldError::check(extract_(request.number(whole(count))))
     }
 
@@ -335,14 +332,12 @@ mod game {
         WorldError::check_amount(offer_energy_(request.number(whole(amount))))
     }
 
-    pub(crate) fn set_bar(place: Place, bar: &Bar, thousandths: u32) -> Result<(), WorldError> {
-        WorldError::check(set_bar_(
-            at(place).text(bar.id()).number(whole(thousandths)),
-        ))
+    pub(crate) fn set_bar(place: Place, bar: &str, thousandths: u32) -> Result<(), WorldError> {
+        WorldError::check(set_bar_(at(place).text(bar).number(whole(thousandths))))
     }
 
-    pub(crate) fn set_text(place: Place, text: &Text, content: &str) -> Result<(), WorldError> {
-        WorldError::check(set_text_(at(place).text(text.id()).text(content)))
+    pub(crate) fn set_text(place: Place, text: &str, content: &str) -> Result<(), WorldError> {
+        WorldError::check(set_text_(at(place).text(text).text(content)))
     }
 
     pub(crate) fn open_block(player: EntityId, place: Place) -> Result<(), WorldError> {
@@ -351,13 +346,13 @@ mod game {
 
     pub(crate) fn open_screen(
         player: EntityId,
-        screen: &Screen,
-        texts: &[(&Text, &str)],
+        screen: &str,
+        texts: &[(&str, String)],
     ) -> Result<(), WorldError> {
         let many = i32::try_from(texts.len()).unwrap_or(i32::MAX);
-        let request = to(player).text(screen.id()).number(many);
+        let request = to(player).text(screen).number(many);
         let request = texts.iter().fold(request, |request, (text, content)| {
-            request.text(text.id()).text(content)
+            request.text(text).text(content)
         });
         WorldError::check(open_screen_(request))
     }

@@ -2,7 +2,7 @@
 //! that is written in Java.
 
 use crate::wire::{Reader, Writer};
-use crate::{Block, Hook, Mob, Mod, Place, Player, Stack, host};
+use crate::{Block, Mob, Place, Player, Stack, dispatch, host};
 
 /// Something that a method takes or gives, as far as mods can deal with it.
 #[derive(Debug, Clone, PartialEq)]
@@ -32,54 +32,58 @@ pub enum Value {
     Other(String),
 }
 
-/// A method being called that the mod has a hook in.
+/// A method being called that the mod has a hook in: see
+/// [`Registry::hook`](crate::Registry::hook).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct HookCall {
-    /// Which of the mod's hooks it is.
-    pub hook: Hook,
     /// What the method belongs to, such as the creature that does something. It is
     /// [`Value::Nothing`] for a static one.
     pub this: Value,
-    /// What the method takes, in order.
+    /// What the method takes, in order. A hook at its start may change it. What is
+    /// to stay as it was is left alone.
     pub takes: Vec<Value>,
     /// What the method is about to give, for hooks at its end.
     pub gives: Option<Value>,
+    pub(crate) answer: Option<Value>,
 }
 
-/// What is to come of a [`HookCall`].
-#[derive(Debug, Clone, PartialEq)]
-pub enum HookAnswer {
-    /// All goes on as if there was no hook.
-    GoOn,
-    /// The method gives this. At its start, it does nothing else then.
-    Give(Value),
-    /// The method takes these instead, for hooks at its start. What is to stay as
-    /// it was goes along unchanged.
-    Take(Vec<Value>),
+impl HookCall {
+    /// Has the method give this. At its start, it does nothing else then.
+    pub fn give(&mut self, value: impl Into<Value>) {
+        self.answer = Some(value.into());
+    }
+
+    /// Has the method do nothing, for those that give nothing.
+    pub fn cancel(&mut self) {
+        self.answer = Some(Value::Nothing);
+    }
 }
 
 /// Asks the mod, and gives whether it left an answer.
-pub(crate) fn ask(made: &mut impl Mod, about: &mut Reader<'_>) -> Option<bool> {
-    let hook = about.text()?.into();
+pub(crate) fn ask(about: &mut Reader<'_>) -> Option<bool> {
+    let hook = about.text()?;
     let this = about.value()?;
     let many = about.number()?;
-    let takes = (0..many).map(|_| about.value()).collect::<Option<_>>()?;
+    let takes: Vec<_> = (0..many).map(|_| about.value()).collect::<Option<_>>()?;
     let gives = match about.number()? {
         0 => None,
         _ => Some(about.value()?),
     };
-    let answer = made.hooked(HookCall {
-        hook,
+    let ask = dispatch::handlers().hooks.get(&hook).cloned()?;
+    let before = takes.clone();
+    let mut call = HookCall {
         this,
         takes,
         gives,
-    });
+        answer: None,
+    };
+    ask(&mut call);
     // How many, or -1 for what the method gives.
-    let (many, values) = match answer {
-        HookAnswer::GoOn => return Some(false),
-        HookAnswer::Give(value) => (-1, vec![value]),
-        HookAnswer::Take(values) => (i32::try_from(values.len()).ok()?, values),
+    let (many, values) = match call.answer {
+        Some(value) => (-1, vec![value]),
+        None if call.takes == before => return Some(false),
+        None => (i32::try_from(call.takes.len()).ok()?, call.takes),
     };
     let answer = Writer::default().number(many);
     host::answer(values.iter().fold(answer, Writer::value));

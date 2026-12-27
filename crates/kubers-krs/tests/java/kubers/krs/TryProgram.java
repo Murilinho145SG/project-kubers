@@ -259,6 +259,7 @@ public final class TryProgram {
         use(program, 0, 9);
         use(program, 0, 2);
         use(program, 1, 0);
+        use(program, 0, 10);
         use(program, 0, 3);
         System.out.println("interrupted: " + Thread.interrupted());
         use(program, 1, 0);
@@ -267,7 +268,7 @@ public final class TryProgram {
         World.Place place = new World.Place(-1, 5, 70000);
         tell(program, Event.blockPlaced("tryout:box", place, PLAYER));
         tell(program, Event.blockBroken("tryout:box", place, PLAYER));
-        tell(program, Event.blockTimer("tryout:box", place));
+        tell(program, Event.blockTimer("tryout:clock", place));
         tell(program, Event.itemUsed("tryout:rod", PLAYER, place));
         tell(program, Event.itemUsed("tryout:rod", PLAYER, null));
         use(program, 1, 5);
@@ -275,6 +276,7 @@ public final class TryProgram {
         tell(program, Event.blockSteppedOn("tryout:box", place, PLAYER));
         tell(program, Event.blockUpdated("tryout:box", place));
         tell(program, Event.commandUsed("home", "of Zoë", PLAYER));
+        tell(program, Event.commandUsed("fail", "", PLAYER));
         tell(program, Event.playerJoined(PLAYER));
         tell(program, Event.mobKilled("minecraft:zombie", place, PLAYER));
         tell(program, Event.everySecond());
@@ -283,11 +285,14 @@ public final class TryProgram {
         tell(program, Event.buttonPressed("tryout:box", "go", PLAYER, place));
         tell(program, Event.buttonPressed("shop", "buy", PLAYER, null));
         tell(program, Event.contentsChanged("tryout:box", place));
-        tell(program, Event.mobUsed(TryParts.PIG, place, PLAYER));
-        tell(program, Event.mobHurt(TryParts.PIG, place, 1.5F, PLAYER));
-        tell(program, Event.mobHurt(TryParts.PIG, place, 2, null));
-        tell(program, Event.mobDied(TryParts.PIG, place));
-        tell(program, Event.mobThinks(TryParts.PIG, place));
+        tell(program, Event.mobUsed(TryParts.IMP, place, PLAYER));
+        tell(program, Event.mobUsed(TryParts.IMP, place, PLAYER));
+        tell(program, Event.mobHurt(TryParts.IMP, place, 1.5F, PLAYER));
+        tell(program, Event.mobHurt(TryParts.IMP, place, 2, null));
+        tell(program, Event.mobThinks(TryParts.IMP, place));
+        tell(program, Event.mobDied(TryParts.IMP, place));
+        tell(program, Event.mobGone(TryParts.IMP));
+        tell(program, Event.mobUsed(TryParts.IMP, place, PLAYER));
         tell(program, Event.itemHit("tryout:rod", TryParts.PIG, place, 3, PLAYER));
         tell(program, Event.itemMined("tryout:rod", "minecraft:dirt", place, PLAYER));
 
@@ -306,7 +311,7 @@ public final class TryProgram {
         System.out.println("goes on: " + (harm == null));
         System.out.println("says " + ask(program, Event.chat("Olá", PLAYER)).text());
         System.out.println("silent: " + ask(program, Event.chat("", PLAYER)).isEmpty());
-        TryParts.values(program, WORLD);
+        TryParts.values(program, WORLD, arguments);
 
         System.out.println("saved " + new String(program.save(), StandardCharsets.UTF_8));
         use(program, 1, 0);
@@ -315,6 +320,7 @@ public final class TryProgram {
         use(program, 1, 0);
         program.replace(code);
         use(program, 1, 0);
+        tell(program, Event.blockGone("tryout:box", new World.Place(1, 0, 0)));
         try {
             program.replace(new byte[] {1, 2, 3});
         } catch (Failure failure) {

@@ -160,10 +160,10 @@ impl Mob {
         }
         if let Some(room) = self.room {
             if !self.has_own_body() {
-                return Err("only a body = \"own\" has a box; size makes others larger".to_owned());
+                return Err("only a body = Own has a room; size makes others larger".to_owned());
             }
             if room.iter().any(|side| !(0.1..=16.0).contains(side)) {
-                return Err("the sides of a box go from 0.1 to 16".to_owned());
+                return Err("the sides of its room go from 0.1 to 16".to_owned());
             }
         }
         if let Some(food) = &self.food {
@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn creatures_have_what_the_game_wants_of_them() {
-        let manifest = manifest::parse(IMPS).expect("it is right");
+        let manifest = manifest::parse_toml(IMPS).expect("it is right");
         let files = files(&manifest, |_| false);
         let spawner = &files["data/imps/neoforge/biome_modifier/imp_spawns.json"]["spawners"];
         assert_eq!(
@@ -313,9 +313,9 @@ mod tests {
             ("damage = 3", "food = \"minecraft:coal\"", "animals"),
             ("[1, 3]", "[3, 1]", "group"),
             ("#minecraft:is_nether", "nether", "minecraft:desert"),
-            ("minecraft:coal\", count", "coal\", count", "minecraft:coal"),
+            ("minecraft:coal\", count", "coal\", count", "\"coal\""),
         ] {
-            let error = manifest::parse(&IMPS.replacen(wrong, by, 1)).expect_err(what);
+            let error = manifest::parse_toml(&IMPS.replacen(wrong, by, 1)).expect_err(what);
             assert!(error.contains(what), "{error}");
         }
     }

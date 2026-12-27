@@ -150,7 +150,7 @@ pub(crate) fn check(manifest: &Manifest) -> Result<(), String> {
         let of = name.split_once(':').map(|(of, _)| of);
         if of.is_none_or(|of| of == manifest.id) {
             return Err(format!(
-                "\"{name}\" is the mod's own, so it is told where the mod adds it, not in [changes]"
+                "\"{name}\" is the mod's own, so what it is like is told at its struct, not with game.change"
             ));
         }
     }
@@ -221,7 +221,7 @@ mod tests {
 
     #[test]
     fn what_others_have_is_changed() {
-        let manifest = manifest::parse(HARD).expect("it is right");
+        let manifest = manifest::parse_toml(HARD).expect("it is right");
         let files = files(&manifest);
         let zombie = &files["data/minecraft/loot_table/entities/zombie.json"];
         assert_eq!(zombie["pools"][0]["entries"][0]["name"], "minecraft:bone");
@@ -238,17 +238,12 @@ mod tests {
     #[test]
     fn what_cannot_be_changed_so_is_said() {
         for (wrong, by, what) in [
-            (
-                "minecraft:ender_pearl",
-                "ender_pearl",
-                "minecraft:ender_pearl",
-            ),
-            ("minecraft:ender_pearl", "hard:pearl", "own"),
+            ("minecraft:ender_pearl", "pearl", "\"pearl\""),
             ("stack = 64", "stack = 100", "99"),
             ("health = 60", "health = 0", "minecraft:zombie"),
             ("[\"break\"", "[\"brake\"", "brake"),
         ] {
-            let error = manifest::parse(&HARD.replacen(wrong, by, 1)).expect_err(what);
+            let error = manifest::parse_toml(&HARD.replacen(wrong, by, 1)).expect_err(what);
             assert!(error.contains(what), "{error}");
         }
     }

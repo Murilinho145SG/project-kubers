@@ -351,8 +351,12 @@ new one with `javap`.
 `kubers-krs` makes each `.krs` file a jar that NeoForge loads, and brings a mod that
 runs their programs:
 
-- What a mod adds is told in its `mod.toml`, not by its program. So kubers knows it
-  without running anything, and the blocks stay in the world when the program fails.
+- All that a mod adds, its `start` function says, in Rust. Authors have nothing to fill
+  in beside it: no manifest, no names that the compiler does not check.
+- `kubers build` calls `start` once, in wasmi, and writes what it says into the `.krs` as
+  `mod.json` (`describe.rs`; the other half is `registry.rs` in `kubers-mod`). So kubers
+  knows it without running anything of a mod, and the blocks stay in the world when the
+  program fails.
 - A program reaches only what `World.java` offers. It and `kubers-mod` are two halves
   of one thing: `Wire`, `Event` and `Calls` are in both.
 - Mods that are out there must go on working. New calls, new kinds of events, and more
@@ -365,8 +369,14 @@ runs their programs:
 - `templates/` has what `kubers new` makes, and the first thing that authors read.
   Their tests run with kubers' own. So does the code in `docs/making-mods.md`, which
   tells all that mods can do: what is added is added there too.
-- What needs no program goes in `mod.toml`: `looks.rs`, `data.rs`, `gear.rs`,
-  `ground.rs`, `mobs.rs`, `bodies.rs`, `fluids.rs` and `changes.rs` make the game's own files of it. What authors wrote themselves comes before that.
+- What a thing is like stands in the brackets of its struct: each setting is a method in
+  `settings.rs` of `kubers-mod`, and `kubers-mod-macros` only turns brackets into calls.
+  `looks.rs`, `data.rs`, `gear.rs`, `ground.rs`, `mobs.rs`, `bodies.rs`, `fluids.rs` and
+  `changes.rs` here make the game's own files of it. What authors wrote themselves comes
+  before that.
+- The names of the game's own things are in `names/` of `kubers-mod`, and become
+  constants. They are those of one version of Minecraft.
+- What is wrong with a mod is worded the way its author writes it, not as in `mod.json`.
 - What many mods need and the game has nothing to do with goes in `kit.rs`.
 - What a mod does can bring about more for it to know, such as its explosion killing
   a monster. That waits in `Turns` until the end of the tick: a program is never
@@ -377,15 +387,17 @@ runs their programs:
 - Hooks sit around a whole method, after all mixins. `MethodHooks` moves what the method
   did to another one beside it and writes the stack frames itself. The agent for it is
   only there when a mod has hooks, so that otherwise no class of the game is touched.
-- What `[changes]` does to the numbers of blocks is written to fields that
+- What `game.change` does to the numbers of blocks is written to fields that
   `accesstransformer.cfg` opens. All else goes through NeoForge's events and files.
 - The time limit does not interrupt the game's own code, only programs.
 - A program that fails or takes too long is stopped and starts afresh. The game goes
   on, and the player is told which mod it was.
 - Programs run on the server's side alone, one call at a time.
-- What a mod remembers is what `Mod::save` gives. It is in `kubers/<id>.dat` in the
-  world's folder, and goes to a new version of the program too. What a program
-  refuses to load is not written over.
+- What a mod remembers are the fields of its blocks and creatures, and each `Saved`. It
+  is in `kubers/<id>.dat` in the world's folder, and goes to a new version of the program
+  too. What a program refuses to load is not written over.
+- The game tells when a block or a creature is gone for good (`blockGone`, `mobGone`),
+  whatever did it. Only then are its fields forgotten.
 - `kubers dev` builds a mod into the mods folder and into `.kubers/krs/reload`, and
   then writes `changed.txt` there. The game looks for that, so neither waits for the
   other. Opening the game empties the folder, for the mods folder has it all.

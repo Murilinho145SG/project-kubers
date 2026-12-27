@@ -6,9 +6,10 @@ use std::mem;
 use super::host::check;
 use super::manifest::MobAbout;
 use super::{Game, PLAYER, World, player, world};
+use crate::content::{ItemEvent, MobEvent};
 use crate::player::EntityId;
 use crate::{
-    ItemHit, Mob, MobDeath, MobHurt, MobKill, MobKind, MobThink, MobUse, Mod, Place, WorldError,
+    Died, Hit, Killed, Mob, MobHurt, MobKind, MobUsed, Place, Think, WorldError, dispatch, state,
 };
 
 /// One that is there.
@@ -25,7 +26,7 @@ struct Here {
 /// What came of something, for the mod to be told of.
 enum Happened {
     Hurt(MobHurt),
-    Died(MobDeath),
+    Died(Died),
 }
 
 #[derive(Default)]
@@ -55,7 +56,7 @@ impl World {
         // Only the mod's own tell it.
         if self.about.mobs.contains_key(mob.kind().id()) {
             self.mobs.happened.push(if is_dead {
-                Happened::Died(MobDeath { mob, place })
+                Happened::Died(Died { mob, place })
             } else {
                 Happened::Hurt(MobHurt {
                     mob,
@@ -167,15 +168,16 @@ pub(crate) fn remove_mob(mob: EntityId) -> Result<(), WorldError> {
 
 /// Creatures. [`Place::summon`] brings one. They stay where they are put, and
 /// what the mod does to them it gets to know when the next tick has passed.
-impl<M: Mod> Game<M> {
+impl Game {
     /// The player uses a creature. Gives whether the mod did anything.
     pub fn use_mob(&mut self, mob: &Mob) -> bool {
         mob.place().is_some_and(|place| {
-            self.made.mob_used(MobUse {
+            let used = MobUsed {
                 mob: mob.clone(),
                 place,
                 player: player(),
-            })
+            };
+            dispatch::tell_mob(mob, MobEvent::Used(used))
         })
     }
 
@@ -190,22 +192,22 @@ impl<M: Mod> Game<M> {
             .held()
             .filter(|item| !item.id().starts_with("minecraft:"));
         if let (Some(item), Some(half_hearts)) = (own, lost) {
-            self.made.item_hit(ItemHit {
-                item,
+            let hit = Hit {
                 mob: mob.clone(),
                 place,
                 half_hearts,
                 player: player(),
-            });
+            };
+            dispatch::tell_item(item.id(), ItemEvent::Hit(hit));
         }
         if mob.place().is_none() {
-            self.made.mob_killed(MobKill {
-                mob: mob.kind().to_string(),
+            dispatch::handlers().raise(&mut Killed {
+                mob: mob.kind().clone(),
                 place,
                 player: player(),
             });
         }
-        self.tell_of_mobs();
+        tell();
     }
 
     /// Whether the mod has a creature go for the player.
@@ -225,27 +227,35 @@ impl<M: Mod> Game<M> {
     pub fn played(&mut self, mob: &Mob) -> Vec<String> {
         with(mob.id, |here| mem::take(&mut here.played)).unwrap_or_default()
     }
+}
 
-    pub(super) fn mobs_think(&mut self) {
-        let thinking: Vec<_> = world(|world| {
-            let here = world.mobs.here.values();
-            here.filter(|here| world.about(here.mob.kind()).thinks)
-                .map(|here| here.mob.clone())
-                .collect()
-        });
-        for mob in thinking {
-            // One may have done away with another.
-            if let Some(place) = mob.place() {
-                self.made.mob_thinks(MobThink { mob, place });
-            }
+/// Has all creatures of the mod think that do so.
+pub(super) fn think() {
+    let thinking: Vec<_> = world(|world| {
+        let here = world.mobs.here.values();
+        here.filter(|here| world.about(here.mob.kind()).thinks)
+            .map(|here| here.mob.clone())
+            .collect()
+    });
+    for mob in thinking {
+        // One may have done away with another.
+        if let Some(place) = mob.place() {
+            dispatch::tell_mob(&mob.clone(), MobEvent::Think(Think { mob, place }));
         }
     }
+}
 
-    pub(super) fn tell_of_mobs(&mut self) {
-        for happened in world(|world| mem::take(&mut world.mobs.happened)) {
-            match happened {
-                Happened::Hurt(hurt) => self.made.mob_hurt(hurt),
-                Happened::Died(died) => self.made.mob_died(died),
+/// Has the mod know what happened to creatures.
+pub(super) fn tell() {
+    for happened in world(|world| mem::take(&mut world.mobs.happened)) {
+        match happened {
+            Happened::Hurt(hurt) => {
+                dispatch::tell_mob(&hurt.mob.clone(), MobEvent::Hurt(hurt));
+            }
+            Happened::Died(died) => {
+                let mob = died.mob.clone();
+                dispatch::tell_mob(&mob, MobEvent::Died(died));
+                state::forget_mob(&mob);
             }
         }
     }

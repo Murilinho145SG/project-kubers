@@ -2,8 +2,9 @@
 
 use super::manifest::TankAbout;
 use super::store::Held;
+use super::store::moved;
 use super::{Game, world};
-use crate::{Direction, Fluid, FluidAmount, Mod, Place, Tank, WorldError};
+use crate::{Direction, Fluid, FluidAmount, Place, Tank, WorldError};
 
 impl Held {
     /// How much of a fluid still goes in a tank.
@@ -55,42 +56,42 @@ fn known(fluid: &Fluid) -> Result<(), WorldError> {
     is_known.then_some(()).ok_or(WorldError::UnknownName)
 }
 
-pub(crate) fn fluid(place: Place, tank: &Tank) -> Option<FluidAmount> {
-    world(|world| world.own(place).ok()?.1.tanks.get(tank.id()).cloned())
+pub(crate) fn fluid(place: Place, tank: &str) -> Option<FluidAmount> {
+    world(|world| world.own(place).ok()?.1.tanks.get(tank).cloned())
 }
 
 pub(crate) fn add_fluid(
     place: Place,
-    tank: &Tank,
+    tank: &str,
     fluid: &Fluid,
     amount: u32,
 ) -> Result<(), WorldError> {
     known(fluid)?;
     world(|world| {
         let (about, held) = world.own(place)?;
-        let about = about.tanks.get(tank.id()).ok_or(WorldError::NotYours)?;
-        if held.room(tank.id(), about, fluid) < amount {
+        let about = about.tanks.get(tank).ok_or(WorldError::NotYours)?;
+        if held.room(tank, about, fluid) < amount {
             return Err(WorldError::NoRoom);
         }
-        held.pour(tank.id(), about, fluid, amount);
+        held.pour(tank, about, fluid, amount);
         Ok(())
     })
 }
 
 pub(crate) fn use_fluid(
     place: Place,
-    tank: &Tank,
+    tank: &str,
     fluid: &Fluid,
     amount: u32,
 ) -> Result<(), WorldError> {
     known(fluid)?;
     world(|world| {
         let (about, held) = world.own(place)?;
-        about.tanks.get(tank.id()).ok_or(WorldError::NotYours)?;
-        if held.there(tank.id(), fluid) < amount {
+        about.tanks.get(tank).ok_or(WorldError::NotYours)?;
+        if held.there(tank, fluid) < amount {
             return Err(WorldError::NotEnough);
         }
-        held.draw(tank.id(), fluid, amount);
+        held.draw(tank, fluid, amount);
         Ok(())
     })
 }
@@ -144,69 +145,37 @@ pub(crate) fn request_fluid(
 }
 
 /// Fluids.
-impl<M: Mod> Game<M> {
+impl Game {
     /// The player with buckets, or a pipe, puts a fluid in a tank of one of the
     /// mod's blocks, as much as fits and may go there. Gives how much that was,
     /// in thousandths of a [`BUCKET`](crate::BUCKET).
-    pub fn pour(&mut self, place: Place, tank: &Tank, fluid: &Fluid, amount: u32) -> u32 {
-        let poured = world(|world| {
-            let (about, held) = world.own(place).ok()?;
-            let about = about.tanks.get(tank.id())?;
-            let may = about.rules.is_for(fluid.id());
-            may.then(|| held.pour(tank.id(), about, fluid, amount))
-        });
-        self.moved(place, poured.unwrap_or(0))
+    pub fn pour(&mut self, tank: &Tank, fluid: impl Into<Fluid>, amount: u32) -> u32 {
+        let fluid = fluid.into();
+        move_fluid(tank, |held, about| {
+            if about.rules.is_for(fluid.id()) {
+                held.pour(tank.name, about, &fluid, amount)
+            } else {
+                0
+            }
+        })
     }
 
     /// The player with buckets, or a pipe, takes a fluid out of a tank of one of
     /// the mod's blocks. Gives how much that was.
-    pub fn draw(&mut self, place: Place, tank: &Tank, fluid: &Fluid, amount: u32) -> u32 {
-        let drawn = world(|world| {
-            let (_, held) = world.own(place).ok()?;
-            Some(held.draw(tank.id(), fluid, amount))
-        });
-        self.moved(place, drawn.unwrap_or(0))
+    pub fn draw(&mut self, tank: &Tank, fluid: impl Into<Fluid>, amount: u32) -> u32 {
+        let fluid = fluid.into();
+        move_fluid(tank, |held, _| held.draw(tank.name, &fluid, amount))
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::Game;
-    use crate::{BUCKET, Block, ContentsChange, Fluid, Mod, Place, Tank, WorldError};
-
-    const FUEL: Tank = Tank::named("fuel");
-
-    struct Pumps(u32);
-
-    impl Mod for Pumps {
-        fn start() -> Self {
-            Self(0)
-        }
-
-        fn contents_changed(&mut self, _: ContentsChange) {
-            self.0 += 1;
-        }
-    }
-
-    #[test]
-    fn a_tank_holds_one_fluid_that_it_takes() {
-        let mut game = Game::<Pumps>::with_manifest(
-            "id = \"pumps\"\n[blocks.pump]\n\
-             tanks.fuel = { at = [8, 8], holds = 2500, takes = [\"minecraft:lava\"] }",
-        );
-        let place = Place { x: 0, y: 64, z: 0 };
-        game.place_block(place, &Block::named("pumps:pump"));
-        assert_eq!(game.pour(place, &FUEL, &Fluid::WATER, BUCKET), 0);
-        assert_eq!(game.pour(place, &FUEL, &Fluid::LAVA, 3 * BUCKET), 2500);
-        assert_eq!(game.made().0, 1);
-        assert_eq!(
-            place.add_fluid(&FUEL, &Fluid::LAVA, 1),
-            Err(WorldError::NoRoom)
-        );
-        assert_eq!(place.use_fluid(&FUEL, &Fluid::LAVA, 2500), Ok(()));
-        assert_eq!(place.fluid(&FUEL), None);
-        // The mod itself may put in what players may not.
-        assert_eq!(place.add_fluid(&FUEL, &Fluid::WATER, 10), Ok(()));
-        assert_eq!(game.draw(place, &FUEL, &Fluid::WATER, BUCKET), 10);
-    }
+/// Does something with one of the tanks there are, by hand or by pipe.
+fn move_fluid(tank: &Tank, does: impl FnOnce(&mut Held, &TankAbout) -> u32) -> u32 {
+    let Some(place) = tank.place else {
+        return 0;
+    };
+    let much = world(|world| {
+        let (about, held) = world.own(place).ok()?;
+        Some(does(held, about.tanks.get(tank.name)?))
+    });
+    moved(place, much.unwrap_or(0))
 }

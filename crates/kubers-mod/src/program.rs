@@ -1,62 +1,9 @@
-//! The mod as the program that the game runs. The other half is `Running.java`
-//! in `kubers-krs`.
+//! The mod as the program that the game runs, and that `kubers build` asks what
+//! there is in it. The other half is `Running.java` in `kubers-krs`.
 
 use std::cell::RefCell;
 
-use crate::{Mod, event, host};
-
-/// Makes a type the mod that the game runs. Goes in the crate's root, once.
-#[macro_export]
-macro_rules! register {
-    ($mod:ty) => {
-        ::std::thread_local! {
-            static KUBERS_MOD: ::std::cell::RefCell<::std::option::Option<$mod>> =
-                const { ::std::cell::RefCell::new(::std::option::Option::None) };
-        }
-
-        #[unsafe(no_mangle)]
-        extern "C" fn kubers_revision() -> i32 {
-            $crate::REVISION
-        }
-
-        #[unsafe(no_mangle)]
-        extern "C" fn kubers_start() {
-            $crate::report_panics();
-            let made = <$mod as $crate::Mod>::start();
-            KUBERS_MOD.set(::std::option::Option::Some(made));
-        }
-
-        #[unsafe(no_mangle)]
-        extern "C" fn kubers_buffer(length: i32) -> *mut u8 {
-            $crate::buffer(length)
-        }
-
-        #[unsafe(no_mangle)]
-        extern "C" fn kubers_save() -> i32 {
-            KUBERS_MOD.with_borrow(|made| {
-                $crate::fill_buffer(made.as_ref().map($crate::Mod::save).unwrap_or_default())
-            })
-        }
-
-        #[unsafe(no_mangle)]
-        extern "C" fn kubers_load() {
-            KUBERS_MOD.with_borrow_mut(|made| {
-                if let ::std::option::Option::Some(made) = made {
-                    $crate::Mod::load(made, &$crate::take_buffer());
-                }
-            });
-        }
-
-        #[unsafe(no_mangle)]
-        extern "C" fn kubers_tell(kind: i32) -> i32 {
-            KUBERS_MOD.with_borrow_mut(|made| {
-                made.as_mut()
-                    .is_some_and(|made| $crate::tell(made, kind))
-                    .into()
-            })
-        }
-    };
-}
+use crate::{ModSettings, Registry, dispatch, host, state};
 
 /// Which form the calls between a mod and the game have. It stays when things
 /// are only added: mods pass over what happens that they do not know of.
@@ -77,30 +24,46 @@ pub fn buffer(length: i32) -> *mut u8 {
 }
 
 /// Leaves bytes for the game, giving how many.
-///
-/// # Panics
-///
-/// Panics when they are more than any mod can have in memory.
-#[must_use]
-pub fn fill_buffer(bytes: Vec<u8>) -> i32 {
+fn fill_buffer(bytes: Vec<u8>) -> i32 {
     let length = i32::try_from(bytes.len()).expect("more to save than fits in memory");
     BUFFER.set(bytes);
     length
 }
 
-/// Takes the bytes that the game left.
+/// Leaves what the mod adds, as JSON.
 #[must_use]
-pub fn take_buffer() -> Vec<u8> {
-    BUFFER.take()
+pub fn describe(about: ModSettings, start: fn(&mut Registry)) -> i32 {
+    report_panics();
+    let game = dispatch::register(start);
+    fill_buffer(game.describe(about).to_string().into_bytes())
+}
+
+/// Has the mod be ready, with nothing remembered.
+pub fn start(start: fn(&mut Registry)) {
+    report_panics();
+    state::clear();
+    dispatch::register(start);
+}
+
+/// Leaves what is to be kept.
+#[must_use]
+pub fn save() -> i32 {
+    fill_buffer(state::save())
+}
+
+/// Takes back what [`save`] left, maybe that of an older version of the mod.
+pub fn load() {
+    state::load(&BUFFER.take());
 }
 
 /// Has the mod know what happened, which the game left in the buffer.
-pub fn tell(made: &mut impl Mod, kind: i32) -> bool {
-    event::tell(made, kind, &take_buffer())
+#[must_use]
+pub fn tell(kind: i32) -> i32 {
+    dispatch::tell(kind, &BUFFER.take()).into()
 }
 
 /// Has the game know why the mod panics, and where.
-pub fn report_panics() {
+fn report_panics() {
     std::panic::set_hook(Box::new(|panic| {
         let reason = panic.payload_as_str().unwrap_or("panic");
         let text = match panic.location() {
