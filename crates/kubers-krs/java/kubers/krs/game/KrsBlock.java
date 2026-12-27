@@ -356,6 +356,12 @@ abstract class KrsBlock extends Block {
         }
     }
 
+    @Override
+    protected void affectNeighborsAfterRemoval(BlockState state, ServerLevel level, BlockPos pos, boolean moved) {
+        super.affectNeighborsAfterRemoval(state, level, pos, moved);
+        mod.wake(level, Event.blockGone(name, GameWorld.place(pos)));
+    }
+
     void contentsChanged(ServerLevel level, BlockPos pos) {
         mod.updated(level, this, pos, contentsChanged);
     }

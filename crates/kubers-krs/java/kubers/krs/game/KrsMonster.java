@@ -98,6 +98,12 @@ final class KrsMonster extends Monster implements MobKind.One {
     }
 
     @Override
+    public void onRemoval(Entity.RemovalReason reason) {
+        super.onRemoval(reason);
+        kind.removed(this, reason);
+    }
+
+    @Override
     protected void customServerAiStep(ServerLevel level) {
         super.customServerAiStep(level);
         kind.think(level, this);

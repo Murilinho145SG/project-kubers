@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -182,6 +183,13 @@ final class MobKind {
     void died(Mob mob) {
         if (mob.level() instanceof ServerLevel level) {
             mod.wake(level, Event.mobDied(told(mob), GameWorld.place(mob.blockPosition())));
+        }
+    }
+
+    void removed(Mob mob, Entity.RemovalReason why) {
+        // Those that are only not loaded any more come back.
+        if (why.shouldDestroy() && mob.level() instanceof ServerLevel level) {
+            mod.wake(level, Event.mobGone(told(mob)));
         }
     }
 

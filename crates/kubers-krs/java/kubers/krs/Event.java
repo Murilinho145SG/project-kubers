@@ -217,6 +217,16 @@ public final class Event {
         return new Event(27, about);
     }
 
+    /** A block is not there any more, whatever took it away. */
+    public static Event blockGone(String block, Place place) {
+        return new Event(28, new Wire.Writer().text(block).place(place));
+    }
+
+    /** One of the mod's creatures will never come back. It may have died before. */
+    public static Event mobGone(Mob mob) {
+        return new Event(29, new Wire.Writer().mob(mob));
+    }
+
     int kind() {
         return kind;
     }
