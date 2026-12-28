@@ -54,7 +54,8 @@ public final class MixinService
 
     @Override
     public String getName() {
-        return "kubers/Fabric";
+        // Fabric Loader's own, by which mods for several loaders know where they are.
+        return "Knot/Fabric";
     }
 
     @Override
