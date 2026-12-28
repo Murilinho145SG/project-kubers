@@ -122,6 +122,10 @@ What loading time teaches:
   gain next to nothing. Half goes to entities and a third to block entities.
 - The game looks for each texture's place through all the full parts of the sheet: 20 of the
   55 s that FTB Evolution 2 took to its title. The larger the sheet, the worse it gets.
+- To tell what a block state holds up, the game asks for its shape 18 times, and many mods put
+  it together anew each time. That was the most of what blocks took.
+- One mod alone can hold up all workers: a pack's vault doors take 3 s, in order. Making the game
+  join boxes eight times as fast gained nothing there, so it was left out.
 - What a profile shows need not be time that a player waits. Remembering the names that
   NeoForge checks for each class took them out of the profile, and no load was faster.
 - A new world with mods spends its time on terrain, on many threads: 24 s, in no one place.
@@ -376,7 +380,8 @@ new one with `javap`.
 - ASM does the editing, from `vendor/`. It is loaded where the game cannot see
   it (`EditorLoader`), since the game brings an ASM of its own. What the edits
   call sits in `kubers.boost`, which every class of the game can see.
-- An edit replaces calls and adds no branches, so that stack frames stay valid.
+- An edit replaces calls and adds no branches, so that stack frames stay valid. The one
+  exception, `SupportEdit`, branches where a method begins and writes that frame itself.
 
 `kubers-fabric` is a loader of its own:
 
