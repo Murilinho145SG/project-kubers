@@ -14,13 +14,14 @@ import org.objectweb.asm.commons.SimpleRemapper;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.InsnList;
+import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
 /**
- * Has the game's loading screen draw kubers'. Only calls are replaced and added, so all else, such as
- * how it fades and when it ends, stays the game's.
+ * Has the game's loading screen draw kubers', and fade faster. Only calls and one number are replaced
+ * and added, so all else, such as when it starts to fade, stays the game's.
  */
 final class OverlayEdit {
     static final String CLASS = "net/minecraft/client/gui/screens/LoadingOverlay";
@@ -39,11 +40,20 @@ final class OverlayEdit {
     private static final Map<String, String> REGISTER =
             Map.of("registerAndLoad", "KubersPicture", "registerProvider", "KubersPictures");
 
+    /**
+     * The milliseconds for each of the two halves in which the screen fades. Until both are over, the
+     * title takes no clicks, though all is loaded.
+     */
+    private static final Float FADE = 1000f;
+
+    private static final Float SHORT_FADE = 250f;
+
     private final ClassNode screen = new ClassNode();
     private final List<MethodInsnNode> colors = new ArrayList<>();
     private final List<MethodInsnNode> logos = new ArrayList<>();
     private final List<MethodInsnNode> bars = new ArrayList<>();
     private final List<MethodInsnNode> textures = new ArrayList<>();
+    private final List<LdcInsnNode> fades = new ArrayList<>();
 
     private OverlayEdit(byte[] bytes) {
         new ClassReader(bytes).accept(screen, 0);
@@ -51,6 +61,8 @@ final class OverlayEdit {
             for (AbstractInsnNode each : method.instructions) {
                 if (each instanceof MethodInsnNode call) {
                     sort(call);
+                } else if (each instanceof LdcInsnNode number && FADE.equals(number.cst)) {
+                    fades.add(number);
                 }
             }
         }
@@ -64,6 +76,9 @@ final class OverlayEdit {
         }
         if (edit.canDraw()) {
             edit.draw();
+        }
+        if (edit.fades.size() == 1) {
+            edit.fades.getFirst().cst = SHORT_FADE;
         }
         // Without the pictures, the game's logo at least is on the color of what came before.
         edit.colors.forEach(call -> Ours.callInstead(call, DOOR, "background"));
