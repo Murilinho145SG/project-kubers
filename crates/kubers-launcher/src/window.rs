@@ -17,10 +17,7 @@ mod tiles;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use eframe::egui::{
-    Align, Button, CentralPanel, Context, Frame, Layout, Margin, Panel, ProgressBar, RichText,
-    Stroke, Ui, vec2,
-};
+use eframe::egui::{CentralPanel, Context, Frame, Margin, Panel, RichText, Ui};
 use kubers_core::Language;
 use kubers_look::icon::Icon;
 use kubers_look::{frame, style};
@@ -30,7 +27,7 @@ use crate::jobs::{Asked, Wake, finished};
 use crate::pictures::Pictures;
 use crate::tray::Recent;
 use crate::words::{Labels, Words, words};
-use crate::{Account, Answer, Backend, ByHand, Failure, Instance, Job, Stage};
+use crate::{Account, Answer, Backend, ByHand, Failure, Instance, Job};
 
 /// How many instances the icon in the system's bar offers to play.
 const RECENT: usize = 3;
@@ -278,42 +275,6 @@ impl Window {
         let answer = Asked::new(&self.wake, move || backend.play(&own_folder, &own));
         self.running
             .push((folder.to_owned(), Running { job, answer }));
-    }
-
-    /// The button that plays an instance, or how far it is.
-    fn play_button(&mut self, ui: &mut Ui, folder: &Path) {
-        let running = self.running.iter().find(|(running, _)| running == folder);
-        let Some((_, Running { job, .. })) = running else {
-            let text = style::heading(self.labels.play, 19.0).color(style::BACKGROUND);
-            let icon = Icon::Play.image(20.0, style::BACKGROUND);
-            let button = Button::image_and_text(icon, text)
-                .fill(style::KUBERS)
-                .stroke(Stroke::NONE)
-                .min_size(vec2(170.0, 52.0));
-            if ui.add(button).clicked() {
-                self.play(folder);
-            }
-            return;
-        };
-        let layout = Layout::top_down(Align::Min);
-        ui.allocate_ui_with_layout(vec2(250.0, 76.0), layout, |ui| {
-            let stage = job.stage();
-            ui.label(self.words.stage(stage));
-            let is_playing = stage == Stage::Playing;
-            if !is_playing {
-                let bar = ProgressBar::new(job.progress.part()).fill(style::KUBERS);
-                ui.add(bar.desired_height(8.0));
-            }
-            let stop = if is_playing {
-                style::action(Icon::Stop, self.labels.stop)
-            } else {
-                style::action(Icon::Close, self.labels.cancel)
-            };
-            let is_stopping = job.progress.is_cancelled();
-            if ui.add_enabled(!is_stopping, stop).clicked() {
-                job.progress.cancel();
-            }
-        });
     }
 
     fn news(&mut self, ui: &mut Ui) {

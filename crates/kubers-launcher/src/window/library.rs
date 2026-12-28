@@ -12,7 +12,7 @@ use super::tiles::{Tiles, card, inside, outline};
 use super::{Screen, Window, discover, instance, label, new, soft};
 use crate::jobs::Asked;
 use crate::scenery::landscape;
-use crate::{Answer, Found, Instance};
+use crate::{Answer, Found, Instance, Stage};
 
 /// How high the pictures on top are: a part of the window, within limits.
 const HERO: std::ops::RangeInclusive<f32> = 270.0..=440.0;
@@ -159,11 +159,12 @@ impl Window {
                 ui.add(label(soft(about)));
             });
         });
-        if self.is_running(&instance.folder) {
+        let stage = self.stage_of(&instance.folder);
+        if stage == Some(Stage::Playing) {
             let corner = Rect::from_min_size(cover.min + vec2(10.0, 10.0), cover.size());
             let ui = &mut ui.new_child(UiBuilder::new().max_rect(corner));
             style::chip(ui, Icon::Play, self.labels.running);
-        } else if is_lit {
+        } else if is_lit && stage.is_none() {
             let corner = cover.right_bottom() - vec2(54.0, 54.0);
             let place = Rect::from_min_size(corner, vec2(44.0, 44.0));
             let play = Button::image(Icon::Play.image(20.0, style::BACKGROUND));
