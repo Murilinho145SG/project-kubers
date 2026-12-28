@@ -1,9 +1,14 @@
 package net.minecraft.client.gui.screens;
 
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.platform.NativeImage;
+import java.io.IOException;
+import java.io.InputStream;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.TextureManager;
+import net.minecraft.client.renderer.texture.MipmapStrategy;
+import net.minecraft.client.renderer.texture.TextureContents;
+import net.minecraft.client.resources.metadata.texture.TextureMetadataSection;
 import net.minecraft.resources.Identifier;
 
 /**
@@ -28,22 +33,31 @@ final class KubersScreen {
     /** Mojang's logo is added to what is behind it, which would make the colors of ours lighter. */
     private static final RenderPipeline OURS = RenderPipelines.GUI_TEXTURED;
 
+    private static final String FOLDER = "net/neoforged/fml/earlydisplay/theme/kubers/";
+    private static final String PREFIX = "screen/";
+
     private static final Identifier LOGO = id("logo");
     private static final Identifier NAME = id("name");
     private static final Identifier BAR = id("bar");
     private static final Identifier TRACK = id("track");
+    static final Identifier[] PICTURES = {LOGO, NAME, BAR, TRACK};
 
     private KubersScreen() {}
 
     private static Identifier id(String name) {
-        return Identifier.fromNamespaceAndPath("kubers", "screen/" + name);
+        return Identifier.fromNamespaceAndPath("kubers", PREFIX + name);
     }
 
-    static void register(TextureManager textures) {
-        textures.registerAndLoad(LOGO, new KubersPicture(LOGO, "logo.png"));
-        textures.registerAndLoad(NAME, new KubersPicture(NAME, "name.png"));
-        textures.registerAndLoad(BAR, new KubersPicture(BAR, "bar.png"));
-        textures.registerAndLoad(TRACK, new KubersPicture(TRACK, "track.png"));
+    /** Reads a picture of the window before the game, which is there before any resource pack. */
+    static TextureContents read(Identifier picture) throws IOException {
+        String file = FOLDER + picture.getPath().substring(PREFIX.length()) + ".png";
+        try (InputStream stream = ClassLoader.getSystemResourceAsStream(file)) {
+            if (stream == null) {
+                throw new IOException(file + " is missing");
+            }
+            return new TextureContents(
+                    NativeImage.read(stream), new TextureMetadataSection(true, true, MipmapStrategy.MEAN, 0));
+        }
     }
 
     /** Called for each half of Mojang's logo, which stays, but small and at the bottom. */
