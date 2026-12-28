@@ -336,3 +336,20 @@ fn mods_of_two_loaders_are_read_side_by_side() {
         [ModId::new("fabric_api_base")]
     );
 }
+
+#[test]
+fn pictures_are_found_where_the_manifest_says() {
+    let folder = TempDir::new().unwrap();
+    let picture_of = |files: &[(&str, &[u8])]| {
+        let path = folder.path().join("a.jar");
+        fs::write(&path, jar(files)).unwrap();
+        picture(&path)
+    };
+    let neoforge = b"[[mods]]\nmodId = \"a\"\nlogoFile = \"a.png\"";
+    let found = picture_of(&[(neoforge::PATH, neoforge), ("a.png", b"one")]);
+    assert_eq!(found.as_deref(), Some(&b"one"[..]));
+    let fabric = br#"{"icon": {"16": "s.png", "128": "./l.png"}}"#;
+    let found = picture_of(&[(fabric::PATH, fabric), ("s.png", b"s"), ("l.png", b"l")]);
+    assert_eq!(found.as_deref(), Some(&b"l"[..]));
+    assert_eq!(picture_of(&[(neoforge::PATH, b"[[mods]]")]), None);
+}

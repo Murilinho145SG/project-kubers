@@ -7,6 +7,7 @@ mod classes;
 mod fabric;
 mod manifest;
 mod neoforge;
+mod picture;
 mod unpack;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,6 +55,7 @@ enum Jar {
 }
 
 pub use classes::find_holders;
+pub use picture::picture;
 pub use unpack::{UnpackError, unpack};
 
 /// Finds the loaders that a folder's mods are made for, the one that most
