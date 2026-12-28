@@ -129,6 +129,10 @@ What loading time teaches:
   join boxes eight times as fast gained nothing there, so it was left out.
 - What a profile shows need not be time that a player waits. Remembering the names that
   NeoForge checks for each class took them out of the profile, and no load was faster.
+- Three more that gained nothing with FTB Evolution 2: the messages that NeoForge puts together for
+  each event and writes nowhere; working out the shapes of the game's own blocks once instead of
+  twice, which mods also rely on; and keeping changed classes on disk was left out, for by its
+  profile only about a second of that can be spared.
 - A new world with mods spends its time on terrain, on many threads: 24 s, in no one place.
 - A mod may already have a fix but keep it off: ModernFix's zip index needs
   `stability_level=BETA`.
