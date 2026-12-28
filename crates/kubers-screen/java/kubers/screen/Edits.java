@@ -23,6 +23,7 @@ final class Edits implements ClassFileTransformer {
         }
         try {
             return switch (name) {
+                case WindowEdit.CLASS -> WindowEdit.apply(bytes);
                 case OverlayEdit.CLASS -> OverlayEdit.apply(bytes);
                 case MenuEdit.NOTES, MenuEdit.SCREEN -> MenuEdit.apply(name, bytes, loader);
                 case NameEdit.WINDOW, NameEdit.GAME, NameEdit.TITLE_SCREEN, NameEdit.NEOFORGE ->

@@ -244,6 +244,10 @@ What launching the game teaches:
   plugin refuses to work in Java, which runs `main` in a second thread. So the launcher has
   the game use X11 there (`SDL_VIDEO_DRIVER`). LWJGL goes by `XDG_SESSION_TYPE` for OpenGL,
   and without that saying the same there is none.
+- GNOME asks a window for signs of life, and offers to end the game when none comes for five
+  seconds. The game answers in the thread that opens worlds, 55 s with FTB Evolution. So its
+  window says that it cannot be asked: until 26.1 by `KubersWindow`, since then by a setting of
+  SDL that `kubers-launch` gives. Wayland's own windows cannot say so.
 - Before 1.13 the arguments are one line of text, and before 1.19 the code for each
   system has to be unpacked from its jar.
 - CurseForge allows searching apart from the rest, and a new key gets it later. Of a list
