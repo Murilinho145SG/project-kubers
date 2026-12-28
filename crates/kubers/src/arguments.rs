@@ -4,10 +4,9 @@ use std::path::PathBuf;
 
 use clap::builder::{PossibleValue, PossibleValuesParser, TypedValueParser};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use kubers_core::{Loader, Side};
+use kubers_core::{Language, Loader, Side};
 use kubers_instance::Game;
 use kubers_krs::Starter;
-use kubers_report::Language;
 
 /// A Minecraft mod loader that says what is wrong.
 #[derive(Debug, Parser)]

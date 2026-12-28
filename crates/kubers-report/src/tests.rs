@@ -102,12 +102,6 @@ fn ranges_are_put_in_words() {
 }
 
 #[test]
-fn the_language_follows_the_locale() {
-    assert_eq!(Language::from_locale("pt_BR.UTF-8"), Language::Portuguese);
-    assert_eq!(Language::from_locale("de_DE"), Language::English);
-}
-
-#[test]
 fn a_suspect_is_shown_as_one() {
     let culprit = |name: &str, inside: &[&str]| Culprit {
         id: ModId::new(name),

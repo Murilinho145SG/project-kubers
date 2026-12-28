@@ -4,11 +4,13 @@
 mod crash;
 mod diagnosis;
 mod environment;
+mod language;
 mod mods;
 
 pub use crash::{ClassHolders, Crash, Culprit, Finding, Holder};
 pub use diagnosis::{Demand, Diagnosis, ModRef, Platform, Problem, Remedy, Warning};
 pub use environment::{Environment, Guest, Loader, Side, Waiver};
+pub use language::Language;
 pub use mods::{
     Dependency, DependencyKind, ForeignJar, Mod, ModFolder, ModId, Source, UnreadableJar,
 };

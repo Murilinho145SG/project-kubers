@@ -7,11 +7,10 @@ use std::{env, fs};
 
 use anyhow::Context;
 use kubers_boost::Boost;
-use kubers_core::{ClassHolders, Crash, Environment, Finding, Loader, Mod, Side};
+use kubers_core::{ClassHolders, Crash, Environment, Finding, Language, Loader, Mod, Side};
 use kubers_crash::CrashReport;
 use kubers_instance::Instance;
 use kubers_launch::{Ending, Outcome};
-use kubers_report::Language;
 use kubers_screen::Screen;
 
 use crate::arguments::{Explain, Run};

@@ -9,7 +9,7 @@ mod portuguese;
 
 use std::fmt::Write;
 
-use kubers_core::{Crash, Diagnosis, Environment, Source};
+use kubers_core::{Crash, Diagnosis, Environment, Language, Source};
 use kubers_version::VersionRange;
 
 use crate::phrases::Phrases;
@@ -17,32 +17,10 @@ use crate::phrases::Phrases;
 /// How many mods are named before the rest are only counted.
 const NAMED_AT_MOST: usize = 5;
 
-/// The languages reports are written in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Language {
-    /// English.
-    English,
-    /// Brazilian Portuguese.
-    Portuguese,
-}
-
-impl Language {
-    /// The language of a POSIX locale such as `pt_BR.UTF-8`, English when
-    /// there is no translation for it.
-    #[must_use]
-    pub fn from_locale(locale: &str) -> Self {
-        if locale.starts_with("pt") {
-            Self::Portuguese
-        } else {
-            Self::English
-        }
-    }
-
-    fn phrases(self) -> &'static dyn Phrases {
-        match self {
-            Self::English => &english::English,
-            Self::Portuguese => &portuguese::Portuguese,
-        }
+fn phrases(language: Language) -> &'static dyn Phrases {
+    match language {
+        Language::English => &english::English,
+        Language::Portuguese => &portuguese::Portuguese,
     }
 }
 
@@ -51,7 +29,7 @@ impl Language {
 pub fn render_crash(crash: &Crash, language: Language) -> String {
     let mut report = Report {
         text: String::new(),
-        phrases: language.phrases(),
+        phrases: phrases(language),
     };
     report.crash(crash);
     report.text
@@ -61,7 +39,7 @@ pub fn render_crash(crash: &Crash, language: Language) -> String {
 /// ready.
 #[must_use]
 pub fn render_not_loaded(reason: &str, language: Language) -> String {
-    let phrases = language.phrases();
+    let phrases = phrases(language);
     format!(
         "✗ {}\n  {}\n  → {}\n\n  {}\n",
         phrases.not_loaded(),
@@ -74,7 +52,7 @@ pub fn render_not_loaded(reason: &str, language: Language) -> String {
 /// Writes the report on a diagnosis.
 #[must_use]
 pub fn render(diagnosis: &Diagnosis, environment: &Environment, language: Language) -> String {
-    let phrases = language.phrases();
+    let phrases = phrases(language);
     let mut report = Report {
         text: String::new(),
         phrases,
