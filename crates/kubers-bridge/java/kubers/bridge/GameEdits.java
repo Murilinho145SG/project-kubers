@@ -55,6 +55,7 @@ public final class GameEdits implements ClassProcessor {
             Map.entry("net/neoforged/neoforge/client/event/AddClientReloadListenersEvent", GameEdits::nameListeners),
             Map.entry("net/neoforged/neoforge/registries/RegistryManager", GameEdits::allowLateRegistries),
             Map.entry(NETWORK, GameEdits::allowUnknownPackets),
+            Map.entry("net/minecraft/server/players/PlayerList", GameEdits::sendRecipesFirst),
             Map.entry("net/neoforged/neoforge/common/extensions/IEntityExtension", GameEdits::allowOwnParts),
             Map.entry("net/minecraft/server/packs/repository/PackRepository", GameEdits::allowMoreSources),
             Map.entry(MIXSON, GameEdits::allowFailure),
@@ -171,6 +172,52 @@ public final class GameEdits implements ClassProcessor {
                 }
             }
         }
+    }
+
+    /**
+     * NeoForge sends the recipes of mods after the game's packet about recipes, Fabric before it.
+     * Its mods take that packet for the end of them, and JEI would show none of any mod.
+     */
+    private static void sendRecipesFirst(ClassNode players) {
+        for (MethodNode method : players.methods) {
+            AbstractInsnNode packet = null;
+            for (AbstractInsnNode instruction : method.instructions) {
+                if (!(instruction instanceof MethodInsnNode call)) {
+                    continue;
+                }
+                if (call.name.equals("<init>") && call.owner.endsWith("/ClientboundUpdateRecipesPacket")) {
+                    packet = call;
+                } else if (call.name.equals("send") && packet != null) {
+                    packet = call;
+                } else if (call.name.equals("sendRecipes") && packet != null) {
+                    moveBefore(method.instructions, call, packet);
+                    break;
+                }
+            }
+        }
+    }
+
+    /** Moves a call, with the five instructions for what it is given, before the statement of another. */
+    private static void moveBefore(InsnList instructions, AbstractInsnNode call, AbstractInsnNode other) {
+        InsnList moved = new InsnList();
+        AbstractInsnNode next = call;
+        for (int left = 6; left > 0; left--) {
+            AbstractInsnNode before = next.getPrevious();
+            if (next.getOpcode() < 0) {
+                // A label or a line, which stays where it is.
+                left++;
+            } else {
+                instructions.remove(next);
+                moved.insert(next);
+            }
+            next = before;
+        }
+        // The statement starts after the last one that kept something.
+        AbstractInsnNode kept = other;
+        while (kept.getOpcode() != Opcodes.ASTORE) {
+            kept = kept.getPrevious();
+        }
+        instructions.insert(kept, moved);
     }
 
     /**

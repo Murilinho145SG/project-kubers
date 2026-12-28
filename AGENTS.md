@@ -188,6 +188,10 @@ What loading both kinds in one game teaches:
   extends itself, listeners without a name, components that can be compared,
   settings read too early, registries that come late, packets nobody told it of, and parts
   of creatures that are not its own.
+- NeoForge sends the recipes of mods after the game's packet about recipes, Fabric before it.
+  JEI for Fabric takes that packet for the end of them, and shows none of any mod.
+- Fabric Loader keeps the jars of all mods open. Its port does not, and `getPath` fails in them,
+  by which Mod Menu closed the game. `GuestMods` opens them.
 - A world that was made with Fabric alone meets what a new one does not, such as creatures
   that are there already. Test with both.
 - A block's container is open to all with Fabric. With NeoForge a mod has to offer
