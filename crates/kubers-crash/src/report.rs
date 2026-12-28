@@ -1,6 +1,6 @@
 //! Reads the crash reports Minecraft writes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::explain::linkage;
 use crate::throwable::{Throwable, indent};
@@ -23,6 +23,8 @@ pub struct CrashReport {
     pub(crate) issues: Vec<LoadingIssue>,
     /// The entity or block being updated, such as `create:deployer`.
     pub(crate) thing: Option<String>,
+    /// The mods that ran, by id, with their names.
+    pub(crate) mods: BTreeMap<String, String>,
     /// The memory the game was allowed, in mebibytes.
     pub(crate) memory_limit: Option<u64>,
 }
@@ -49,6 +51,7 @@ impl CrashReport {
         issues.extend(entrypoint_issues(error));
         Self {
             thing: thing(details),
+            mods: listed_mods(details),
             memory_limit: value(details, "Memory: ").and_then(memory_limit),
             chain,
             issues,
@@ -85,6 +88,7 @@ impl CrashReport {
             .flat_map(|error| {
                 let used = error.frames.iter().map(|frame| frame.class.clone());
                 used.chain(linkage::missing_class(error))
+                    .chain(linkage::built_with_another(error))
             })
             .collect()
     }
@@ -184,6 +188,22 @@ fn entrypoint_issues(error: &str) -> Vec<LoadingIssue> {
             })
         })
         .collect()
+}
+
+/// Reads the mods that NeoForge says were there, a line each:
+///
+/// ```text
+/// jade.jar     |Jade     |jade     |1.0     |Manifest: NOSIGNATURE
+/// ```
+fn listed_mods(details: &str) -> BTreeMap<String, String> {
+    let (_, list) = details.split_once("Mod List:").unwrap_or_default();
+    let lines = list.lines().skip(1).take_while(|line| line.contains('|'));
+    let mods = lines.filter_map(|line| {
+        let mut parts = line.split('|').map(str::trim).skip(1);
+        let (name, id) = (parts.next()?, parts.next()?);
+        Some((id.to_owned(), name.to_owned()))
+    });
+    mods.collect()
 }
 
 /// Finds what was being updated when an entity or block broke the game.

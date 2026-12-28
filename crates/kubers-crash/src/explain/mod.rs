@@ -3,6 +3,8 @@
 pub(crate) mod linkage;
 mod suspects;
 
+use std::collections::BTreeMap;
+
 use kubers_core::{ClassHolders, Crash, Culprit, Finding, Mod, ModId, Source};
 
 use crate::libraries;
@@ -13,7 +15,11 @@ use crate::throwable::Throwable;
 /// who holds the classes the report names (its [`CrashReport::classes`]).
 #[must_use]
 pub fn explain(report: &CrashReport, mods: &[Mod], holders: &ClassHolders) -> Crash {
-    let evidence = Evidence { mods, holders };
+    let evidence = Evidence {
+        mods,
+        holders,
+        ran: &report.mods,
+    };
     let mut findings = Vec::new();
     for issue in &report.issues {
         merge(&mut findings, evidence.loading_issue(issue, report));
@@ -94,6 +100,8 @@ fn merge(findings: &mut Vec<Finding>, new: Finding) {
 struct Evidence<'a> {
     mods: &'a [Mod],
     holders: &'a ClassHolders,
+    /// The mods that ran, which may be gone by now.
+    ran: &'a BTreeMap<String, String>,
 }
 
 impl Evidence<'_> {
@@ -105,6 +113,13 @@ impl Evidence<'_> {
                 id: each.id.clone(),
                 name: each.name.clone(),
                 source: Some(Source::clone(&each.source)),
+            })
+            .or_else(|| {
+                Some(Culprit {
+                    id: ModId::new(id),
+                    name: self.ran.get(id)?.clone(),
+                    source: None,
+                })
             })
     }
 
@@ -167,12 +182,27 @@ impl Evidence<'_> {
             .find_map(|error| environment_error(error, report))
             .or_else(|| causes().find_map(|error| self.failed_mixin(error)))
             .or_else(|| {
-                let by = causes().find_map(|error| self.running(&error.frames).into_iter().next());
+                let named = causes().find_map(|error| self.built_with_another(error));
+                let by = named.or_else(|| {
+                    causes().find_map(|error| self.running(&error.frames).into_iter().next())
+                });
                 by.and_then(|by| causes().find_map(|error| self.mismatch(error, &by)))
             })
             .or_else(|| self.broken_thing(report.thing.as_deref()?))
             .or_else(|| causes().find_map(|error| self.suspect(&error.frames)))
             .or_else(|| causes().find_map(|error| self.changed_game_code(&error.frames)))
+    }
+
+    /// The mod that an error itself says does not fit.
+    fn built_with_another(&self, error: &Throwable) -> Option<Culprit> {
+        let class = linkage::built_with_another(error)?;
+        let holder = self.holders.get(&class).filter(|found| found.has_class);
+        holder.map(|found| (&found.holder).into()).or_else(|| {
+            // Only the stack trace tells whose class it is when the mod is gone.
+            let mut frames = error.frames.iter();
+            let own = frames.find(|frame| frame.class == class)?;
+            self.culprit(own.module.as_deref()?)
+        })
     }
 
     fn failed_mixin(&self, error: &Throwable) -> Option<Finding> {
