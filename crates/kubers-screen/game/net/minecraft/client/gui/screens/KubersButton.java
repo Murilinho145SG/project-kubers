@@ -1,7 +1,6 @@
 package net.minecraft.client.gui.screens;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
@@ -33,7 +32,14 @@ final class KubersButton extends Button {
         0x7FF0E4, 0x34CBBB, 0x1F9C90, 0xF6E9CB, 0xDCC69C, 0xB8A37C, 0xF29A5E, 0xE5742F, 0xBD5518,
     };
 
-    private static final Component NAME = Component.literal("Mods");
+    /**
+     * NeoForge's own words. Mods that lay out menus anew, such as FancyMenu, tell buttons by them, and
+     * modpacks hide or move the one for the mods that way.
+     */
+    static final String KEY = "fml.menu.mods";
+
+    /** Without NeoForge nobody has the words for it. */
+    private static final Component NAME = Component.translatableWithFallback(KEY, "Mods");
 
     /** @param screen the one that it is on */
     KubersButton(int x, int y, int width, int height, Screen screen) {
@@ -57,17 +63,24 @@ final class KubersButton extends Button {
         draw(graphics);
     }
 
+    /**
+     * The game writes the name, so that mods can change how it looks. Once a modpack gives the button
+     * other words, or none for a picture that has them, our logo would only be in the way.
+     */
     private void draw(GuiGraphicsExtractor graphics) {
         extractDefaultSprite(graphics);
-        int alpha = Math.round(getAlpha() * 255) << 24;
-        int left = getX() + (getWidth() - ROWS[0].length()) / 2;
-        if (hasRoomForName()) {
-            Font font = Minecraft.getInstance().font;
-            int middle = getX() + (getWidth() - font.width(NAME)) / 2;
-            graphics.text(font, NAME, middle, getY() + (getHeight() - 8) / 2, alpha | 0xFFFFFF, true);
-            left = middle - ROWS[0].length() - 5;
+        boolean isOurs = getMessage().equals(NAME);
+        if (hasRoomForName() || !isOurs) {
+            extractDefaultLabel(graphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE));
         }
-        logo(graphics, left, getY() + (getHeight() - ROWS.length) / 2, alpha);
+        if (isOurs) {
+            int width = ROWS[0].length();
+            int left = getX() + (getWidth() - width) / 2;
+            if (hasRoomForName()) {
+                left -= (Minecraft.getInstance().font.width(NAME) + width) / 2 + 5;
+            }
+            logo(graphics, left, getY() + (getHeight() - ROWS.length) / 2, Math.round(getAlpha() * 255) << 24);
+        }
     }
 
     private static void logo(GuiGraphicsExtractor graphics, int left, int top, int alpha) {

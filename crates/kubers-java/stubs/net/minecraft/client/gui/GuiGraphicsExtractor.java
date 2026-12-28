@@ -1,6 +1,7 @@
 package net.minecraft.client.gui;
 
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -60,4 +61,12 @@ public class GuiGraphicsExtractor {
 
     public void blitSprite(
             RenderPipeline renderPipeline, TextureAtlasSprite textureAtlasSprite, int number, int number2, int number3, int number4, int number5) {}
+
+    public ActiveTextCollector textRendererForWidget(AbstractWidget widget, HoveredTextEffects effects) {
+        return null;
+    }
+
+    public enum HoveredTextEffects {
+        NONE
+    }
 }
