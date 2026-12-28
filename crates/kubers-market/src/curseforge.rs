@@ -87,6 +87,9 @@ fn ask<T: DeserializeOwned>(net: &Net, key: &str, path: &str) -> Result<T, Marke
     }
 }
 
+/// It refuses to go further than this in what a search finds.
+const LAST: usize = 10_000;
+
 /// The number that a loader has there.
 fn number(loader: Loader) -> u32 {
     match loader {
@@ -104,6 +107,9 @@ pub(crate) fn search(
     target: &Target,
     skip: usize,
 ) -> Result<Vec<Project>, MarketError> {
+    if skip + PAGE > LAST {
+        return Ok(Vec::new());
+    }
     let loaders: Vec<String> = target
         .loaders
         .iter()

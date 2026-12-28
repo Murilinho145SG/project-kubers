@@ -50,7 +50,7 @@ const LABELS: Labels = Labels {
     install: "Install",
     installed: "Installed",
     page: "See page",
-    more: "Show more",
+    again: "Try again",
     nothing_found: "No mod found for this instance",
     by_hand: "Download these from the site",
     by_hand_about: "Their authors only allow downloads from CurseForge. Download each one and \

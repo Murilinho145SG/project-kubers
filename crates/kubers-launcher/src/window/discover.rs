@@ -4,7 +4,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{
-    Button, ComboBox, Context, FontId, Key, ProgressBar, ScrollArea, Sides, TextEdit, Ui, vec2,
+    Button, ComboBox, Context, FontId, Key, ProgressBar, Rect, ScrollArea, Sides, TextEdit, Ui,
+    vec2,
 };
 use kubers_core::{Help, Site};
 use kubers_look::icon::Icon;
@@ -18,13 +19,23 @@ use crate::{Answer, ByHand, Found, Job, Picture};
 /// The mod and the instance that an installation is about.
 type What = (PathBuf, Site, String);
 
+/// How many rows before the end the next mods are asked for, so that players
+/// seldom see it.
+const AHEAD: usize = 6;
+/// How many empty cards stand for the first mods until they are there.
+const PLACES: usize = 24;
+
 pub(super) struct Page {
     /// The instance to install in; without one, the first that takes mods.
     folder: Option<PathBuf>,
     site: Site,
     text: String,
     found: Vec<Found>,
+    /// How many the site has given, some of them maybe twice.
+    given: usize,
     has_more: bool,
+    /// Whether another search began, which is shown from its top.
+    is_new: bool,
     asked: Option<Asked<Answer<Vec<Found>>>>,
     /// The instance and site that what is shown was found for.
     is_for: Option<(PathBuf, Site)>,
@@ -47,7 +58,9 @@ impl Default for Page {
             site: Site::Modrinth,
             text: String::new(),
             found: Vec::new(),
+            given: 0,
             has_more: false,
+            is_new: false,
             asked: None,
             is_for: None,
             failure: None,
@@ -68,6 +81,24 @@ impl Page {
         name.clone_into(&mut self.text);
         self.site = Site::Modrinth;
         self.is_for = None;
+    }
+
+    fn clear(&mut self) {
+        self.found.clear();
+        self.given = 0;
+        self.is_new = true;
+    }
+
+    /// Adds what the site gave next. When mods change places meanwhile, some
+    /// come a second time.
+    fn add(&mut self, next: Vec<Found>) {
+        self.has_more = !next.is_empty();
+        self.given += next.len();
+        for found in next {
+            if self.found.iter().all(|known| known.id != found.id) {
+                self.found.push(found);
+            }
+        }
     }
 }
 
@@ -161,7 +192,7 @@ impl Window {
         let is_for = Some((folder.clone(), self.discover.site));
         if searches || self.discover.is_for != is_for {
             self.discover.is_for = is_for;
-            self.discover.found.clear();
+            self.discover.clear();
             self.search(&folder);
         }
         self.collect_found(ui.ctx());
@@ -174,7 +205,7 @@ impl Window {
         page.failure = None;
         page.has_more = false;
         let (backend, folder) = (self.backend.clone(), folder.to_owned());
-        let (site, text, skip) = (page.site, page.text.trim().to_owned(), page.found.len());
+        let (site, text, skip) = (page.site, page.text.trim().to_owned(), page.given);
         page.asked = Some(Asked::new(&self.wake, move || {
             backend.search(&folder, site, &text, skip)
         }));
@@ -187,9 +218,8 @@ impl Window {
         };
         match asked.take() {
             Ok(Ok(found)) => {
-                page.has_more = !found.is_empty();
-                page.found
-                    .extend(found.into_iter().map(|found| readable(ctx, found)));
+                let found = found.into_iter();
+                page.add(found.map(|found| readable(ctx, found)).collect());
             }
             Ok(Err(failure)) => page.failure = Some(self.words.failure(&failure)),
             Err(asked) => page.asked = Some(asked),
@@ -199,31 +229,57 @@ impl Window {
     fn results(&mut self, ui: &mut Ui, folder: &Path) {
         let labels = self.labels;
         if let Some(failure) = &self.discover.failure {
-            style::notice(style::WARNING).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(failure);
+            let notice = style::notice(style::WARNING).show(ui, |ui| {
+                Sides::new().shrink_left().wrap().show(
+                    ui,
+                    |ui| ui.label(failure),
+                    |ui| ui.add(style::action(Icon::Again, labels.again)).clicked(),
+                )
             });
+            if notice.inner.1 {
+                self.search(folder);
+            }
         }
         let is_waiting = self.discover.asked.is_some();
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            let found = self.discover.found.clone();
-            Tiles::new(ui, 560.0, 86.0).show(ui, found.len(), |ui, rect, at| {
-                card(ui, rect, None);
-                inside(ui, rect.shrink2(vec2(14.0, 12.0)), |ui| {
-                    ui.push_id(&found[at].id, |ui| self.found(ui, folder, &found[at]));
-                });
-            });
-            if is_waiting {
-                ui.label(soft(labels.wait));
-            } else if self.discover.has_more {
-                if ui.button(labels.more).clicked() {
-                    self.search(folder);
-                }
-            } else if self.discover.found.is_empty() && self.discover.failure.is_none() {
+        let has_failed = self.discover.failure.is_some();
+        // Taken out while they are shown, for there may be thousands.
+        let found = std::mem::take(&mut self.discover.found);
+        if found.is_empty() && !is_waiting {
+            if !has_failed {
                 let about = labels.nothing_found_about;
                 nothing(ui, Icon::Search, labels.nothing_found, about);
             }
+            return;
+        }
+        let tiles = Tiles::new(ui, 560.0, 86.0);
+        let to_come = if !is_waiting && !self.discover.has_more {
+            0
+        } else if found.is_empty() {
+            PLACES
+        } else {
+            // The rest of the last row, and another one.
+            tiles.columns * 2 - found.len() % tiles.columns
+        };
+        let mut area = ScrollArea::vertical().id_salt("found");
+        if std::mem::take(&mut self.discover.is_new) {
+            area = area.vertical_scroll_offset(0.0);
+        }
+        let shown = tiles.scroll(ui, area, found.len() + to_come, |ui, rect, at| {
+            card(ui, rect, None);
+            let rect = rect.shrink2(vec2(14.0, 12.0));
+            let Some(found) = found.get(at) else {
+                place(ui, rect);
+                return;
+            };
+            inside(ui, rect, |ui| {
+                ui.push_id(&found.id, |ui| self.found(ui, folder, found));
+            });
         });
+        let is_near = shown.end + tiles.columns * AHEAD >= found.len();
+        self.discover.found = found;
+        if is_near && self.discover.has_more && !is_waiting {
+            self.search(folder);
+        }
     }
 
     fn found(&mut self, ui: &mut Ui, folder: &Path, found: &Found) {
@@ -287,6 +343,18 @@ impl Window {
     }
 }
 
+/// Shows where a mod is going to be.
+fn place(ui: &Ui, rect: Rect) {
+    let color = style::LINE.gamma_multiply(0.5);
+    let icon = Rect::from_min_size(rect.min + vec2(0.0, 2.0), vec2(58.0, 58.0));
+    ui.painter().rect_filled(icon, 10.0, color);
+    for (down, width) in [(6.0, 0.22), (27.0, 0.12), (46.0, 0.5)] {
+        let line = vec2(rect.width() * width, 10.0);
+        let line = Rect::from_min_size(icon.right_top() + vec2(14.0, down), line);
+        ui.painter().rect_filled(line, 5.0, color);
+    }
+}
+
 /// Has a mod described in letters that the window has.
 pub(super) fn readable(ctx: &Context, found: Found) -> Found {
     Found {
@@ -305,4 +373,34 @@ fn drawable(ctx: &Context, text: &str) -> String {
     // Boxes tell a little more than nothing.
     let shown = if drawable.is_empty() { text } else { drawable };
     shown.to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn found(ids: &[&str]) -> Vec<Found> {
+        let found = ids.iter().map(|id| Found {
+            site: Site::Modrinth,
+            id: (*id).to_owned(),
+            name: String::new(),
+            author: String::new(),
+            about: String::new(),
+            page: String::new(),
+            icon: None,
+        });
+        found.collect()
+    }
+
+    #[test]
+    fn a_mod_that_comes_twice_is_shown_once_and_skipped_twice() {
+        let mut page = Page::default();
+        page.add(found(&["a", "b"]));
+        page.add(found(&["b", "c"]));
+        let ids: Vec<_> = page.found.iter().map(|found| found.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "c"]);
+        assert_eq!((page.given, page.has_more), (4, true));
+        page.add(Vec::new());
+        assert!(!page.has_more);
+    }
 }

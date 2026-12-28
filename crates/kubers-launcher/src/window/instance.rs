@@ -199,26 +199,20 @@ impl Window {
         let can_change = page.changes.is_empty();
         let (pictures, backend) = (&mut self.pictures, &self.backend);
         let tiles = Tiles::new(ui, 460.0, MOD);
-        let rows = mods.len().div_ceil(tiles.columns);
-        let area = ScrollArea::vertical().auto_shrink(false);
-        area.show_rows(ui, MOD, rows, |ui, shown| {
-            for row in shown {
-                tiles.row(ui, row, mods.len(), |ui, rect, at| {
-                    let each = &mods[at];
-                    card(ui, rect, None);
-                    let row = |ui: &mut Ui| {
-                        ui.push_id(&each.file, |ui| {
-                            ui.add_enabled_ui(can_change, |ui| {
-                                mod_row(ui, pictures, backend, each, labels.remove)
-                            })
-                            .inner
-                        })
-                        .inner
-                    };
-                    if let Some(what) = inside(ui, rect.shrink2(vec2(12.0, 9.0)), row) {
-                        change = Some((each.file.clone(), what));
-                    }
-                });
+        tiles.scroll(ui, ScrollArea::vertical(), mods.len(), |ui, rect, at| {
+            let each = &mods[at];
+            card(ui, rect, None);
+            let row = |ui: &mut Ui| {
+                ui.push_id(&each.file, |ui| {
+                    ui.add_enabled_ui(can_change, |ui| {
+                        mod_row(ui, pictures, backend, each, labels.remove)
+                    })
+                    .inner
+                })
+                .inner
+            };
+            if let Some(what) = inside(ui, rect.shrink2(vec2(12.0, 9.0)), row) {
+                change = Some((each.file.clone(), what));
             }
         });
         if let Some((file, what)) = change {

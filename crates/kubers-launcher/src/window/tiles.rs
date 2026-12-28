@@ -1,6 +1,10 @@
 //! Things side by side: as many columns as there is room for.
 
-use eframe::egui::{Align, Layout, Rect, Response, Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2};
+use std::ops::Range;
+
+use eframe::egui::{
+    Align, Layout, Rect, Response, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, vec2,
+};
 use kubers_look::style;
 
 const GAP: f32 = 14.0;
@@ -55,8 +59,36 @@ impl Tiles {
         }
     }
 
+    /// Shows tiles that may be very many: only those in sight are made. Tells
+    /// which these were.
+    pub(super) fn scroll(
+        self,
+        ui: &mut Ui,
+        area: ScrollArea,
+        count: usize,
+        mut tile: impl FnMut(&mut Ui, Rect, usize),
+    ) -> Range<usize> {
+        let rows = count.div_ceil(self.columns);
+        ui.scope(|ui| {
+            let spacing = ui.spacing().item_spacing;
+            ui.spacing_mut().item_spacing.y = GAP;
+            let area = area.auto_shrink(false);
+            let shown = area.show_rows(ui, self.height, rows, |ui, shown| {
+                for row in shown.clone() {
+                    ui.scope(|ui| {
+                        ui.spacing_mut().item_spacing = spacing;
+                        self.row(ui, row, count, &mut tile);
+                    });
+                }
+                shown.start * self.columns..count.min(shown.end * self.columns)
+            });
+            shown.inner
+        })
+        .inner
+    }
+
     /// Shows one row of them.
-    pub(super) fn row(
+    fn row(
         self,
         ui: &mut Ui,
         row: usize,
@@ -102,4 +134,42 @@ pub(super) fn outline(ui: &Ui, rect: Rect, is_lit: bool) {
     };
     ui.painter()
         .rect_stroke(rect, 12.0, line, StrokeKind::Inside);
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::{Context, Pos2, RawInput};
+
+    use super::*;
+
+    /// Which of ten thousand tiles are made, that far down.
+    fn made(offset: f32) -> (Vec<usize>, Range<usize>) {
+        let ctx = Context::default();
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 600.0))),
+            ..RawInput::default()
+        };
+        let mut made = Vec::new();
+        let mut shown = 0..0;
+        let mut output = ctx.run_ui(input, |ui| {
+            made.clear();
+            let area = ScrollArea::vertical().vertical_scroll_offset(offset);
+            let tiles = Tiles::new(ui, 400.0, 86.0);
+            shown = tiles.scroll(ui, area, 10_000, |_, _, at| made.push(at));
+        });
+        output.textures_delta.clear();
+        (made, shown)
+    }
+
+    #[test]
+    fn only_tiles_in_sight_are_made() {
+        let (top, shown) = made(0.0);
+        assert_eq!(top, shown.collect::<Vec<_>>());
+        assert_eq!(top[0], 0);
+        assert!((12..=18).contains(&top.len()), "{top:?}");
+        // A hundred rows down, of two tiles each.
+        let (below, _) = made((86.0 + GAP) * 100.0);
+        assert!(below.contains(&200) && !below.contains(&0), "{below:?}");
+        assert!(below.len() <= 18, "{below:?}");
+    }
 }

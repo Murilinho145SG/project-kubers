@@ -458,6 +458,9 @@ click. So players download one file:
   for an account, always the same for a name. Mods show the picture in their jar.
 - Icons are SVG files in `kubers-look/icons`, one for each `Icon`. Every screen has to look
   right from 860 by 560 up to a whole big screen: `tiles.rs` makes as many columns as fit.
+- Lists that may be long go through `Tiles::scroll`, which makes only what is in sight. The
+  search asks for the next mods before the player gets to the end, and `pictures.rs` lets go
+  of those out of sight for longest.
 - The splash plays only when kubers starts, takes no longer than its 1.5 s, and ends at a
   click or a key.
 - `CurseForge`'s key is in `kubers/curseforge.key` among the user's settings, or built in

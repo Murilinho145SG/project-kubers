@@ -13,11 +13,22 @@ use crate::jobs::{Asked, Wake};
 use crate::scenery::landscape;
 use crate::{Backend, Picture};
 
-/// As large as a picture is ever shown.
+/// As large as a player's picture is ever shown, and that of a mod.
 const LARGEST: u32 = 1200;
+const LARGEST_ICON: u32 = 128;
+/// How many are kept. Lists of mods go on without an end.
+const MOST: usize = 240;
+/// How many are read at once, however fast the player scrolls.
+const AT_ONCE: usize = 12;
 
 #[derive(Default)]
-pub(crate) struct Pictures(HashMap<Picture, Asked<Option<TextureHandle>>>);
+pub(crate) struct Pictures(HashMap<Picture, Kept>);
+
+struct Kept {
+    asked: Asked<Option<TextureHandle>>,
+    /// When it was last shown, counted in frames.
+    seen: u64,
+}
 
 impl Pictures {
     fn get(
@@ -26,17 +37,50 @@ impl Pictures {
         backend: &Arc<dyn Backend>,
         picture: Picture,
     ) -> Option<&TextureHandle> {
-        let asked = self.0.entry(picture).or_insert_with_key(|picture| {
+        let now = ctx.cumulative_pass_nr();
+        if !self.0.contains_key(&picture) {
+            let waiting = self
+                .0
+                .values_mut()
+                .filter_map(|kept| match kept.asked.get() {
+                    None => Some(()),
+                    Some(_) => None,
+                });
+            if waiting.count() >= AT_ONCE {
+                // One that is done has the window look again.
+                return None;
+            }
+            self.make_room(now);
+        }
+        let kept = self.0.entry(picture).or_insert_with_key(|picture| {
             let (picture, backend, own) = (picture.clone(), backend.clone(), ctx.clone());
             // They belong to this window, and are read again for another.
             let wake = Wake::default();
             wake.set(Some(ctx.clone()));
-            Asked::new(&wake, move || {
-                let image = read(&backend.picture(&picture)?)?;
+            let largest = match picture {
+                Picture::Taken(_) => LARGEST,
+                Picture::Online(_) | Picture::Mod(_) => LARGEST_ICON,
+            };
+            let asked = Asked::new(&wake, move || {
+                let image = read(&backend.picture(&picture)?, largest)?;
                 Some(own.load_texture("picture", image, TextureOptions::LINEAR))
-            })
+            });
+            Kept { asked, seen: now }
         });
-        asked.get()?.as_ref()
+        kept.seen = now;
+        kept.asked.get()?.as_ref()
+    }
+
+    /// Lets go of the one that was out of sight for longest, if there are many.
+    fn make_room(&mut self, now: u64) {
+        if self.0.len() < MOST {
+            return;
+        }
+        let unseen = self.0.iter().filter(|(_, kept)| kept.seen + 1 < now);
+        let oldest = unseen.min_by_key(|(_, kept)| kept.seen);
+        if let Some(oldest) = oldest.map(|(picture, _)| picture.clone()) {
+            self.0.remove(&oldest);
+        }
     }
 
     /// Forgets what players may have changed, so that it is read again.
@@ -84,10 +128,10 @@ impl Pictures {
     }
 }
 
-fn read(bytes: &[u8]) -> Option<ColorImage> {
+fn read(bytes: &[u8], largest: u32) -> Option<ColorImage> {
     let image = image::load_from_memory(bytes).ok()?;
-    let image = if image.width().max(image.height()) > LARGEST {
-        image.thumbnail(LARGEST, LARGEST)
+    let image = if image.width().max(image.height()) > largest {
+        image.thumbnail(largest, largest)
     } else {
         image
     };

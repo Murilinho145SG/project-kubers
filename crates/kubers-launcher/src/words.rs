@@ -60,7 +60,7 @@ pub(crate) struct Labels {
     pub(crate) install: &'static str,
     pub(crate) installed: &'static str,
     pub(crate) page: &'static str,
-    pub(crate) more: &'static str,
+    pub(crate) again: &'static str,
     pub(crate) nothing_found: &'static str,
     pub(crate) by_hand: &'static str,
     pub(crate) by_hand_about: &'static str,
