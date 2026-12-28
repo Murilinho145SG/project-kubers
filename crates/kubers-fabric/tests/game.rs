@@ -188,7 +188,7 @@ fn a_mod_gets_all_it_asks_for_without_fabric_loader() {
     assert!(ended_well, "{errors}");
     assert_eq!(
         printed,
-        "before the game\n\
+        "before the game of Knot/Fabric\n\
          game starts\n\
          main folder=play\n\
          inner 2.1 in example says true\n\
