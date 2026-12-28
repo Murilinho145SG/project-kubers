@@ -2,10 +2,12 @@
 
 use std::path::Path;
 
+use kubers_core::Help;
+
 use crate::instances::{self, Instance};
 use crate::launchers::{self, Launcher};
 use crate::settings::Settings;
-use crate::{Game, Help, Setup, SetupError, Version};
+use crate::{Game, Setup, SetupError, Version};
 
 pub(crate) struct Desk {
     setup: Setup,

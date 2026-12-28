@@ -254,7 +254,8 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-neoforge` | feature | Gets NeoForge and starts the game with it.                  |
 | `kubers-report`   | feature | Puts a diagnosis in the player's language.                 |
 | `kubers-core`     | shared  | Common types: mods, environment, diagnosis, crash.         |
-| `kubers-files`    | shared  | Writes the files kubers keeps in the game's folder.         |
+| `kubers-files`    | shared  | Where the files that kubers keeps go, and writing them.     |
+| `kubers-look`     | shared  | How windows look: colors, letters, icons, logo, frame.     |
 | `kubers-manifest` | shared  | Reads `fabric.mod.json` the way Fabric does.                |
 | `kubers-version`  | shared  | Versions and ranges, by Maven's rules and Fabric's.        |
 | `kubers-mod`      | library | What mods for kubers are written with; no other crate uses it. |

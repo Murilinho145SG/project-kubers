@@ -29,5 +29,9 @@ Gson and Log4j are only compiled against: the game brings its own.
 must keep their names and behavior. The rest of the loader is kubers' own.
 
 The letters of the window that sets kubers up are
-[Poppins](https://github.com/itfoundry/Poppins), in `crates/kubers-setup/fonts`,
+[Poppins](https://github.com/itfoundry/Poppins), in `crates/kubers-look/fonts`,
 unchanged and under the SIL Open Font License 1.1 (`OFL.txt` there).
+
+The icons of windows are from [Lucide](https://lucide.dev) 1.96.0, in
+`crates/kubers-look/icons`, under the ISC License (`LICENSE` there). They are drawn in
+white here, to take on any color, and `play.svg` is filled.

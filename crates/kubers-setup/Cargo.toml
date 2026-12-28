@@ -10,6 +10,7 @@ publish.workspace = true
 eframe.workspace = true
 kubers-core.workspace = true
 kubers-files.workspace = true
+kubers-look.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 

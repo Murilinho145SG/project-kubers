@@ -1,7 +1,7 @@
-//! Writing the files that kubers keeps in the game's folder.
+//! The files that kubers keeps: where they go, and how they are written.
 
-use std::path::Path;
-use std::{fs, io};
+use std::path::{Path, PathBuf};
+use std::{env, fs, io};
 
 /// Writes a file so that nobody ever sees half of it, with the folders
 /// around it. One that is right already is left alone, for another game may
@@ -21,6 +21,20 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     unfinished.push(".new");
     fs::write(&unfinished, bytes)?;
     fs::rename(unfinished, path)
+}
+
+/// The folder where the system has programs keep their data, if it tells.
+#[must_use]
+pub fn data_folder() -> Option<PathBuf> {
+    let in_home = |path: &str| env::home_dir().map(|home| home.join(path));
+    if cfg!(windows) {
+        env::var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        in_home("Library/Application Support")
+    } else {
+        let set = env::var_os("XDG_DATA_HOME").filter(|path| !path.is_empty());
+        set.map(PathBuf::from).or_else(|| in_home(".local/share"))
+    }
 }
 
 #[cfg(test)]

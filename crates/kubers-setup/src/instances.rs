@@ -24,6 +24,18 @@ pub(crate) struct Instance {
     pub(crate) has_kubers: bool,
 }
 
+impl Instance {
+    /// The folder that the game runs in, which goes by one of two names.
+    pub(crate) fn game(&self) -> PathBuf {
+        let hidden = self.folder.join(".minecraft");
+        if hidden.is_dir() {
+            hidden
+        } else {
+            self.folder.join("minecraft")
+        }
+    }
+}
+
 /// Lists the instances in a folder, by name.
 pub(crate) fn list(folder: &Path, launcher: &Settings) -> Result<Vec<Instance>, SetupError> {
     let entries = match fs::read_dir(folder) {

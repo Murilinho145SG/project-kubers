@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs, io};
 
-use kubers_files::write_whole;
+use kubers_files::{data_folder, write_whole};
 
 use crate::SetupError;
 use crate::settings::Settings;
@@ -56,17 +56,9 @@ pub(crate) struct Launcher {
 /// Finds the launchers in the folders they use when nobody tells them
 /// otherwise.
 pub(crate) fn find() -> Vec<Launcher> {
-    let home = env::home_dir();
-    let in_home = |path: &str| home.as_ref().map(|home| home.join(path));
-    let data = if cfg!(windows) {
-        env::var_os("APPDATA").map(PathBuf::from)
-    } else if cfg!(target_os = "macos") {
-        in_home("Library/Application Support")
-    } else {
-        let set = env::var_os("XDG_DATA_HOME").filter(|path| !path.is_empty());
-        set.map(PathBuf::from).or_else(|| in_home(".local/share"))
-    };
-    let flatpaks = in_home(".var/app").filter(|_| cfg!(target_os = "linux"));
+    let data = data_folder();
+    let flatpaks = env::home_dir().map(|home| home.join(".var/app"));
+    let flatpaks = flatpaks.filter(|_| cfg!(target_os = "linux"));
     find_in(data.as_deref(), flatpaks.as_deref())
 }
 

@@ -4,9 +4,9 @@ use std::env;
 use std::path::Path;
 
 use anyhow::Context;
-use kubers_core::Language;
+use kubers_core::{Help, Language};
 use kubers_instance::Instance;
-use kubers_setup::{Game, Help, Setup, Version};
+use kubers_setup::{Game, Setup, Version};
 
 pub(crate) fn open(language: Language) -> anyhow::Result<()> {
     let setup = Setup {
@@ -37,7 +37,7 @@ fn describe(folder: &Path) -> Option<Game> {
 }
 
 /// What kubers does for a game without a loader.
-fn help(minecraft: &str) -> Help {
+pub(crate) fn help(minecraft: &str) -> Help {
     if kubers_bridge::supports(minecraft) && kubers_krs::supports(minecraft) {
         Help::LoadsAll
     } else if kubers_neoforge::version_for(minecraft).is_some() {

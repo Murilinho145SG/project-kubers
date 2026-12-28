@@ -1,19 +1,16 @@
 //! How the window looks.
 
-mod stack;
-mod style;
-
 use std::path::Path;
-use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
     Align, Button, CentralPanel, Context, Frame, Id, Label, Layout, Margin, Modal, Panel, RichText,
-    ScrollArea, Sides, TextEdit, Ui, ViewportBuilder, vec2,
+    ScrollArea, Sides, TextEdit, Ui, ViewportBuilder, Visuals, vec2,
 };
 use eframe::{App, NativeOptions};
+use kubers_look::{frame, show, stack, style};
 
 use crate::desk::{Desk, News, Row};
 use crate::launchers::{self, Launcher};
@@ -30,11 +27,13 @@ const LOOK_AGAIN: Duration = Duration::from_secs(2);
 
 pub(crate) fn open(setup: Setup) -> Result<(), SetupError> {
     let options = NativeOptions {
-        viewport: ViewportBuilder::default()
-            .with_title("kubers")
-            .with_app_id("kubers")
-            .with_inner_size(vec2(820.0, 640.0))
-            .with_min_inner_size(vec2(600.0, 440.0)),
+        viewport: frame::undecorated(
+            ViewportBuilder::default()
+                .with_title("kubers")
+                .with_app_id("kubers")
+                .with_inner_size(vec2(820.0, 660.0))
+                .with_min_inner_size(vec2(600.0, 440.0)),
+        ),
         ..NativeOptions::default()
     };
     let words = words(setup.language);
@@ -106,13 +105,23 @@ impl Watch {
 }
 
 impl App for Window {
+    fn clear_color(&self, _: &Visuals) -> [f32; 4] {
+        frame::CLEAR
+    }
+
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         if let Some(launcher) = self.desk.launcher() {
             self.watch.look(ui.ctx(), launcher);
         }
-        let edge = Frame::new()
-            .fill(style::BACKGROUND)
-            .inner_margin(Margin::symmetric(28, 20));
+        frame::show(ui, |ui| self.content(ui));
+        self.draft(ui.ctx());
+    }
+}
+
+impl Window {
+    fn content(&mut self, ui: &mut Ui) {
+        ui.add_space(frame::BAR - 14.0);
+        let edge = Frame::new().inner_margin(Margin::symmetric(28, 20));
         Panel::top("top")
             .frame(edge)
             .show_separator_line(false)
@@ -135,11 +144,8 @@ impl App for Window {
                 self.no_launcher(ui);
             }
         });
-        self.draft(ui.ctx());
     }
-}
 
-impl Window {
     fn launcher_name(&self) -> &'static str {
         self.desk.launcher().map_or("", Launcher::name)
     }
@@ -293,7 +299,7 @@ impl Window {
             return;
         };
         if ui.button(self.words.mods_folder()).clicked() {
-            show(game.mods.as_os_str());
+            show(&game.mods);
         }
     }
 
@@ -327,7 +333,7 @@ impl Window {
             ui.horizontal(|ui| {
                 let get = ui.add(style::main_button(self.words.get_prism()));
                 if get.clicked() {
-                    show(PRISM.as_ref());
+                    show(PRISM);
                 }
                 if ui.button(self.words.search_again()).clicked() {
                     self.desk.search();
@@ -396,17 +402,4 @@ impl Window {
             self.draft = None;
         }
     }
-}
-
-/// Opens a folder or a page with what the system has for it.
-fn show(what: &std::ffi::OsStr) {
-    let program = if cfg!(windows) {
-        "explorer"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    // Without that program there is nothing better to do, and nothing is lost.
-    let _ = Command::new(program).arg(what).spawn();
 }

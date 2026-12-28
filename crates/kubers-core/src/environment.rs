@@ -102,3 +102,27 @@ impl Environment {
         (loader == guest.loader).then_some(&guest.version)
     }
 }
+
+/// What kubers does for a game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Help {
+    /// Loads Fabric's mods.
+    LoadsFabric,
+    /// Loads Fabric's mods or `NeoForge`'s.
+    LoadsEither,
+    /// Loads the mods of both and its own, all in one game.
+    LoadsAll,
+    /// Checks the mods and explains crashes; the loader is there already.
+    Assists(Loader),
+    /// Nothing, for there is no loader and kubers has none for it.
+    Nothing,
+}
+
+/// A place where mods are offered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Site {
+    /// modrinth.com
+    Modrinth,
+    /// curseforge.com
+    CurseForge,
+}

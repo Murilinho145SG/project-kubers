@@ -1,6 +1,8 @@
+use kubers_core::Help;
+
 use super::Words;
+use crate::SetupError;
 use crate::desk::News;
-use crate::{Help, SetupError};
 
 pub(crate) struct English;
 

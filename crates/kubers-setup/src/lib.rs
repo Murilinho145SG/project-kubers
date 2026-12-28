@@ -13,7 +13,7 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use kubers_core::{Language, Loader};
+use kubers_core::{Help, Language, Loader};
 use thiserror::Error;
 
 /// What the window has to be told, for only other parts of kubers know it.
@@ -49,21 +49,6 @@ pub struct Version {
     pub minecraft: String,
     /// What kubers does for it.
     pub help: Help,
-}
-
-/// What kubers does for a game.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Help {
-    /// Loads Fabric's mods.
-    LoadsFabric,
-    /// Loads Fabric's mods or `NeoForge`'s.
-    LoadsEither,
-    /// Loads the mods of both and its own, all in one game.
-    LoadsAll,
-    /// Checks the mods and explains crashes; the loader is there already.
-    Assists(Loader),
-    /// Nothing, for there is no loader and kubers has none for it.
-    Nothing,
 }
 
 impl fmt::Debug for Setup {
@@ -113,6 +98,38 @@ impl SetupError {
         let path = path.to_owned();
         Self::Write { path, source }
     }
+}
+
+/// An instance that a launcher has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// The launcher's name.
+    pub launcher: &'static str,
+    /// The instance's name.
+    pub name: String,
+    /// Its folder.
+    pub folder: PathBuf,
+    /// The folder inside it that its game runs in.
+    pub game: PathBuf,
+}
+
+/// Finds the instances of all launchers. One whose files cannot be read is
+/// passed over.
+#[must_use]
+pub fn find_instances() -> Vec<Found> {
+    let launchers = launchers::find().into_iter();
+    let of = |launcher: launchers::Launcher| {
+        let settings = launcher.settings().ok()?;
+        let list = instances::list(&launcher.instances(&settings), &settings).ok()?;
+        let name = launcher.name();
+        Some(list.into_iter().map(move |instance| Found {
+            launcher: name,
+            game: instance.game(),
+            name: instance.name,
+            folder: instance.folder,
+        }))
+    };
+    launchers.filter_map(of).flatten().collect()
 }
 
 /// Opens the window, and returns once it is closed.

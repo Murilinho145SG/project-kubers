@@ -3,10 +3,10 @@
 mod english;
 mod portuguese;
 
-use kubers_core::Language;
+use kubers_core::{Help, Language};
 
+use crate::SetupError;
 use crate::desk::News;
-use crate::{Help, SetupError};
 
 /// Every language owns its whole sentences.
 pub(crate) trait Words {

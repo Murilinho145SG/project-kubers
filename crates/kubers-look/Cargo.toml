@@ -1,0 +1,15 @@
+[package]
+name = "kubers-look"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+eframe.workspace = true
+egui_extras.workspace = true
+kubers-core.workspace = true
+
+[lints]
+workspace = true
