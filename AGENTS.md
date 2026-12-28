@@ -124,6 +124,7 @@ What loading time teaches:
   55 s that FTB Evolution 2 took to its title. The larger the sheet, the worse it gets.
 - To tell what a block state holds up, the game asks for its shape 18 times, and many mods put
   it together anew each time. That was the most of what blocks took.
+- The loading screen stays for 2 s after all is loaded, and the title takes no clicks meanwhile.
 - One mod alone can hold up all workers: a pack's vault doors take 3 s, in order. Making the game
   join boxes eight times as fast gained nothing there, so it was left out.
 - What a profile shows need not be time that a player waits. Remembering the names that
@@ -419,7 +420,7 @@ new one with `javap`.
   the place of the default one by coming first on the class path. A theme that the
   player has set still counts.
 - The game's own `LoadingOverlay` comes after, with every loader. Calls in it are
-  replaced; when it fades and ends stays the game's. `KubersScreen` draws the same as
+  replaced, and it fades in half a second instead of two; when that starts stays the game's. `KubersScreen` draws the same as
   `theme-default.json`: change both together.
 - The window's title, the title screen and F3 say kubers. What servers are told is
   `kubers,neoforge` or `kubers,fabric`, for they look for the name they know. Logs
