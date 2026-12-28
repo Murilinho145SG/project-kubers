@@ -4,8 +4,9 @@ use kubers_core::{Loader, Site};
 use kubers_net::{Net, NetError};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde_json::json;
 
-use crate::{MarketError, ModFile, PAGE, Project, Target, escape};
+use crate::{About, MarketError, ModFile, PAGE, Project, Target, escape, finished};
 
 const API: &str = "https://api.curseforge.com/v1";
 const MINECRAFT: u32 = 432;
@@ -30,6 +31,59 @@ struct Mod {
     links: Links,
     authors: Vec<Author>,
     logo: Option<Logo>,
+    #[serde(rename = "downloadCount")]
+    downloads: u64,
+    #[serde(rename = "latestFilesIndexes")]
+    latest: Vec<Latest>,
+}
+
+/// The newest file for a version of the game and a loader.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Latest {
+    game_version: String,
+    mod_loader: Option<u32>,
+}
+
+impl From<Mod> for Project {
+    fn from(found: Mod) -> Self {
+        let has = |loader: &Loader| {
+            let mut latest = found.latest.iter();
+            latest.any(|file| file.mod_loader == Some(number(*loader)))
+        };
+        let loaders = [
+            Loader::NeoForge,
+            Loader::Fabric,
+            Loader::Forge,
+            Loader::Quilt,
+        ];
+        Self {
+            site: Site::CurseForge,
+            id: found.id.to_string(),
+            loaders: loaders.into_iter().filter(has).collect(),
+            name: found.name,
+            author: found
+                .authors
+                .into_iter()
+                .next()
+                .map_or_default(|author| author.name),
+            about: found.summary,
+            page: found.links.website_url,
+            icon: found.logo.map(|logo| logo.thumbnail_url),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Matches {
+    exact_matches: Vec<Match>,
+}
+
+/// A file that is known, by the mod it is of.
+#[derive(Deserialize)]
+struct Match {
+    id: u64,
 }
 
 #[derive(Deserialize)]
@@ -78,8 +132,10 @@ struct Dependency {
 }
 
 fn ask<T: DeserializeOwned>(net: &Net, key: &str, path: &str) -> Result<T, MarketError> {
-    let answer: Result<Answer<T>, NetError> =
-        net.json(&format!("{API}/{path}"), &[("x-api-key", key)]);
+    data(net.json(&format!("{API}/{path}"), &[("x-api-key", key)]))
+}
+
+fn data<T>(answer: Result<Answer<T>, NetError>) -> Result<T, MarketError> {
     match answer {
         Ok(answer) => Ok(answer.data),
         Err(error) if error.is_refusal() => Err(MarketError::KeyRefused),
@@ -123,20 +179,55 @@ pub(crate) fn search(
         escape(text)
     );
     let found: Vec<Mod> = ask(net, key, &path)?;
-    let projects = found.into_iter().map(|found| Project {
-        site: Site::CurseForge,
-        id: found.id.to_string(),
-        name: found.name,
-        author: found
-            .authors
-            .into_iter()
-            .next()
-            .map_or_default(|author| author.name),
-        about: found.summary,
-        page: found.links.website_url,
-        icon: found.logo.map(|logo| logo.thumbnail_url),
-    });
-    Ok(projects.collect())
+    Ok(found.into_iter().map(Project::from).collect())
+}
+
+pub(crate) fn about(net: &Net, key: &str, id: &str) -> Result<About, MarketError> {
+    let id = escape(id);
+    let whole: Mod = ask(net, key, &format!("mods/{id}"))?;
+    let versions = whole.latest.iter().map(|file| file.game_version.clone());
+    Ok(About {
+        minecraft: finished(versions),
+        downloads: whole.downloads,
+        text: ask(net, key, &format!("mods/{id}/description"))?,
+        project: whole.into(),
+    })
+}
+
+/// Finds the mod that a file is of.
+pub(crate) fn identify(net: &Net, key: &str, file: &[u8]) -> Result<Option<String>, MarketError> {
+    let url = format!("{API}/fingerprints/{MINECRAFT}");
+    let question = json!({ "fingerprints": [fingerprint(file)] });
+    let answer = net.ask(&url, &[("x-api-key", key)], &question);
+    let found: Matches = data(answer)?;
+    let first = found.exact_matches.first();
+    Ok(first.map(|found| found.id.to_string()))
+}
+
+/// The checksum that files are known by there: `MurmurHash2` of all that is
+/// not white space.
+fn fingerprint(file: &[u8]) -> u32 {
+    const MIX: u32 = 0x5bd1_e995;
+    let solid = |byte: &u8| !matches!(byte, b'\t' | b'\n' | b'\r' | b' ');
+    let bytes: Vec<u8> = file.iter().copied().filter(solid).collect();
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the hash is made of 32 bits"
+    )]
+    let mut hash = 1 ^ bytes.len() as u32;
+    let (words, rest) = bytes.as_chunks::<4>();
+    for word in words {
+        let word = u32::from_le_bytes(*word).wrapping_mul(MIX);
+        let word = (word ^ (word >> 24)).wrapping_mul(MIX);
+        hash = hash.wrapping_mul(MIX) ^ word;
+    }
+    if !rest.is_empty() {
+        let mut last = [0; 4];
+        last[..rest.len()].copy_from_slice(rest);
+        hash = (hash ^ u32::from_le_bytes(last)).wrapping_mul(MIX);
+    }
+    hash = (hash ^ (hash >> 13)).wrapping_mul(MIX);
+    hash ^ (hash >> 15)
 }
 
 pub(crate) fn file(
@@ -194,6 +285,14 @@ fn choose(files: Vec<File>, target: &Target) -> Option<File> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_have_the_checksum_that_the_site_knows_them_by() {
+        // Worked out with the reference code of MurmurHash2, seed 1.
+        for (file, sum) in [("ab c\nd", 3_376_380_438), ("abcdefg", 184_182_053)] {
+            assert_eq!(fingerprint(file.as_bytes()), sum, "{file}");
+        }
+    }
 
     #[test]
     fn the_newest_finished_file_of_the_preferred_loader_is_taken() {

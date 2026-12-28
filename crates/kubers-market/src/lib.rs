@@ -57,6 +57,22 @@ pub struct Project {
     pub page: String,
     /// Where its picture is.
     pub icon: Option<String>,
+    /// The loaders that it has files for.
+    pub loaders: Vec<Loader>,
+}
+
+/// All that a mod's page tells of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct About {
+    /// The mod.
+    pub project: Project,
+    /// The finished versions of Minecraft that it has files for, the newest
+    /// first.
+    pub minecraft: Vec<String>,
+    /// How often it was downloaded.
+    pub downloads: u64,
+    /// What its author writes about it, in HTML. It may hold anything.
+    pub text: String,
 }
 
 /// The game that mods are wanted for.
@@ -120,6 +136,38 @@ impl Market {
         }
     }
 
+    /// Reads a mod's page.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the server does.
+    pub fn about(&self, site: Site, id: &str) -> Result<About, MarketError> {
+        match site {
+            Site::Modrinth => modrinth::about(&self.net, id),
+            Site::CurseForge => curseforge::about(&self.net, self.key()?, id),
+        }
+    }
+
+    /// Finds out which mod a file is, going by all that is in it. Files that
+    /// are on neither site are nobody's.
+    ///
+    /// # Errors
+    ///
+    /// Fails when a server does.
+    pub fn identify(&self, file: &[u8]) -> Result<Option<(Site, String)>, MarketError> {
+        if let Some(id) = modrinth::identify(&self.net, file)? {
+            return Ok(Some((Site::Modrinth, id)));
+        }
+        let Some(key) = &self.key else {
+            return Ok(None);
+        };
+        let id = match curseforge::identify(&self.net, key, file) {
+            Err(MarketError::KeyRefused) => None,
+            id => id?,
+        };
+        Ok(id.map(|id| (Site::CurseForge, id)))
+    }
+
     /// Finds the newest file of a mod for a game, and those of all the mods
     /// it needs. Where `NeoForge` runs the game, Fabric's API is its port.
     ///
@@ -173,6 +221,21 @@ fn right_api(site: Site, id: String, target: &Target) -> String {
     }
 }
 
+/// Leaves only finished versions of the game, the newest first.
+fn finished(versions: impl IntoIterator<Item = String>) -> Vec<String> {
+    let numbers = |version: &String| {
+        let parts = version.split('.').map(str::parse);
+        parts.collect::<Result<Vec<u32>, _>>().ok()
+    };
+    let mut versions: Vec<_> = versions
+        .into_iter()
+        .filter_map(|version| Some((numbers(&version)?, version)))
+        .collect();
+    versions.sort_unstable_by(|a, b| b.cmp(a));
+    versions.dedup();
+    versions.into_iter().map(|(_, version)| version).collect()
+}
+
 /// Writes a text so that it can stand in an address.
 fn escape(text: &str) -> String {
     use std::fmt::Write;
@@ -195,6 +258,13 @@ mod tests {
     #[test]
     fn what_players_type_cannot_change_the_address() {
         assert_eq!(escape("a b&c=ã"), "a%20b%26c%3D%C3%A3");
+    }
+
+    #[test]
+    fn versions_of_the_game_go_from_the_newest_down() {
+        let versions = ["1.9", "26.4-rc-2", "1.21.1", "26.4", "24w10a", "26.4"];
+        let finished = finished(versions.map(str::to_owned));
+        assert_eq!(finished, ["26.4", "1.21.1", "1.9"]);
     }
 
     #[test]

@@ -20,6 +20,7 @@ egui_extras = { version = "0.38", default-features = false, features = ["svg"] }
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
 md-5 = "0.10"
 proc-macro2 = "1"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 quote = "1"
 rustix = { version = "1", features = ["process"] }
 serde = { version = "1", features = ["derive"] }
@@ -37,7 +38,7 @@ ureq = "3"
 wasmi = { version = "2", default-features = false, features = ["auto-dispatch", "std", "validate"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 kubers-accounts = { path = "crates/kubers-accounts" }
 kubers-boost = { path = "crates/kubers-boost" }
 kubers-bridge = { path = "crates/kubers-bridge" }

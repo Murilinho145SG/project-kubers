@@ -61,10 +61,24 @@ impl NetError {
     /// Whether the server does not let this program have what it asked for.
     #[must_use]
     pub fn is_refusal(&self) -> bool {
+        matches!(self.status(), Some(401 | 403))
+    }
+
+    /// Whether the server does not have what it was asked for.
+    #[must_use]
+    pub fn is_missing(&self) -> bool {
+        self.status() == Some(404)
+    }
+
+    /// The number that the server refused with.
+    fn status(&self) -> Option<u16> {
         let Self::Request { source, .. } = self else {
-            return false;
+            return None;
         };
-        matches!(**source, ureq::Error::StatusCode(401 | 403))
+        match **source {
+            ureq::Error::StatusCode(status) => Some(status),
+            _ => None,
+        }
     }
 }
 
@@ -121,6 +135,25 @@ impl Progress {
     }
 }
 
+type Response = ureq::http::Response<ureq::Body>;
+
+fn read(url: &str, response: Result<Response, ureq::Error>) -> Result<Vec<u8>, NetError> {
+    let failed = |source| NetError::Request {
+        url: url.to_owned(),
+        source: Box::new(source),
+    };
+    let mut response = response.map_err(failed)?;
+    let body = response.body_mut().with_config().limit(LARGEST);
+    body.read_to_vec().map_err(failed)
+}
+
+fn understand<T: DeserializeOwned>(url: &str, bytes: &[u8]) -> Result<T, NetError> {
+    serde_json::from_slice(bytes).map_err(|source| NetError::Answer {
+        url: url.to_owned(),
+        source,
+    })
+}
+
 /// The way to the internet.
 #[derive(Debug, Clone)]
 pub struct Net(Agent);
@@ -147,11 +180,25 @@ impl Net {
         url: &str,
         headers: &[(&str, &str)],
     ) -> Result<T, NetError> {
-        let bytes = self.bytes(url, headers)?;
-        serde_json::from_slice(&bytes).map_err(|source| NetError::Answer {
-            url: url.to_owned(),
-            source,
-        })
+        understand(url, &self.bytes(url, headers)?)
+    }
+
+    /// Asks a question in JSON for an answer in JSON.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the server does, or answers something else.
+    pub fn ask<T: DeserializeOwned>(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        question: &serde_json::Value,
+    ) -> Result<T, NetError> {
+        let mut request = self.0.post(url).header("content-type", "application/json");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        understand(url, &read(url, request.send(question.to_string()))?)
     }
 
     /// Asks for a file, keeping it in memory.
@@ -160,17 +207,11 @@ impl Net {
     ///
     /// Fails when the server does.
     pub fn bytes(&self, url: &str, headers: &[(&str, &str)]) -> Result<Vec<u8>, NetError> {
-        let failed = |source| NetError::Request {
-            url: url.to_owned(),
-            source: Box::new(source),
-        };
         let mut request = self.0.get(url);
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        let mut response = request.call().map_err(failed)?;
-        let body = response.body_mut().with_config().limit(LARGEST);
-        body.read_to_vec().map_err(failed)
+        read(url, request.call())
     }
 
     /// Downloads the files that are not there yet, several at a time.
@@ -256,7 +297,10 @@ impl Net {
                 Err(error) => break Err(failed(error.into())),
             }
         };
-        let is_right = file.sha1.as_ref().is_none_or(|sha1| *sha1 == hash(&bytes));
+        let is_right = file
+            .sha1
+            .as_ref()
+            .is_none_or(|sha1| *sha1 == self::sha1(&bytes));
         let result = result.and_then(|()| {
             is_right
                 .then_some(())
@@ -279,7 +323,9 @@ fn is_there(file: &Download) -> bool {
         .is_ok_and(|there| there.is_file() && file.size.is_none_or(|size| size == there.len()))
 }
 
-fn hash(bytes: &[u8]) -> String {
+/// The checksum of a file, in the form that [`Download`] has it.
+#[must_use]
+pub fn sha1(bytes: &[u8]) -> String {
     format!("{:x}", Sha1::digest(bytes))
 }
 
@@ -289,7 +335,7 @@ fn hash(bytes: &[u8]) -> String {
 ///
 /// Fails when the file cannot be read.
 pub fn has_sha1(path: &Path, sha1: &str) -> io::Result<bool> {
-    Ok(hash(&fs::read(path)?) == sha1)
+    Ok(self::sha1(&fs::read(path)?) == sha1)
 }
 
 #[cfg(test)]
@@ -319,7 +365,7 @@ mod tests {
         Download {
             url,
             path,
-            sha1: Some(hash(b"good")),
+            sha1: Some(sha1(b"good")),
             size: Some(4),
         }
     }
@@ -333,7 +379,7 @@ mod tests {
         Net::default().fetch(vec![file.clone()], &progress).unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"good");
         assert!((progress.part() - 1.0).abs() < f32::EPSILON);
-        assert!(has_sha1(&path, &hash(b"good")).unwrap());
+        assert!(has_sha1(&path, &sha1(b"good")).unwrap());
         // The server is gone, so this one does not ask.
         Net::default().fetch(vec![file], &progress).unwrap();
     }
