@@ -62,18 +62,17 @@ cd project-kubers
 cargo build --release
 ```
 
-The program is then `target/release/kubers`. To play with it, in
-[Prism Launcher](https://prismlauncher.org) or PolyMC:
+The program is then `target/release/kubers`. Open it, and it finds
+[Prism Launcher](https://prismlauncher.org), PolyMC or MultiMC on your computer:
 
-1. Create an instance of plain Minecraft 26.1.2, **without** a mod loader.
-2. In its settings, under *Custom commands*, set the wrapper command, with the
-   full path to the program:
+![The window of kubers, with a list of instances. Each one says which mods it loads, and has a switch.](docs/images/setup.png)
 
-   ```
-   /path/to/kubers run --
-   ```
+1. Close the launcher.
+2. Press *New instance*, or turn kubers on for one that you have.
+3. Put mods in its mods folder, open the launcher and play.
 
-3. Put mods in its `mods` folder, and launch it.
+Turning kubers off puts everything back as it was. For other launchers that can run the
+game with another program, that command is `/path/to/kubers run --`.
 
 An instance that has a loader installed keeps it. kubers then checks its mods,
 explains its crashes and, with NeoForge, makes it load faster.

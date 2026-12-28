@@ -9,11 +9,13 @@ use kubers_instance::Game;
 use kubers_krs::Starter;
 
 /// A Minecraft mod loader that says what is wrong.
+///
+/// Without a command it opens the window that sets it up in a launcher.
 #[derive(Debug, Parser)]
 #[command(version)]
 pub(crate) struct Arguments {
     #[command(subcommand)]
-    pub(crate) command: Command,
+    pub(crate) command: Option<Command>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -153,12 +155,18 @@ impl LanguageChoice {
         match self.lang {
             Some(Lang::En) => Language::English,
             Some(Lang::Pt) => Language::Portuguese,
-            None => ["LC_ALL", "LC_MESSAGES", "LANG"]
-                .into_iter()
-                .find_map(|name| env::var(name).ok().filter(|value| !value.is_empty()))
-                .map_or(Language::English, |locale| Language::from_locale(&locale)),
+            None => system_language(),
         }
     }
+}
+
+pub(crate) fn system_language() -> Language {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .find_map(|name| env::var(name).ok().filter(|value| !value.is_empty()))
+        // Windows and macOS tell it in ways of their own.
+        .or_else(sys_locale::get_locale)
+        .map_or(Language::English, |locale| Language::from_locale(&locale))
 }
 
 fn starters() -> impl TypedValueParser<Value = &'static Starter> {

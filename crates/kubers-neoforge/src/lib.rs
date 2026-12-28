@@ -55,6 +55,11 @@ pub fn version_for(minecraft: &str) -> Option<&'static str> {
     releases::find(minecraft).map(|release| release.version)
 }
 
+/// The versions of Minecraft that kubers has a `NeoForge` for, the oldest first.
+pub fn minecraft_versions() -> impl DoubleEndedIterator<Item = &'static str> {
+    releases::RELEASES.iter().map(|release| release.minecraft)
+}
+
 /// The Java that runs the game, and its class path.
 #[derive(Debug, Clone, Copy)]
 pub struct Java<'a> {

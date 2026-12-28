@@ -3,6 +3,7 @@
 mod arguments;
 mod game;
 mod mods;
+mod setup;
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -13,10 +14,15 @@ use clap::Parser;
 use kubers_core::{Diagnosis, Environment, Guest, Loader, ModFolder, Side};
 use kubers_instance::{Game, Instance};
 
-use crate::arguments::{Arguments, Check, Command};
+use crate::arguments::{Arguments, Check, Command, system_language};
 
 fn main() -> anyhow::Result<ExitCode> {
-    match Arguments::parse().command {
+    let Some(command) = Arguments::parse().command else {
+        // This is how it starts when its file is opened by a double click.
+        setup::open(system_language())?;
+        return Ok(ExitCode::SUCCESS);
+    };
+    match command {
         Command::Check(check) => run_check(&check),
         Command::Run(run) => game::run(&run),
         Command::Explain(explain) => game::explain(&explain),

@@ -11,7 +11,7 @@ pub(crate) struct Release {
     pub(crate) sha256: &'static str,
 }
 
-const RELEASES: [Release; 4] = [
+pub(crate) const RELEASES: [Release; 4] = [
     Release {
         minecraft: "26.1.2",
         version: "26.1.2.130",

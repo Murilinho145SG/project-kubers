@@ -27,3 +27,7 @@ Gson and Log4j are only compiled against: the game brings its own.
 `cb9523b`) and its version rules, as sources and unchanged, under Apache-2.0
 (`fabric-loader/LICENSE`). Mods are compiled against these classes, so they
 must keep their names and behavior. The rest of the loader is kubers' own.
+
+The letters of the window that sets kubers up are
+[Poppins](https://github.com/itfoundry/Poppins), in `crates/kubers-setup/fonts`,
+unchanged and under the SIL Open Font License 1.1 (`OFL.txt` there).

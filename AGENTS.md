@@ -8,8 +8,9 @@ when a rule changes.
 
 English only, everywhere: code identifiers, comments, doc comments,
 documentation, commit messages, branch names, log and error messages. The
-exceptions speak the player's language: the text of `kubers-report`, and what
-`kubers-krs` says inside the game, in its `lang` folder.
+exceptions speak the player's language: the text of `kubers-report`, that of
+`kubers-setup` in its `words` folder, and what `kubers-krs` says inside the game, in
+its `lang` folder.
 
 ## Project overview
 
@@ -249,6 +250,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-launch`   | feature | Runs the game, stays beside it and gathers what it leaves.  |
 | `kubers-resolve`  | feature | Decides whether mods can run together and finds root causes. |
 | `kubers-screen`   | feature | Shows kubers' screen while the game loads, and its name.      |
+| `kubers-setup`    | feature | The window that turns kubers on in a launcher's instances.  |
 | `kubers-neoforge` | feature | Gets NeoForge and starts the game with it.                  |
 | `kubers-report`   | feature | Puts a diagnosis in the player's language.                 |
 | `kubers-core`     | shared  | Common types: mods, environment, diagnosis, crash.         |
@@ -412,7 +414,21 @@ runs their programs:
 - A new version may change everything but blocks, fluids, items, creatures, commands,
   changes and hooks, which the game takes only while it opens. Screens may change.
 
-`kubers-report` keeps each language in its own file implementing `Phrases`.
+`kubers-setup` is what opens when kubers is started without a command, as by a double
+click. So players download one file:
+
+- It copies the program to `kubers/` in the launcher's own folder, for a launcher in
+  Flatpak sees no other, and puts it in the instance's wrapper command. What the player
+  had there goes on working, and comes back when kubers is turned off.
+- Launchers keep their settings in memory and write whole files. Nothing is changed while
+  one is open.
+- Prism Launcher's settings are in Qt's format, those of PolyMC and MultiMC in another
+  (`settings.rs`). A path goes between single quotes, which both leave alone.
+- `desk.rs` does everything, `window.rs` only draws it. What the window knows of games
+  comes from the binary crate.
+
+`kubers-report` keeps each language in its own file implementing `Phrases`, and
+`kubers-setup` in one implementing `Words`.
 Languages own whole sentences: never build one by joining translated pieces.
 
 Jars are untrusted input: read them, never run anything in them, and a broken
@@ -521,6 +537,8 @@ means the file holds more than one concern: split it by responsibility.
   machines to the pipes and cables of Java mods.
 - After changing `kubers-screen`, watch a game with NeoForge's mods and one with
   Fabric's alone open, from the first window to the title.
+- After changing `kubers-setup`, open the window with `XDG_DATA_HOME` set to a folder
+  with copies of a launcher's settings, never on a player's own, and look at the files.
 - Open one game at a time: several at once have overheated a computer.
 - After changing `kubers-crash`, run `kubers explain` on real crash reports.
 - Never disable a test to get a change through; fix the cause.
