@@ -138,10 +138,10 @@ impl Library {
     ///
     /// Fails when its files cannot be written.
     pub fn create(&self, name: &str, minecraft: &str) -> Result<Instance, LibraryError> {
-        let folder = self.free_folder(name);
-        let mods = folder.join(GAME).join("mods");
-        fs::create_dir_all(&mods).map_err(failed(&mods))?;
-        Self::settle(folder, name, minecraft)
+        self.build(name, minecraft, |game| {
+            let mods = game.join("mods");
+            fs::create_dir_all(&mods).map_err(failed(&mods))
+        })
     }
 
     /// Reads one instance, as it is now.
@@ -164,12 +164,30 @@ impl Library {
     /// Fails when a file cannot be copied. What was copied until then is
     /// removed again.
     pub fn copy(&self, game: &Path, name: &str, minecraft: &str) -> Result<Instance, LibraryError> {
+        self.build(name, minecraft, |own| copy_folder(game, own))
+    }
+
+    /// Makes an instance whose game's folder is filled by `fill`. That is
+    /// there already, and empty.
+    ///
+    /// # Errors
+    ///
+    /// Fails when `fill` does, or a file cannot be written. Nothing is left of
+    /// the instance then.
+    pub fn build<E: From<LibraryError>>(
+        &self,
+        name: &str,
+        minecraft: &str,
+        fill: impl FnOnce(&Path) -> Result<(), E>,
+    ) -> Result<Instance, E> {
         let folder = self.free_folder(name);
-        copy_folder(game, &folder.join(GAME)).inspect_err(|_| {
+        let game = folder.join(GAME);
+        let filled = fs::create_dir_all(&game).map_err(|source| failed(&game)(source).into());
+        filled.and_then(|()| fill(&game)).inspect_err(|_| {
             // It is of no use to anyone, and what matters is the first error.
             let _ = fs::remove_dir_all(&folder);
         })?;
-        Self::settle(folder, name, minecraft)
+        Ok(Self::settle(folder, name, minecraft)?)
     }
 
     /// Removes an instance with all that is in it.
@@ -277,6 +295,12 @@ mod tests {
         assert_eq!(ours.folder.parent(), Some(library.0.as_path()));
         assert!(ours.game().join("saves/World").is_dir());
         assert_eq!(library.list().unwrap(), [ours]);
+
+        let stopped = library.build("Half", "26.1.2", |game| {
+            fs::write(game.join("options.txt"), "").unwrap();
+            Err(failed(game)(io::Error::other("no internet")))
+        });
+        assert!(stopped.is_err() && !library.0.join("Half").exists());
 
         assert!(library.remove(&theirs).is_err());
         assert!(library.remove(&library.0).is_err());
