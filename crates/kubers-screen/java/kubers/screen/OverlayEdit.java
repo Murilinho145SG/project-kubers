@@ -1,9 +1,10 @@
 package kubers.screen;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -25,11 +26,18 @@ final class OverlayEdit {
     static final String CLASS = "net/minecraft/client/gui/screens/LoadingOverlay";
 
     private static final String DOOR = "kubers/screen/Door";
-    private static final String OURS = "net/minecraft/client/gui/screens/KubersScreen";
+    private static final String PACKAGE = "net/minecraft/client/gui/screens/";
+    private static final String OURS = PACKAGE + "KubersScreen";
     private static final String GRAPHICS = "net/minecraft/client/gui/GuiGraphicsExtractor";
     private static final String TEXTURES = "net/minecraft/client/renderer/texture/TextureManager";
     /** What our classes call the type that was renamed since. */
     private static final String PIPELINE = "com/mojang/blaze3d/pipeline/RenderPipeline";
+    /** What took its place in 26.4. */
+    private static final String GUI_PIPELINE = "net/minecraft/client/gui/GuiPipeline";
+    private static final String PIPELINES = "net/minecraft/client/renderer/RenderPipelines";
+    /** What gives the game our pictures, by the way in which it takes them. */
+    private static final Map<String, String> REGISTER =
+            Map.of("registerAndLoad", "KubersPicture", "registerProvider", "KubersPictures");
 
     private final ClassNode screen = new ClassNode();
     private final List<MethodInsnNode> colors = new ArrayList<>();
@@ -58,7 +66,7 @@ final class OverlayEdit {
             edit.draw();
         }
         // Without the pictures, the game's logo at least is on the color of what came before.
-        edit.colors.forEach(call -> replace(call, DOOR, "background"));
+        edit.colors.forEach(call -> Ours.callInstead(call, DOOR, "background"));
 
         ClassWriter writer = new ClassWriter(0);
         edit.screen.accept(writer);
@@ -72,7 +80,7 @@ final class OverlayEdit {
             logos.add(call);
         } else if (call.owner.equals(CLASS) && call.name.equals("extractProgressBar")) {
             bars.add(call);
-        } else if (call.owner.equals(TEXTURES) && call.name.equals("registerAndLoad")) {
+        } else if (call.owner.equals(TEXTURES) && REGISTER.containsKey(call.name)) {
             textures.add(call);
         }
     }
@@ -91,25 +99,17 @@ final class OverlayEdit {
 
     private void draw() throws IOException {
         String pipeline = Type.getArgumentTypes(logos.getFirst().desc)[0].getInternalName();
-        Door.prepare(ours("KubersPicture", pipeline), ours("KubersScreen", pipeline));
-        logos.forEach(call -> replace(call, OURS, "logo"));
-        bars.forEach(call -> replace(call, OURS, "bar"));
+        String pictures = REGISTER.get(textures.getFirst().name);
+        Ours.bring(screen, ours(pictures, pipeline), ours("KubersScreen", pipeline));
+        logos.forEach(call -> Ours.callInstead(call, OURS, "logo"));
+        bars.forEach(call -> Ours.callInstead(call, OURS, "bar"));
         screen.fields.stream()
                 .filter(field -> field.name.equals("currentProgress"))
                 .forEach(field -> field.access &= ~Opcodes.ACC_PRIVATE);
         InsnList register = new InsnList();
         register.add(new VarInsnNode(Opcodes.ALOAD, 0));
-        register.add(new MethodInsnNode(Opcodes.INVOKESTATIC, OURS, "register", "(L" + TEXTURES + ";)V"));
+        register.add(new MethodInsnNode(Opcodes.INVOKESTATIC, PACKAGE + pictures, "register", "(L" + TEXTURES + ";)V"));
         method("registerTextures").instructions.insert(register);
-
-        InsnList open = new InsnList();
-        open.add(new MethodInsnNode(
-                Opcodes.INVOKESTATIC,
-                "java/lang/invoke/MethodHandles",
-                "lookup",
-                "()Ljava/lang/invoke/MethodHandles$Lookup;"));
-        open.add(new MethodInsnNode(Opcodes.INVOKESTATIC, DOOR, "open", "(Ljava/lang/invoke/MethodHandles$Lookup;)V"));
-        method("<clinit>").instructions.insert(open);
     }
 
     private MethodNode method(String name) {
@@ -119,22 +119,17 @@ final class OverlayEdit {
                 .orElse(null);
     }
 
-    /** Has ours called instead, which gets the object as well as what was passed to it. */
-    private static void replace(MethodInsnNode call, String owner, String name) {
-        call.desc = "(L" + call.owner + ";" + call.desc.substring(1);
-        call.setOpcode(Opcodes.INVOKESTATIC);
-        call.owner = owner;
-        call.name = name;
-        call.itf = false;
-    }
-
     // The way that took its place is not in the ASM that NeoForge has.
     @SuppressWarnings("deprecation")
     private static byte[] ours(String name, String pipeline) throws IOException {
-        try (InputStream stream = OverlayEdit.class.getResourceAsStream("game/" + name)) {
-            ClassWriter writer = new ClassWriter(0);
-            new ClassReader(stream).accept(new ClassRemapper(writer, new SimpleRemapper(PIPELINE, pipeline)), 0);
-            return writer.toByteArray();
+        Map<String, String> names = new HashMap<>(Map.of(PIPELINE, pipeline));
+        if (pipeline.equals(GUI_PIPELINE)) {
+            // Its kinds are among its own fields.
+            names.put(PIPELINES, pipeline);
+            names.put(PIPELINES + ".GUI_TEXTURED", "TEXTURED");
         }
+        ClassWriter writer = new ClassWriter(0);
+        new ClassReader(Ours.read(name)).accept(new ClassRemapper(writer, new SimpleRemapper(names)), 0);
+        return writer.toByteArray();
     }
 }
