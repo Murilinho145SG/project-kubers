@@ -43,7 +43,7 @@ impl Window {
         } else {
             self.words.pack_is_ready(&done.name)
         };
-        self.news = Some((news, true));
+        self.news.good(news);
     }
 
     /// Takes in what was installed. Tells whether something still is.
@@ -100,7 +100,9 @@ impl Window {
             if stop.tip(labels.cancel).clicked() {
                 progress.cancel();
             }
-            let bar = ProgressBar::new(progress.part()).show_percentage();
+            let id = ui.scope_id().with("part");
+            let part = ui.ctx().animate_value_with_time(id, progress.part(), 0.3);
+            let bar = ProgressBar::new(part).show_percentage();
             ui.add(bar.desired_width(96.0).fill(style::DEEP));
             return;
         }

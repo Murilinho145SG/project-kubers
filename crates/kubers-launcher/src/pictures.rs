@@ -6,7 +6,8 @@ use std::io::Cursor;
 use std::sync::Arc;
 
 use eframe::egui::{
-    ColorImage, Context, CornerRadius, Image, Rect, TextureHandle, TextureOptions, Ui, Vec2, pos2,
+    Color32, ColorImage, Context, CornerRadius, Id, Image, Rect, TextureHandle, TextureOptions, Ui,
+    Vec2, pos2,
 };
 use image::{ImageReader, Limits};
 use kubers_look::style;
@@ -22,6 +23,8 @@ const LARGEST_ICON: u32 = 128;
 const MEMORY: u64 = 256 << 20;
 /// How many are kept. Lists of mods go on without an end.
 const MOST: usize = 240;
+/// How long one takes to come once it is read, in seconds.
+const COMES: f32 = 0.2;
 /// How many are read at once, however fast the player scrolls.
 const AT_ONCE: usize = 12;
 
@@ -128,9 +131,11 @@ impl Pictures {
         size: f32,
     ) {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), eframe::egui::Sense::hover());
+        let id = Id::unique(("picture", &picture));
         let icon = picture.and_then(|picture| self.get(ui.ctx(), backend, picture));
-        if let Some(icon) = icon {
-            fill(ui, rect, icon, CornerRadius::same(10));
+        let shown = ui.ctx().animate_bool_with_time(id, icon.is_some(), COMES);
+        if let Some(icon) = icon.filter(|_| shown >= 1.0) {
+            fill(ui, rect, icon, CornerRadius::same(10), 1.0);
             return;
         }
         ui.painter().rect_filled(rect, 10.0, style::LINE);
@@ -138,6 +143,9 @@ impl Pictures {
         let letter = letter.map_or_default(|letter| letter.to_uppercase().to_string());
         let letter = style::heading(&letter, size * 0.45).color(style::SOFT);
         ui.put(rect, eframe::egui::Label::new(letter).selectable(false));
+        if let Some(icon) = icon {
+            fill(ui, rect, icon, CornerRadius::same(10), shown);
+        }
     }
 
     /// Paints the last picture that a player took, or a landscape that is
@@ -150,9 +158,16 @@ impl Pictures {
         rect: Rect,
     ) {
         let picture = Picture::Taken(instance.game.clone());
-        match self.get(ui.ctx(), backend, picture) {
-            Some(picture) => fill(ui, rect, picture, CornerRadius::ZERO),
-            None => landscape(ui.painter(), rect, &instance.name),
+        let id = Id::unique(("picture", &picture));
+        let picture = self.get(ui.ctx(), backend, picture);
+        let shown = ui
+            .ctx()
+            .animate_bool_with_time(id, picture.is_some(), COMES);
+        if shown < 1.0 {
+            landscape(ui.painter(), rect, &instance.name);
+        }
+        if let Some(picture) = picture {
+            fill(ui, rect, picture, CornerRadius::ZERO, shown);
         }
     }
 }
@@ -175,14 +190,16 @@ fn read(bytes: &[u8], largest: u32) -> Option<ColorImage> {
     Some(ColorImage::from_rgba_unmultiplied(size, image.as_raw()))
 }
 
-/// Fills a place with a picture, cutting off what does not fit.
-fn fill(ui: &Ui, rect: Rect, picture: &TextureHandle, corners: CornerRadius) {
+/// Fills a place with a picture, cutting off what does not fit. It is there
+/// by a part of one.
+fn fill(ui: &Ui, rect: Rect, picture: &TextureHandle, corners: CornerRadius, shown: f32) {
     let size = picture.resolution_vec2();
     let scale = (rect.width() / size.x).max(rect.height() / size.y);
-    let shown = rect.size() / (size * scale);
-    let uv = Rect::from_center_size(pos2(0.5, 0.5), shown);
+    let part = rect.size() / (size * scale);
+    let uv = Rect::from_center_size(pos2(0.5, 0.5), part);
     Image::new(picture)
         .uv(uv)
+        .tint(Color32::WHITE.gamma_multiply(shown))
         .corner_radius(corners)
         .paint_at(ui, rect);
 }

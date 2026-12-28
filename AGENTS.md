@@ -550,6 +550,9 @@ click. So players download one file:
   `trail.rs` changes the screen once it is not being shown any more.
 - What the mouse does has the right button (`menu::on`), and says in a tip (`Tip`) what it is when
   no words stand on it. What has keys is in `keys.rs`, from which tips and the list of keys take them.
+- What moves takes at most a fifth of a second and never holds up a click (`motion.rs`): screens
+  are only painted elsewhere while they come. Whatever is lit when pointed at asks `tiles::light`.
+- News lie over the screen (`news.rs`). Good ones go by themselves, bad ones once they are read.
 - Mods have a page inside kubers (`mod_page.rs`), found on a site or installed. An installed
   one is looked up by its file's checksum: SHA-1 on Modrinth, `MurmurHash2` without white
   space on CurseForge. What neither site knows shows what its jar says.

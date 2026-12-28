@@ -33,6 +33,7 @@ impl Window {
     /// Shows another screen from the next picture on, if one was asked for.
     pub(super) fn follow_trail(&mut self, ctx: &Context) {
         if self.trail.follow(&mut self.screen, Screen::is_same) {
+            self.entrance.begin(ctx);
             ctx.request_repaint();
         }
     }

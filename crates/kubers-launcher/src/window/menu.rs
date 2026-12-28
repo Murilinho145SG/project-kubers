@@ -1,12 +1,13 @@
 //! The menu beside every screen: where to go, the instances played last, and
 //! the account in use.
 
-use eframe::egui::{Align, Align2, FontId, Layout, Rect, Response, Sense, Ui, pos2, vec2};
+use eframe::egui::{Align, Align2, FontId, Layout, Rect, Response, Sense, Shape, Ui, pos2, vec2};
 use kubers_look::icon::Icon;
 use kubers_look::tip::Tip;
 use kubers_look::{stack, style};
 
-use super::tiles::inside;
+use super::motion::mark;
+use super::tiles::{inside, light};
 use super::{Screen, Window, label, soft};
 use crate::Instance;
 use crate::keys::Act;
@@ -45,13 +46,21 @@ impl Window {
             (Icon::Skin, labels.skins, Act::Skins),
             (Icon::Accounts, labels.accounts, Act::Accounts),
         ];
+        // What marks the chosen one lies below them all.
+        let ground = ui.painter().add(Shape::Noop);
+        let mut marked = None;
         for (at, (icon, text, act)) in entries.into_iter().enumerate() {
             let is_chosen = chosen == Some(at);
             let (rect, response, color) = line(ui, 42.0, is_chosen);
+            if is_chosen {
+                marked = Some(rect);
+            }
             response.tip_with(text, &act.keys(ui.ctx()));
             let place =
                 Rect::from_center_size(rect.left_center() + vec2(24.0, 0.0), vec2(19.0, 19.0));
-            let tint = if is_chosen { style::KUBERS } else { color };
+            let id = response.id.with("chosen");
+            let part = ui.ctx().animate_bool_with_time(id, is_chosen, 0.16);
+            let tint = color.lerp_to_gamma(style::KUBERS, part);
             icon.image(19.0, tint).paint_at(ui, place);
             let font = FontId::proportional(15.0);
             let from = rect.left_center() + vec2(46.0, 0.0);
@@ -84,13 +93,15 @@ impl Window {
                 if ui.available_height() < ACCOUNT + 50.0 {
                     break;
                 }
-                self.recent_line(ui, instance);
+                marked = self.recent_line(ui, instance).or(marked);
             }
         }
+        mark(ui, ground, marked);
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| self.account_line(ui));
     }
 
-    fn recent_line(&mut self, ui: &mut Ui, instance: &Instance) {
+    /// Gives its place if it is the one that is open.
+    fn recent_line(&mut self, ui: &mut Ui, instance: &Instance) -> Option<Rect> {
         let open = match &self.screen {
             Screen::Instance(page) => Some(&page.folder),
             _ => None,
@@ -99,10 +110,10 @@ impl Window {
         let (rect, response, color) = line(ui, 42.0, is_chosen);
         let place = Rect::from_center_size(rect.left_center() + vec2(24.0, 0.0), vec2(30.0, 30.0));
         self.pictures.cover(ui, &self.backend, instance, place);
-        let around = match (is_chosen, response.hovered()) {
-            (true, _) => style::RAISED,
-            (false, true) => style::PANEL,
-            (false, false) => style::MENU,
+        let around = if is_chosen {
+            style::RAISED
+        } else {
+            style::MENU.lerp_to_gamma(style::PANEL, light(&response))
         };
         style::round_off(ui.painter(), place, 7, around);
         let words = Rect::from_min_max(pos2(place.right() + 9.0, rect.top()), rect.right_bottom());
@@ -117,6 +128,7 @@ impl Window {
             self.manage(instance);
         }
         self.instance_menu(&response, instance);
+        is_chosen.then_some(rect)
     }
 
     fn account_line(&mut self, ui: &mut Ui) {
@@ -152,15 +164,12 @@ impl Window {
 fn line(ui: &mut Ui, height: f32, is_chosen: bool) -> (Rect, Response, eframe::egui::Color32) {
     let size = vec2(ui.available_width(), height);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    let is_lit = is_chosen || response.hovered() || response.has_focus();
-    if is_lit {
-        let fill = if is_chosen {
-            style::RAISED
-        } else {
-            style::PANEL
-        };
-        ui.painter().rect_filled(rect, 10.0, fill);
+    let lit = light(&response);
+    if is_chosen {
+        return (rect, response, style::TEXT);
     }
-    let color = if is_lit { style::TEXT } else { style::SOFT };
+    let fill = style::PANEL.gamma_multiply(lit);
+    ui.painter().rect_filled(rect, 10.0, fill);
+    let color = style::SOFT.lerp_to_gamma(style::TEXT, lit);
     (rect, response, color)
 }

@@ -9,7 +9,7 @@ use kubers_look::tip::Tip;
 use kubers_look::{stack, style};
 
 use super::hero::{Shown, front};
-use super::tiles::{Tiles, card, inside, outline};
+use super::tiles::{Tiles, awaited, card, inside, light, outline};
 use super::{Screen, Window, discover, instance, label, new, soft};
 use crate::jobs::Asked;
 use crate::scenery::landscape;
@@ -148,8 +148,8 @@ impl Window {
         let (strip, below) = below.split_top_bottom_at_y(below.top() + 4.0);
         stack::strata(ui, strip, instance.help);
         style::round_off(ui.painter(), rect, 12, style::BACKGROUND);
-        let is_lit = response.contains_pointer() || response.has_focus();
-        outline(ui, rect, is_lit);
+        let lit = light(&response);
+        outline(ui, rect, lit);
 
         inside(ui, below.shrink2(vec2(16.0, 10.0)), |ui| {
             ui.vertical(|ui| {
@@ -173,11 +173,13 @@ impl Window {
             let corner = Rect::from_min_size(cover.min + vec2(10.0, 10.0), cover.size());
             let ui = &mut ui.new_child(UiBuilder::new().max_rect(corner));
             style::chip(ui, Icon::Play, self.labels.running);
-        } else if is_lit && stage.is_none() {
+        } else if lit > 0.0 && stage.is_none() {
             let corner = cover.right_bottom() - vec2(54.0, 54.0);
             let place = Rect::from_min_size(corner, vec2(44.0, 44.0));
             let play = Button::image(Icon::Play.image(20.0, style::BACKGROUND));
             let play = play.fill(style::KUBERS).stroke(Stroke::NONE);
+            let ui = &mut ui.new_child(UiBuilder::new().max_rect(place));
+            ui.multiply_opacity(lit);
             let play = ui.put(place, play.corner_radius(22));
             if play.tip(self.labels.play).clicked() {
                 self.play(&instance.folder);
@@ -220,7 +222,7 @@ impl Window {
         let count = (count / tiles.columns).max(1) * tiles.columns;
         tiles.show(ui, count, |ui, rect, at| {
             let Some(found) = found.as_ref().map(|found| found.get(at)) else {
-                card(ui, rect, None);
+                awaited(ui, rect);
                 return;
             };
             if let Some(found) = found {
@@ -254,15 +256,11 @@ impl Window {
 /// The place where the next instance will be. Tells whether it was clicked.
 fn new_card(ui: &mut Ui, rect: Rect, text: &str) -> bool {
     let response = ui.interact(rect, ui.scope_id().with("new"), Sense::click());
-    let is_lit = response.hovered() || response.has_focus();
-    let color = if is_lit { style::KUBERS } else { style::SOFT };
-    let fill = if is_lit {
-        style::PANEL
-    } else {
-        Color32::TRANSPARENT
-    };
+    let lit = light(&response);
+    let color = style::SOFT.lerp_to_gamma(style::KUBERS, lit);
+    let fill = style::PANEL.gamma_multiply(lit);
     ui.painter().rect_filled(rect, 12.0, fill);
-    outline(ui, rect, is_lit);
+    outline(ui, rect, lit);
     let icon = Rect::from_center_size(rect.center() - vec2(0.0, 16.0), vec2(30.0, 30.0));
     Icon::Add.image(30.0, color).paint_at(ui, icon);
     let at = rect.center() + vec2(0.0, 20.0);

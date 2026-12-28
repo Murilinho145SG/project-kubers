@@ -227,7 +227,7 @@ impl Window {
             let copy = ui.add_enabled(!player.is_empty(), copy);
             if copy.tip(labels.copy_skin).clicked() || (is_entered && !player.is_empty()) {
                 self.skins_page.player.clear();
-                self.news = None;
+                self.news.clear();
                 self.change(move |backend| backend.add_skin_of(&player));
             }
         });
@@ -246,7 +246,7 @@ impl Window {
             None => {}
         }
         if !files.is_empty() {
-            self.news = None;
+            self.news.clear();
             self.change(move |backend| backend.add_skins(&files));
         }
     }
@@ -256,7 +256,7 @@ impl Window {
         let response = ui.interact(rect, ui.scope_id().with(&skin.id), Sense::click());
         card(ui, rect, Some(&response));
         if is_worn {
-            outline(ui, rect, true);
+            outline(ui, rect, 1.0);
         }
         let ctx = ui.ctx().clone();
         let is_lit = response.contains_pointer() || response.has_focus();

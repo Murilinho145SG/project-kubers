@@ -12,7 +12,8 @@ use kubers_look::{menu, show, style};
 
 use super::filters::Filters;
 use super::mod_page::named;
-use super::tiles::{Tiles, card, inside};
+use super::motion::pulse;
+use super::tiles::{Tiles, awaited, card, inside};
 use super::{Screen, Window, label, mod_page, new, nothing, soft};
 use crate::jobs::Asked;
 use crate::{Answer, Found, Picture, Search};
@@ -210,7 +211,7 @@ impl Window {
         let shown = tiles.scroll(ui, area, found.len() + to_come, |ui, rect, at| {
             let within = rect.shrink2(vec2(14.0, 12.0));
             let Some(found) = found.get(at).copied() else {
-                card(ui, rect, None);
+                awaited(ui, rect);
                 place(ui, within);
                 return;
             };
@@ -298,7 +299,7 @@ impl Window {
 
 /// Shows where a mod is going to be.
 fn place(ui: &Ui, rect: Rect) {
-    let color = style::LINE.gamma_multiply(0.5);
+    let color = style::LINE.gamma_multiply(0.5 * pulse(ui));
     let icon = Rect::from_min_size(rect.min + vec2(0.0, 2.0), vec2(58.0, 58.0));
     ui.painter().rect_filled(icon, 10.0, color);
     for (down, width) in [(6.0, 0.22), (27.0, 0.12), (46.0, 0.5)] {

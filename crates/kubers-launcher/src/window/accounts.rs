@@ -40,7 +40,7 @@ impl Window {
         ui.add_space(10.0);
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             let accounts = self.accounts.clone();
-            Tiles::new(ui, 420.0, 72.0).show(ui, accounts.len(), |ui, rect, at| {
+            Tiles::new(ui, 520.0, 72.0).show(ui, accounts.len(), |ui, rect, at| {
                 self.account(ui, rect, &accounts[at]);
             });
         });
@@ -64,7 +64,7 @@ impl Window {
             let is_clicked = ui.add_enabled(!name.is_empty(), button).clicked();
             if is_clicked || (is_entered && !name.is_empty()) {
                 self.accounts_page.name.clear();
-                self.news = None;
+                self.news.clear();
                 self.change(move |backend| backend.add_account(&name));
             }
         });
@@ -75,7 +75,7 @@ impl Window {
         let labels = self.labels;
         card(ui, rect, None);
         if account.is_used {
-            outline(ui, rect, true);
+            outline(ui, rect, 1.0);
         }
         let left = |ui: &mut Ui| {
             let (place, _) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::hover());

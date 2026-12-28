@@ -13,7 +13,9 @@ mod library;
 mod menu;
 mod mod_page;
 mod mods;
+mod motion;
 mod new;
+mod news;
 mod notice;
 mod skins;
 mod splash;
@@ -108,8 +110,8 @@ pub(crate) struct Window {
     changes: Vec<(Option<String>, Asked<Answer<()>>)>,
     running: Vec<(PathBuf, Running)>,
     notice: Option<Notice>,
-    /// What went wrong, or right, last.
-    news: Option<(String, bool)>,
+    news: news::Told,
+    entrance: motion::Entrance,
 }
 
 type Lists = (
@@ -133,23 +135,18 @@ impl Window {
             )
             .show(ui, |ui| self.menu(ui));
         let edge = Frame::new().inner_margin(Margin::symmetric(28, 22));
-        if self.news.is_some() {
-            Panel::bottom("news")
-                .frame(edge)
-                .show_separator_line(false)
-                .show(ui, |ui| self.news(ui));
-        }
         let below_bar = Margin {
             #[expect(clippy::cast_possible_truncation, reason = "the bar is not that high")]
             top: frame::BAR as i8 + 4,
             ..edge.inner_margin
         };
         let edge = edge.inner_margin(below_bar);
-        CentralPanel::default().frame(edge).show(ui, |ui| {
+        let shown = CentralPanel::default().frame(edge).show(ui, |ui| {
             self.arrows(ui);
             // Taken out while it is shown, so that it can change the window.
             let mut screen = std::mem::take(&mut self.screen);
-            match &mut screen {
+            let mut entrance = std::mem::take(&mut self.entrance);
+            entrance.show(ui, |ui| match &mut screen {
                 Screen::Library => self.library(ui),
                 Screen::Discover => self.discover(ui),
                 Screen::Skins => self.skins(ui),
@@ -157,9 +154,11 @@ impl Window {
                 Screen::Instance(page) => self.instance(ui, page),
                 Screen::Mod(page) => self.mod_page(ui, page),
                 Screen::New(page) => self.new_instance(ui, page),
-            }
+            });
+            self.entrance = entrance;
             self.screen = screen;
         });
+        self.tell_news(ui.ctx(), shown.response.rect);
         self.follow_trail(ui.ctx());
     }
 
@@ -190,7 +189,8 @@ impl Window {
             changes: Vec::new(),
             running: Vec::new(),
             notice: None,
-            news: None,
+            news: news::Told::default(),
+            entrance: motion::Entrance::default(),
         };
         window.read();
         window
@@ -223,7 +223,7 @@ impl Window {
         done: String,
         change: impl FnOnce(&dyn Backend) -> Answer<()> + Send + 'static,
     ) {
-        self.news = Some((self.labels.copying.to_owned(), true));
+        self.news.working(self.labels.copying.to_owned());
         self.changes.push((Some(done), self.start(change)));
     }
 
@@ -258,7 +258,7 @@ impl Window {
         for (news, done) in finished(&mut self.changes) {
             match (done, news) {
                 (Err(failure), _) => self.fail(&failure),
-                (Ok(()), Some(news)) => self.news = Some((news, true)),
+                (Ok(()), Some(news)) => self.news.good(news),
                 (Ok(()), None) => {}
             }
             self.read();
@@ -304,12 +304,13 @@ impl Window {
     pub(crate) fn leave(&mut self) {
         self.wake.set(None);
         self.notice = None;
-        self.news = None;
+        self.news = news::Told::default();
+        self.entrance.skip();
     }
 
     /// Whether there is something that the player has to know of.
     pub(crate) fn has_to_tell(&self) -> bool {
-        self.notice.is_some() || self.news.as_ref().is_some_and(|(_, is_good)| !is_good)
+        self.notice.is_some() || self.news.is_bad()
     }
 
     /// The instances played last, and whether each is open.
@@ -327,15 +328,11 @@ impl Window {
         self.running.iter().any(|(running, _)| running == folder)
     }
 
-    fn fail(&mut self, failure: &Failure) {
-        self.news = Some((self.words.failure(failure), false));
-    }
-
     pub(crate) fn play(&mut self, folder: &Path) {
         if self.is_running(folder) {
             return;
         }
-        self.news = None;
+        self.news.clear();
         let job = Job::default();
         let (backend, own, own_folder) = (self.backend.clone(), job.clone(), folder.to_owned());
         let answer = Asked::new(&self.wake, move || backend.play(&own_folder, &own));
@@ -348,37 +345,6 @@ impl Window {
         let mut running = self.running.iter();
         if let Some((_, own)) = running.find(|(running, _)| running == folder) {
             own.job.progress.cancel();
-        }
-    }
-
-    fn news(&mut self, ui: &mut Ui) {
-        let Some((text, is_good)) = &self.news else {
-            return;
-        };
-        let color = if *is_good {
-            style::KUBERS
-        } else {
-            style::WARNING
-        };
-        let is_read = style::notice(color)
-            .show(ui, |ui| {
-                eframe::egui::Sides::new()
-                    .shrink_left()
-                    .wrap()
-                    .show(
-                        ui,
-                        |ui| {
-                            let icon = if *is_good { Icon::Good } else { Icon::Problem };
-                            ui.add(icon.image(18.0, color));
-                            ui.label(text);
-                        },
-                        |ui| ui.button(self.labels.close).clicked(),
-                    )
-                    .1
-            })
-            .inner;
-        if is_read {
-            self.news = None;
         }
     }
 }
