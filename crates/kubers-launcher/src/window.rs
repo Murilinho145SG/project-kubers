@@ -1,6 +1,7 @@
 //! The window: the menu, and what is shown beside it.
 
 mod accounts;
+mod by_hand;
 mod discover;
 mod filters;
 mod hero;
@@ -29,7 +30,7 @@ use crate::jobs::{Asked, Wake, finished};
 use crate::pictures::Pictures;
 use crate::tray::Recent;
 use crate::words::{Labels, Words, words};
-use crate::{Account, Answer, Backend, ByHand, Failure, Instance, Job};
+use crate::{Account, Answer, Backend, Failure, Instance, Job};
 
 /// How many instances the icon in the system's bar offers to play.
 const RECENT: usize = 3;
@@ -56,7 +57,7 @@ impl Screen {
 /// What is told over the screen until the player has read it.
 enum Notice {
     Crash { folder: PathBuf, report: String },
-    ByHand(Vec<ByHand>),
+    ByHand(by_hand::Downloads),
 }
 
 /// A game that is open or about to be.
@@ -228,7 +229,8 @@ impl Window {
             self.read();
         }
         let is_installing = self.collect_installs();
-        is_installing || !self.running.is_empty()
+        let is_waiting = self.collect_by_hand();
+        is_installing || is_waiting || !self.running.is_empty()
     }
 
     /// Gets ready for a window that is about to open.

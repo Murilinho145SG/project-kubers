@@ -115,7 +115,7 @@ pub struct ModFile {
     pub sha1: Option<String>,
     /// Its size.
     pub size: u64,
-    /// The page to get it from by hand.
+    /// The page that downloads it for whoever opens it in a browser.
     pub page: String,
     needs: Vec<String>,
 }
@@ -237,6 +237,7 @@ impl Market {
             left.extend(needs.filter(|id| seen.insert(id.clone())));
             files.push(file);
         }
+        self.find_elsewhere(files.iter_mut());
         Ok(files)
     }
 
@@ -259,10 +260,31 @@ impl Market {
     ///
     /// Fails when the server does, or a file is not there any more.
     pub fn listed(&self, files: &[u64]) -> Result<Vec<Listed>, MarketError> {
-        let files = curseforge::listed(&self.net, self.key()?, files)?;
+        let mut files = curseforge::listed(&self.net, self.key()?, files)?;
+        self.find_elsewhere(files.iter_mut().map(|each| &mut each.file));
         match files.iter().find(|each| !is_plain(&each.file.file)) {
             Some(bad) => Err(MarketError::BadFile(bad.file.file.clone())),
             None => Ok(files),
+        }
+    }
+
+    /// Many authors who allow downloads only on `CurseForge`'s site have the
+    /// very same file on Modrinth, for everyone.
+    fn find_elsewhere<'a>(&self, files: impl Iterator<Item = &'a mut ModFile>) {
+        let mut files: Vec<_> = files.filter(|file| file.url.is_none()).collect();
+        let sums: Vec<_> = files
+            .iter()
+            .filter_map(|file| file.sha1.as_deref())
+            .collect();
+        if sums.is_empty() {
+            return;
+        }
+        // Without an answer the player still has the site.
+        let Ok(mut urls) = modrinth::downloads(&self.net, &sums) else {
+            return;
+        };
+        for file in &mut files {
+            file.url = file.sha1.as_ref().and_then(|sum| urls.remove(sum));
         }
     }
 

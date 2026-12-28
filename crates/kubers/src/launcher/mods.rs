@@ -15,7 +15,7 @@ use crate::setup::help;
 use crate::{detect, diagnose};
 
 /// Reads mods of either kind, whatever loader would run them.
-fn read(folder: &Path) -> Answer<ModFolder> {
+pub(super) fn read(folder: &Path) -> Answer<ModFolder> {
     let guest = Some(Loader::Fabric);
     kubers_jars::read_folder(folder, Loader::NeoForge, guest).map_err(fail)
 }
@@ -123,7 +123,9 @@ impl Desk {
                 None => by_hand.push(ByHand {
                     name: file.name,
                     page: file.page,
-                    folder: mods.clone(),
+                    path: mods.join(&file.file),
+                    sha1: file.sha1,
+                    size: file.size,
                 }),
             }
         }
@@ -162,7 +164,7 @@ fn files_in(folder: &Path) -> Answer<Vec<String>> {
 }
 
 /// The mods that each jar is, leaving out those bundled in it.
-fn ids(folder: &ModFolder) -> HashMap<String, HashSet<String>> {
+pub(super) fn ids(folder: &ModFolder) -> HashMap<String, HashSet<String>> {
     let mut ids: HashMap<String, HashSet<String>> = HashMap::new();
     for each in folder.mods.iter().filter(|each| !each.source.is_bundled()) {
         let own = ids.entry(each.source.file.clone()).or_default();

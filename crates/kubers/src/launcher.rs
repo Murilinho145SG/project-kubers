@@ -1,6 +1,7 @@
 //! kubers' own launcher: hands what its window asks for to the features that
 //! do it.
 
+mod by_hand;
 mod failures;
 mod mods;
 mod packs;
@@ -250,6 +251,10 @@ impl Backend for Desk {
         job: &Job,
     ) -> Answer<(PathBuf, Vec<ByHand>)> {
         self.make_from(pack, minecraft, job)
+    }
+
+    fn take_in(&self, folder: &Path, files: &[ByHand]) -> Answer<Vec<bool>> {
+        self.take_downloads(folder, files)
     }
 
     fn picture(&self, picture: &Picture) -> Option<Vec<u8>> {
