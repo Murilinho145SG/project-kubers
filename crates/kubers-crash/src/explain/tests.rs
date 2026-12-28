@@ -342,3 +342,32 @@ Caused by: java.lang.IllegalStateException: no config
     assert_eq!(message, "IllegalStateException: no config");
     assert_eq!(mixin.id.as_str(), "d");
 }
+
+#[test]
+fn a_mod_built_with_another_loader_version_is_told_even_when_it_is_gone() {
+    let text = "java.lang.AbstractMethodError: Receiver class lib.a.Perms$$Lambda/0x01 does not \
+        define or inherit an implementation of the resolved method 'abstract java.lang.Object \
+        resolve(java.util.UUID)' of interface net.neoforged.neoforge.Node$Resolver.\n\
+        \tat TRANSFORMER/neoforge@1/net.neoforged.neoforge.Handler.get(Handler.java:41) ~[?:?] {}\n\
+        \tat TRANSFORMER/a_lib@1/lib.a.Perms.get(Perms.java:42) ~[?:?] {}";
+    let text = format!(
+        "Description: Test\n\n{text}\n\nA detailed walkthrough of the error\n\n\tMod List: \n\
+         \t\ta_lib.jar      |A Lib        |a_lib        |1      |Manifest: none\n\tFML: 1\n"
+    );
+    let report = CrashReport::parse(&text);
+    assert!(report.classes().contains("lib.a.Perms"));
+    let there = ClassHolders::from([holder("lib.a.Perms", "a", true)]);
+    for (mods, holders, id, is_there) in [
+        (vec![module("a", &[])], there, "a", true),
+        (Vec::new(), ClassHolders::new(), "a_lib", false),
+    ] {
+        let Finding::OtherPlatformVersion { platform, mods } =
+            only(explain(&report, &mods, &holders))
+        else {
+            panic!()
+        };
+        assert_eq!(platform, Platform::Loader(Loader::NeoForge));
+        assert_eq!(ids(&mods), [id]);
+        assert_eq!(mods[0].source.is_some(), is_there);
+    }
+}
