@@ -6,6 +6,7 @@ mod diagnosis;
 mod environment;
 mod language;
 mod mods;
+mod search;
 
 pub use crash::{ClassHolders, Crash, Culprit, Finding, Holder};
 pub use diagnosis::{Demand, Diagnosis, ModRef, Platform, Problem, Remedy, Warning};
@@ -14,3 +15,4 @@ pub use language::Language;
 pub use mods::{
     Dependency, DependencyKind, ForeignJar, Mod, ModFolder, ModId, Source, UnreadableJar,
 };
+pub use search::{Kind, Order, Query, Topic};

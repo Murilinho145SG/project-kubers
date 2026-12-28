@@ -1,5 +1,5 @@
-//! Finds mods on Modrinth and `CurseForge`, and the file of one that goes with
-//! a game, along with the mods that it needs.
+//! Finds mods and modpacks on Modrinth and `CurseForge`, and the file of one that
+//! goes with a game, along with the mods that it needs.
 
 mod curseforge;
 mod modrinth;
@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 
-use kubers_core::{Loader, Site};
+use kubers_core::{Kind, Loader, Query, Site};
 use kubers_net::{Net, NetError};
 use thiserror::Error;
 
@@ -18,7 +18,7 @@ const FABRIC_API: [(Site, &str, &str); 2] = [
     (Site::CurseForge, "306612", "889079"),
 ];
 
-/// How many mods a search gives at a time.
+/// How many a search gives at a time.
 pub const PAGE: usize = 20;
 
 /// A mod could not be found or got.
@@ -40,13 +40,18 @@ pub enum MarketError {
     /// There is no file of the mod for the game.
     #[error("{0} has no version for this game")]
     NoFile(String),
+    /// A file that a modpack names was taken down.
+    #[error("file {0} is not on CurseForge any more")]
+    Gone(u64),
 }
 
-/// A mod as it is offered.
+/// A mod or modpack as it is offered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Project {
     /// Where it is offered.
     pub site: Site,
+    /// What it is.
+    pub kind: Kind,
     /// What it is known by there.
     pub id: String,
     /// Its name.
@@ -61,6 +66,8 @@ pub struct Project {
     pub icon: Option<String>,
     /// The loaders that it has files for.
     pub loaders: Vec<Loader>,
+    /// How often it was downloaded.
+    pub downloads: u64,
 }
 
 /// All that a mod's page tells of it.
@@ -71,8 +78,6 @@ pub struct About {
     /// The finished versions of Minecraft that it has files for, the newest
     /// first.
     pub minecraft: Vec<String>,
-    /// How often it was downloaded.
-    pub downloads: u64,
     /// What its author writes about it, in HTML. It may hold anything.
     pub text: String,
 }
@@ -86,7 +91,17 @@ pub struct Target {
     pub loaders: Vec<Loader>,
 }
 
-/// A mod's file for a game.
+/// The games that a search is for.
+#[derive(Debug, Clone, Copy)]
+pub struct Games<'a> {
+    /// The versions of Minecraft, of which one is enough. The first ones
+    /// count most, for `CurseForge` takes only a few.
+    pub minecraft: &'a [String],
+    /// The loaders, of which one is enough.
+    pub loaders: &'a [Loader],
+}
+
+/// A mod's file for a game, or a modpack.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModFile {
     /// The mod's name, or the file's where that is all there is.
@@ -119,8 +134,7 @@ impl Market {
         Self { net, key }
     }
 
-    /// Looks for mods for a game, the best known first. An empty text finds
-    /// all of them.
+    /// Looks for mods or modpacks for any of these games.
     ///
     /// # Errors
     ///
@@ -128,13 +142,16 @@ impl Market {
     pub fn search(
         &self,
         site: Site,
-        text: &str,
-        target: &Target,
+        kind: Kind,
+        query: &Query,
+        games: Games<'_>,
         skip: usize,
     ) -> Result<Vec<Project>, MarketError> {
         match site {
-            Site::Modrinth => modrinth::search(&self.net, text, target, skip),
-            Site::CurseForge => curseforge::search(&self.net, self.key()?, text, target, skip),
+            Site::Modrinth => modrinth::search(&self.net, kind, query, games, skip),
+            Site::CurseForge => {
+                curseforge::search(&self.net, self.key()?, kind, query, games, skip)
+            }
         }
     }
 
@@ -212,7 +229,7 @@ impl Market {
                 Site::Modrinth => modrinth::file(&self.net, &id, target)?,
                 Site::CurseForge => curseforge::file(&self.net, self.key()?, &id, target)?,
             };
-            if !is_plain(&file.file) {
+            if !is_jar(&file.file) {
                 return Err(MarketError::BadFile(file.file));
             }
             let needs = file.needs.iter();
@@ -223,15 +240,57 @@ impl Market {
         Ok(files)
     }
 
+    /// Finds the newest file of a modpack that is for one of these games.
+    ///
+    /// # Errors
+    ///
+    /// Fails when there is none, or the server fails.
+    pub fn pack(&self, site: Site, id: &str, games: &[Target]) -> Result<ModFile, MarketError> {
+        match site {
+            Site::Modrinth => modrinth::pack(&self.net, id, games),
+            Site::CurseForge => curseforge::pack(&self.net, self.key()?, id, games),
+        }
+    }
+
+    /// Finds files of `CurseForge` by their numbers, which is how its modpacks
+    /// name them.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the server does, or a file is not there any more.
+    pub fn listed(&self, files: &[u64]) -> Result<Vec<Listed>, MarketError> {
+        let files = curseforge::listed(&self.net, self.key()?, files)?;
+        match files.iter().find(|each| !is_plain(&each.file.file)) {
+            Some(bad) => Err(MarketError::BadFile(bad.file.file.clone())),
+            None => Ok(files),
+        }
+    }
+
     fn key(&self) -> Result<&str, MarketError> {
         self.key.as_deref().ok_or(MarketError::NoKey)
     }
 }
 
+/// A file that a modpack names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// Its number.
+    pub id: u64,
+    /// The folder of the game that it goes in.
+    pub folder: &'static str,
+    /// The file.
+    pub file: ModFile,
+}
+
 /// Whether a name is that of a jar and nothing more.
-fn is_plain(name: &str) -> bool {
+fn is_jar(name: &str) -> bool {
     let name = name.strip_suffix(".jar").unwrap_or_default();
-    !name.is_empty() && !name.contains(['/', '\\', ':', '\0'])
+    !name.is_empty() && is_plain(name)
+}
+
+/// Whether a name stays in the folder that it is put in.
+fn is_plain(name: &str) -> bool {
+    !matches!(name, "" | "." | "..") && !name.contains(['/', '\\', ':', '\0'])
 }
 
 /// `NeoForge` cannot run Fabric's own API, which most of its mods ask for.
@@ -292,10 +351,12 @@ mod tests {
 
     #[test]
     fn files_stay_in_the_mods_folder() {
-        assert!(is_plain("sodium-0.9.4+mc26.1.2.jar"));
+        assert!(is_jar("sodium-0.9.4+mc26.1.2.jar"));
         for name in ["../a.jar", "a\\b.jar", "C:a.jar", ".jar", "a.exe"] {
-            assert!(!is_plain(name), "{name}");
+            assert!(!is_jar(name), "{name}");
         }
+        assert!(is_plain("Faithful 32x.zip"));
+        assert!(!is_plain("..") && !is_plain("../a.zip"));
     }
 
     #[test]
@@ -313,12 +374,12 @@ mod tests {
 
     #[test]
     fn curseforge_is_not_asked_without_a_key() {
-        let target = Target {
-            minecraft: "26.1.2".into(),
-            loaders: vec![Loader::Fabric],
+        let games = Games {
+            minecraft: &["26.1.2".into()],
+            loaders: &[Loader::Fabric],
         };
         let market = Market::new(Net::default(), None);
-        let found = market.search(Site::CurseForge, "", &target, 0);
+        let found = market.search(Site::CurseForge, Kind::Mod, &Query::default(), games, 0);
         assert!(matches!(found, Err(MarketError::NoKey)));
     }
 }

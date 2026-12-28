@@ -3,10 +3,11 @@
 
 mod failures;
 mod mods;
+mod packs;
 mod play;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::{env, fs};
 
 use anyhow::Context;
@@ -14,10 +15,11 @@ use kubers_accounts::Accounts;
 use kubers_core::{Help, Language, Loader, Site};
 use kubers_files::data_folder;
 use kubers_launcher::{
-    About, Account, Answer, Backend, ByHand, Found, Instance, Job, ModFile, Other, Picture, Version,
+    About, Account, Answer, Backend, ByHand, Found, Instance, Job, ModFile, Other, Picture, Search,
+    Version,
 };
 use kubers_library::Library;
-use kubers_market::{Market, Project, Target};
+use kubers_market::{Market, Project};
 use kubers_minecraft::Minecraft;
 use kubers_net::Net;
 
@@ -30,6 +32,8 @@ const KEY: &str = "kubers/curseforge.key";
 
 struct Desk {
     language: Language,
+    /// Where all of it is.
+    folder: PathBuf,
     kubers: PathBuf,
     /// Whoever holds the file's path may change it.
     accounts: Mutex<PathBuf>,
@@ -37,6 +41,8 @@ struct Desk {
     minecraft: Minecraft,
     market: Market,
     net: Net,
+    /// What Mojang said, for looking for modpacks asks for it again and again.
+    versions: OnceLock<Vec<Version>>,
 }
 
 pub(crate) fn open(language: Language) -> anyhow::Result<()> {
@@ -45,12 +51,14 @@ pub(crate) fn open(language: Language) -> anyhow::Result<()> {
     let net = Net::default();
     let desk = Desk {
         language,
+        folder: folder.clone(),
         kubers: env::current_exe().context("cannot find kubers' own program")?,
         accounts: Mutex::new(folder.join("accounts.json")),
         library: Library::new(folder.join("instances")),
         minecraft: Minecraft::new(folder.clone(), net.clone()),
         market: Market::new(net.clone(), curseforge_key()),
         net,
+        versions: OnceLock::new(),
     };
     Ok(kubers_launcher::open(language, &folder, Arc::new(desk))?)
 }
@@ -76,17 +84,11 @@ impl Desk {
         act(&mut accounts).map_err(fail)
     }
 
-    fn find(&self, site: Site, text: &str, target: &Target, skip: usize) -> Answer<Vec<Found>> {
-        let found = self.market.search(site, text, target, skip).map_err(fail)?;
-        Ok(found.into_iter().map(offer).collect())
-    }
-
     fn read_page(&self, site: Site, id: &str) -> Answer<About> {
         let about = self.market.about(site, id).map_err(fail)?;
         Ok(About {
             found: offer(about.project),
             minecraft: about.minecraft,
-            downloads: about.downloads,
             text: about.text,
         })
     }
@@ -215,19 +217,11 @@ impl Backend for Desk {
     }
 
     fn popular(&self) -> Answer<Vec<Found>> {
-        let versions = self.versions()?;
-        let Some(first) = versions.into_iter().next() else {
-            return Ok(Vec::new());
-        };
-        let target = Target {
-            minecraft: first.minecraft,
-            loaders: vec![Loader::NeoForge, Loader::Fabric],
-        };
-        self.find(Site::Modrinth, "", &target, 0)
+        self.find_popular()
     }
 
-    fn search(&self, folder: &Path, site: Site, text: &str, skip: usize) -> Answer<Vec<Found>> {
-        self.find(site, text, &self.target(folder)?, skip)
+    fn search(&self, search: &Search, skip: usize) -> Answer<Vec<Found>> {
+        self.find(search, skip)
     }
 
     fn installed(&self, folder: &Path, site: Site) -> Answer<Vec<String>> {
@@ -247,6 +241,15 @@ impl Backend for Desk {
 
     fn install(&self, folder: &Path, site: Site, id: &str, job: &Job) -> Answer<Vec<ByHand>> {
         self.install_mod(folder, site, id, job)
+    }
+
+    fn install_pack(
+        &self,
+        pack: &Found,
+        minecraft: Option<&str>,
+        job: &Job,
+    ) -> Answer<(PathBuf, Vec<ByHand>)> {
+        self.make_from(pack, minecraft, job)
     }
 
     fn picture(&self, picture: &Picture) -> Option<Vec<u8>> {
@@ -275,6 +278,8 @@ impl Backend for Desk {
 fn offer(project: Project) -> Found {
     Found {
         site: project.site,
+        kind: project.kind,
+        downloads: project.downloads,
         id: project.id,
         name: project.name,
         author: project.author,

@@ -1,10 +1,13 @@
 //! What is told over the screen, and how reports look.
 
-use eframe::egui::{Context, Id, Modal, RichText, ScrollArea, Ui};
+use eframe::egui::{Context, Id, Modal, RichText, ScrollArea, Sides, Ui};
 use kubers_look::icon::Icon;
 use kubers_look::{show, style};
 
-use super::{Notice, Window, soft};
+use super::discover::drawable;
+use super::{Notice, Window, label, soft};
+use crate::ByHand;
+use crate::words::Labels;
 
 impl Window {
     pub(crate) fn notice(&mut self, ctx: &Context) {
@@ -49,32 +52,18 @@ impl Window {
                         })
                         .inner
                     }
-                    Notice::ByHand { folder, files } => {
+                    Notice::ByHand(files) => {
                         title(ui, Icon::Download, labels.by_hand);
                         ui.label(soft(labels.by_hand_about));
                         ui.add_space(6.0);
-                        for file in files {
-                            ui.horizontal(|ui| {
-                                ui.label(&file.name);
-                                if ui.add(style::action(Icon::Page, labels.page)).clicked() {
-                                    show(&file.page);
-                                }
-                            });
-                        }
-                        ui.add_space(8.0);
-                        ui.horizontal(|ui| {
-                            let instances = self.instances.iter().flatten();
-                            let mut own = instances.filter(|each| each.folder == *folder);
-                            if ui
-                                .add(style::main_action(Icon::Folder, labels.mods_folder))
-                                .clicked()
-                                && let Some(instance) = own.next()
-                            {
-                                show(instance.game.join("mods"));
+                        let area = ScrollArea::vertical().max_height(330.0);
+                        area.show(ui, |ui| {
+                            for file in files {
+                                by_hand(ui, labels, file);
                             }
-                            ui.button(labels.close).clicked()
-                        })
-                        .inner
+                        });
+                        ui.add_space(8.0);
+                        ui.button(labels.close).clicked()
                     }
                 }
             });
@@ -85,6 +74,28 @@ impl Window {
             self.play(&folder);
         }
     }
+}
+
+/// One file to download, with the way to it and where it goes.
+fn by_hand(ui: &mut Ui, labels: &Labels, file: &ByHand) {
+    Sides::new().shrink_left().height(38.0).show(
+        ui,
+        |ui| ui.add(label(drawable(ui.ctx(), &file.name).into())),
+        |ui| {
+            if ui
+                .add(style::action(Icon::Folder, labels.its_folder))
+                .clicked()
+            {
+                show(&file.folder);
+            }
+            if ui
+                .add(style::main_action(Icon::Page, labels.page))
+                .clicked()
+            {
+                show(&file.page);
+            }
+        },
+    );
 }
 
 fn title(ui: &mut Ui, icon: Icon, text: &str) {

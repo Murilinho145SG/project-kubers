@@ -1,7 +1,7 @@
 //! Making an instance, or bringing one from another launcher.
 
 use eframe::egui::{ComboBox, Rect, ScrollArea, Sense, Sides, TextEdit, Ui, UiBuilder, vec2};
-use kubers_core::Help;
+use kubers_core::{Help, Kind};
 use kubers_look::icon::Icon;
 use kubers_look::{stack, style};
 
@@ -34,9 +34,19 @@ impl Window {
             }
         }
         let is_copying = page.copy.is_some();
-        let goes_back = ui
-            .add_enabled(!is_copying, style::action(Icon::Back, labels.back))
-            .clicked();
+        let (goes_back, wants_pack) = ui
+            .horizontal(|ui| {
+                let back = style::action(Icon::Back, labels.back);
+                let packs = style::action(Icon::Discover, labels.find_packs);
+                let back = ui.add_enabled(!is_copying, back).clicked();
+                (back, ui.add_enabled(!is_copying, packs).clicked())
+            })
+            .inner;
+        if wants_pack {
+            self.discover.filters.switch(Kind::Pack);
+            self.screen = Screen::Discover;
+            return;
+        }
         ui.add_space(4.0);
         let is_made = ScrollArea::vertical()
             .auto_shrink(false)

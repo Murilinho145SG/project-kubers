@@ -27,6 +27,7 @@ kubers-market.workspace = true
 kubers-minecraft.workspace = true
 kubers-neoforge.workspace = true
 kubers-net.workspace = true
+kubers-pack.workspace = true
 kubers-report.workspace = true
 kubers-resolve.workspace = true
 kubers-screen.workspace = true

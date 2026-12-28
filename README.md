@@ -24,8 +24,8 @@ that load the mods made for those two, **even in the same game**. It also has mo
 of its own: `.krs` files, [written in Rust](#making-mods-for-kubers).
 
 - **Needs no other loader installed:** put the mods in the folder and play.
-- **Is a launcher too:** instances, offline accounts, and mods from Modrinth and
-  CurseForge along with what they need.
+- **Is a launcher too:** instances, offline accounts, mods from Modrinth and
+  CurseForge along with what they need, and whole modpacks.
 - **Finds problems before the game opens:** what is missing, outdated or in
   conflict, all at once, and what to download.
 - **Explains crashes:** which mod is behind it, and the way out.
@@ -75,7 +75,7 @@ The program is then `target/release/kubers`. Open it:
 On Linux, closing the window leaves kubers in the system's bar, from where you can play
 too. If the game crashes, the window comes back and says why.
 
-Accounts from Microsoft and modpacks are to come. Instances of other launchers can be
+Accounts from Microsoft are to come. Instances of other launchers can be
 copied over in *New instance*.
 
 ### With another launcher
@@ -323,7 +323,7 @@ and items wait for the next time the game opens, and kubers says so.
 - [ ] NeoForge layer: *works, but not on dedicated servers*
 - [ ] Both kinds in one game: *works on Minecraft 26.1.2*
 - [ ] **Mods of kubers' own**: *work on Minecraft 26.1.2, still young*
-- [ ] kubers' own launcher: *works with offline accounts; modpacks and Microsoft accounts to come*
+- [ ] kubers' own launcher: *works with offline accounts and modpacks; Microsoft accounts to come*
 
 ## Community
 

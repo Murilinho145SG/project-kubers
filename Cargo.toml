@@ -60,6 +60,7 @@ kubers-minecraft = { path = "crates/kubers-minecraft" }
 kubers-mod-macros = { path = "crates/kubers-mod-macros" }
 kubers-neoforge = { path = "crates/kubers-neoforge" }
 kubers-net = { path = "crates/kubers-net" }
+kubers-pack = { path = "crates/kubers-pack" }
 kubers-report = { path = "crates/kubers-report" }
 kubers-resolve = { path = "crates/kubers-resolve" }
 kubers-screen = { path = "crates/kubers-screen" }

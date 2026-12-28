@@ -1,4 +1,4 @@
-use kubers_core::{Help, Loader};
+use kubers_core::{Help, Loader, Order, Topic};
 
 use super::{Labels, Words};
 use crate::{Failure, Stage};
@@ -45,6 +45,14 @@ const LABELS: Labels = Labels {
     remove_instance: "Apagar instância",
     search: "Buscar",
     search_hint: "Nome do mod",
+    packs: "Modpacks",
+    pack_hint: "Nome do modpack",
+    find_packs: "Escolher um modpack pronto",
+    no_pack_found: "Nenhum modpack encontrado para o kubers",
+    any_version: "Qualquer versão",
+    any_topic: "Todas as categorias",
+    any_loader: "Qualquer loader",
+    hide_installed: "Esconder instalados",
     install_in: "Instalar em",
     install: "Instalar",
     installed: "Instalado",
@@ -57,12 +65,13 @@ const LABELS: Labels = Labels {
     installed_version: "Versão instalada",
     unknown_mod: "Este arquivo não está no Modrinth nem no CurseForge. O kubers só sabe o que o \
                   mod diz de si mesmo.",
-    nothing_written: "O autor não escreveu nada sobre este mod.",
+    nothing_written: "O autor não escreveu nada sobre ele.",
     again: "Tentar de novo",
     nothing_found: "Nenhum mod encontrado para esta instância",
     by_hand: "Baixe estes pelo site",
     by_hand_about: "Os autores só permitem baixar pelo CurseForge. Baixe cada um e ponha o \
-                    arquivo na pasta de mods.",
+                    arquivo na pasta dele.",
+    its_folder: "Abrir a pasta",
     new_account: "Nova conta offline",
     new_account_about: "Só precisa de um nome. Serve para jogar sozinho, em rede local e em \
                         servidores que aceitam contas offline.",
@@ -84,7 +93,7 @@ const LABELS: Labels = Labels {
     mods_step: "Já com tudo o que eles pedem",
     no_instance_about: "Os mods ficam em uma instância, então crie uma primeiro.",
     no_mods_about: "Procure aqui, ou ponha os arquivos na pasta de mods.",
-    nothing_found_about: "Tente outro nome, ou o outro site.",
+    nothing_found_about: "Tente outro nome, outros filtros ou o outro site.",
     open_kubers: "Abrir o kubers",
     quit: "Sair do kubers",
 };
@@ -130,6 +139,36 @@ impl Words for Portuguese {
         }
     }
 
+    fn topic(&self, topic: Topic) -> &'static str {
+        match topic {
+            Topic::Performance => "Desempenho",
+            Topic::Light => "Leves",
+            Topic::Technology => "Tecnologia",
+            Topic::Magic => "Magia",
+            Topic::Adventure => "Aventura",
+            Topic::Quests => "Missões",
+            Topic::Combat => "Combate",
+            Topic::Multiplayer => "Para vários jogadores",
+            Topic::Large => "Grandes e variados",
+            Topic::World => "Mundo e biomas",
+            Topic::Mobs => "Criaturas",
+            Topic::Storage => "Armazenamento",
+            Topic::Decoration => "Decoração",
+            Topic::Gear => "Equipamento",
+            Topic::Food => "Comida",
+            Topic::Utility => "Utilidades",
+        }
+    }
+
+    fn order(&self, order: Order) -> &'static str {
+        match order {
+            Order::Best => "Mais relevantes",
+            Order::Downloads => "Mais baixados",
+            Order::Updated => "Atualizados há pouco",
+            Order::Newest => "Mais novos",
+        }
+    }
+
     fn played(&self, minutes: u64) -> String {
         match minutes {
             0 => "ainda não jogada".into(),
@@ -169,6 +208,10 @@ impl Words for Portuguese {
         format!("{name} foi instalado, com o que ele precisa para funcionar.")
     }
 
+    fn pack_is_ready(&self, name: &str) -> String {
+        format!("{name} está na sua biblioteca, pronto para jogar.")
+    }
+
     fn failure(&self, failure: &Failure) -> String {
         match failure {
             Failure::NoInternet => {
@@ -183,6 +226,12 @@ impl Words for Portuguese {
             Failure::NoFile(name) => {
                 format!("{name} não tem uma versão para o jogo desta instância.")
             }
+            Failure::NoPack(name) => {
+                format!("{name} não tem uma versão que o kubers consiga abrir.")
+            }
+            Failure::OnlyOnSite(name) => format!(
+                "O autor de {name} só permite baixar pelo CurseForge, e o kubers respeita isso."
+            ),
             Failure::BadName => LABELS.name_rules.into(),
             Failure::NameTaken => "Você já tem uma conta com este nome.".into(),
             Failure::NoAccount => "Crie uma conta para jogar. Só precisa de um nome.".into(),

@@ -2,8 +2,10 @@
 
 mod accounts;
 mod discover;
+mod filters;
 mod hero;
 mod installed;
+mod installs;
 mod instance;
 mod library;
 mod menu;
@@ -54,7 +56,7 @@ impl Screen {
 /// What is told over the screen until the player has read it.
 enum Notice {
     Crash { folder: PathBuf, report: String },
-    ByHand { folder: PathBuf, files: Vec<ByHand> },
+    ByHand(Vec<ByHand>),
 }
 
 /// A game that is open or about to be.
@@ -75,6 +77,7 @@ pub(crate) struct Window {
     discover: discover::Page,
     popular: library::Popular,
     installed: installed::Installed,
+    installs: Vec<installs::Install>,
     accounts_page: accounts::Page,
     accounts: Vec<Account>,
     instances: Option<Vec<Instance>>,
@@ -147,6 +150,7 @@ impl Window {
             discover: discover::Page::default(),
             popular: library::Popular::default(),
             installed: installed::Installed::default(),
+            installs: Vec::new(),
             accounts_page: accounts::Page::default(),
             accounts: Vec::new(),
             instances: None,
