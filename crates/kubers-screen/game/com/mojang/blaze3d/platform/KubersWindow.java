@@ -8,13 +8,10 @@ import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.system.SharedLibrary;
 import org.lwjgl.system.linux.X11;
 
-/**
- * Keeps the desktop from offering to end a game that is only busy. It asks windows now and then
- * whether they are there, and the game answers in the same thread that opens worlds, which takes a
- * minute with many mods. A window says of itself whether it can be asked at all.
- */
+/** Has the desktop treat the game's window well where GLFW, which opens it, does not see to it. */
 final class KubersWindow {
     private static final int GLFW_PLATFORM_X11 = 0x60004;
+    private static final int GLFW_AUTO_ICONIFY = 0x20006;
 
     private KubersWindow() {}
 
@@ -22,15 +19,30 @@ final class KubersWindow {
     static long opened(long window) {
         try {
             if (GLFW.glfwGetPlatform() == GLFW_PLATFORM_X11) {
+                stayOpen(window);
                 beLeftAlone(GLFWNativeX11.glfwGetX11Display(), GLFWNativeX11.glfwGetX11Window(window));
             }
         } catch (RuntimeException | LinkageError error) {
-            System.err.println("kubers: the desktop may take the game for stuck: " + error);
+            System.err.println("kubers: the desktop may take the game for stuck, or put it away: " + error);
         }
         return window;
     }
 
-    /** GLFW says that the window can be closed and be asked. Only the first is said again. */
+    /**
+     * In full screen GLFW minimizes the window as soon as the player goes to another one, and Alt+Tab
+     * lists minimized windows last. On Windows the game would then stay above all others, so there it is
+     * left as it is.
+     */
+    private static void stayOpen(long window) {
+        GLFW.glfwSetWindowAttrib(window, GLFW_AUTO_ICONIFY, 0);
+    }
+
+    /**
+     * Keeps the desktop from offering to end a game that is only busy. It asks windows now and then
+     * whether they are there, and the game answers in the same thread that opens worlds, which takes a
+     * minute with many mods. GLFW says that the window can be closed and be asked. Only the first is
+     * said again.
+     */
     private static void beLeftAlone(long display, long window) {
         SharedLibrary x11 = X11.getLibrary();
         long name = x11.getFunctionAddress("XInternAtom");
