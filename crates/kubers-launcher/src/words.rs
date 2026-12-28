@@ -1,0 +1,121 @@
+//! What the launcher says, in the player's language.
+
+mod english;
+mod portuguese;
+
+use kubers_core::{Help, Language};
+
+use crate::{Failure, Stage};
+
+/// The names of things, and what buttons do. They stand alone, never as part
+/// of a sentence.
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(
+        dead_code,
+        reason = "kubers has an icon in the system's bar only on Linux"
+    )
+)]
+pub(crate) struct Labels {
+    pub(crate) library: &'static str,
+    pub(crate) discover: &'static str,
+    pub(crate) accounts: &'static str,
+    pub(crate) no_account: &'static str,
+    pub(crate) offline_account: &'static str,
+    pub(crate) play: &'static str,
+    pub(crate) stop: &'static str,
+    pub(crate) cancel: &'static str,
+    pub(crate) close: &'static str,
+    pub(crate) back: &'static str,
+    pub(crate) manage: &'static str,
+    pub(crate) your_instances: &'static str,
+    pub(crate) new_instance: &'static str,
+    pub(crate) first_instance: &'static str,
+    pub(crate) first_instance_about: &'static str,
+    pub(crate) name: &'static str,
+    pub(crate) version: &'static str,
+    pub(crate) all_versions: &'static str,
+    pub(crate) create: &'static str,
+    pub(crate) bring: &'static str,
+    pub(crate) bring_about: &'static str,
+    pub(crate) copy: &'static str,
+    pub(crate) copying: &'static str,
+    pub(crate) mods: &'static str,
+    pub(crate) problems: &'static str,
+    pub(crate) settings: &'static str,
+    pub(crate) add_mods: &'static str,
+    pub(crate) mods_folder: &'static str,
+    pub(crate) game_folder: &'static str,
+    pub(crate) no_mods: &'static str,
+    pub(crate) remove: &'static str,
+    pub(crate) no_problems: &'static str,
+    pub(crate) no_problems_about: &'static str,
+    pub(crate) memory: &'static str,
+    pub(crate) memory_about: &'static str,
+    pub(crate) save: &'static str,
+    pub(crate) remove_instance: &'static str,
+    pub(crate) search: &'static str,
+    pub(crate) search_hint: &'static str,
+    pub(crate) install_in: &'static str,
+    pub(crate) install: &'static str,
+    pub(crate) installed: &'static str,
+    pub(crate) page: &'static str,
+    pub(crate) more: &'static str,
+    pub(crate) nothing_found: &'static str,
+    pub(crate) by_hand: &'static str,
+    pub(crate) by_hand_about: &'static str,
+    pub(crate) new_account: &'static str,
+    pub(crate) new_account_about: &'static str,
+    pub(crate) name_rules: &'static str,
+    pub(crate) add: &'static str,
+    pub(crate) use_it: &'static str,
+    pub(crate) in_use: &'static str,
+    pub(crate) crashed: &'static str,
+    pub(crate) copy_report: &'static str,
+    pub(crate) crash_reports: &'static str,
+    pub(crate) play_again: &'static str,
+    pub(crate) wait: &'static str,
+    pub(crate) recent: &'static str,
+    pub(crate) popular: &'static str,
+    pub(crate) running: &'static str,
+    pub(crate) account_step: &'static str,
+    pub(crate) instance_step: &'static str,
+    pub(crate) mods_step: &'static str,
+    pub(crate) no_instance_about: &'static str,
+    pub(crate) no_mods_about: &'static str,
+    pub(crate) nothing_found_about: &'static str,
+    pub(crate) open_kubers: &'static str,
+    pub(crate) quit: &'static str,
+}
+
+/// Every language owns its whole sentences.
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(
+        dead_code,
+        reason = "kubers has an icon in the system's bar only on Linux"
+    )
+)]
+pub(crate) trait Words: Sync {
+    fn labels(&self) -> &'static Labels;
+    fn help(&self, help: Help) -> &'static str;
+    fn mods(&self, count: usize) -> String;
+    fn played(&self, minutes: u64) -> String;
+    fn has_problems(&self) -> &'static str;
+    fn stage(&self, stage: Stage) -> &'static str;
+    /// Asks whether to remove an instance, saying what goes with it.
+    fn confirm_removal(&self, name: &str) -> String;
+    /// Offers to play an instance.
+    fn play(&self, name: &str) -> String;
+    /// Tells that an instance is being played.
+    fn is_open(&self, name: &str) -> String;
+    fn installed(&self, name: &str) -> String;
+    fn failure(&self, failure: &Failure) -> String;
+}
+
+pub(crate) fn words(language: Language) -> &'static dyn Words {
+    match language {
+        Language::English => &english::English,
+        Language::Portuguese => &portuguese::Portuguese,
+    }
+}

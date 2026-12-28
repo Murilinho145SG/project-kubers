@@ -9,13 +9,13 @@ when a rule changes.
 English only, everywhere: code identifiers, comments, doc comments,
 documentation, commit messages, branch names, log and error messages. The
 exceptions speak the player's language: the text of `kubers-report`, that of
-`kubers-setup` in its `words` folder, and what `kubers-krs` says inside the game, in
+`kubers-launcher` and `kubers-setup` in their `words` folders, and what `kubers-krs` says inside the game, in
 its `lang` folder.
 
 ## Project overview
 
-kubers is a Minecraft: Java Edition mod loader written in Rust. It is a loader in
-its own right, as NeoForge and Fabric are. The mods of those two run on
+kubers is a Minecraft: Java Edition mod loader and launcher written in Rust. It is a
+loader in its own right, as NeoForge and Fabric are, and a launcher that needs no other. The mods of those two run on
 compatibility layers; mods made for kubers itself are to come.
 
 **Why it exists:** when mods fail, today's loaders answer with a Java stack
@@ -42,6 +42,8 @@ finds the root cause and says what to do about it.
    and new versions taken over while it runs, on Minecraft 26.1.2). A `.krs` file holds a
    WebAssembly program, written in Rust. Next comes help in the editor for what
    rust-analyzer cannot know, such as the names of the game's blocks.
+8. **Be the launcher** (started: offline accounts, instances, mods from Modrinth and
+   CurseForge, playing). Next come modpacks and Microsoft accounts.
 
 Do not build for a later stage before its turn.
 
@@ -206,6 +208,18 @@ What machines, gear and creatures teach:
 - What a block's picture lets through is found out by the game since 26.1. Models need
   not say it.
 
+What launching the game teaches:
+
+- An offline player's UUID is Java's `nameUUIDFromBytes` of `OfflinePlayer:<name>`, so
+  that worlds know the player whichever launcher opened them.
+- Until 1.18.1 the game needs the log settings that Mojang lists, without which strangers
+  could run code through the chat. Later on those only turn the log into XML.
+- Before 1.13 the arguments are one line of text, and before 1.19 the code for each
+  system has to be unpacked from its jar.
+- CurseForge allows searching apart from the rest, and a new key gets it later.
+- Fabric mods ask both sites for Fabric's own API. Where NeoForge runs the game, its port
+  has to come instead.
+
 What running WebAssembly in the game teaches:
 
 - Chicory compiles programs to Java's bytecode. A call either way takes about
@@ -249,6 +263,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-jars`     | feature | Reads a mods folder: jars, bundled jars and their manifests. |
 | `kubers-krs`      | feature | Loads, builds and reloads mods made for kubers, `.krs` files. |
 | `kubers-launch`   | feature | Runs the game, stays beside it and gathers what it leaves.  |
+| `kubers-launcher` | feature | The window of kubers' own launcher.                         |
 | `kubers-library`  | feature | Keeps the launcher's instances and their mods' files.       |
 | `kubers-market`   | feature | Finds mods and their files on Modrinth and CurseForge.      |
 | `kubers-minecraft` | feature | Gets Minecraft and Java from Mojang, and tells how to start them. |
@@ -420,8 +435,34 @@ runs their programs:
 - A new version may change everything but blocks, fluids, items, creatures, commands,
   changes and hooks, which the game takes only while it opens. Screens may change.
 
-`kubers-setup` is what opens when kubers is started without a command, as by a double
+The launcher is what opens when kubers is started without a command, as by a double
 click. So players download one file:
+
+- It depends on no other launcher. Bringing an instance from one makes a copy, and the
+  other launcher's files are only read.
+- `kubers-launcher` only draws. What its window asks for is the `Backend` trait, which
+  the binary crate hands on to the features (`launcher.rs`). All of it is called away
+  from the window's thread.
+- All is in the folder `kubers` among the data of programs: `instances`, and what they
+  share. An instance is a folder with `kubers.json` and the game in `game`.
+- Playing is `kubers run`, as for any launcher, writing to `kubers.log` in the instance.
+  The game goes on when the launcher is closed.
+- On Linux, closing the window leaves kubers in the system's bar (`tray.rs`), if there
+  is one. On Wayland no program can hide its window or bring it to the front, so `stay.rs`
+  closes it and shows the same `Window` in another. It comes back by itself when a game
+  crashed. Elsewhere there is no icon yet, and closing the window ends the launcher.
+- A second launcher calls the first by `launcher.sock` and ends (`door.rs`).
+- What has no picture is painted by `scenery.rs`: a landscape for an instance and a face
+  for an account, always the same for a name. Mods show the picture in their jar.
+- Icons are SVG files in `kubers-look/icons`, one for each `Icon`. Every screen has to look
+  right from 860 by 560 up to a whole big screen: `tiles.rs` makes as many columns as fit.
+- The splash plays only when kubers starts, takes no longer than its 1.5 s, and ends at a
+  click or a key.
+- `CurseForge`'s key is in `kubers/curseforge.key` among the user's settings, or built in
+  through `KUBERS_CURSEFORGE_KEY`. It never goes into the repository, a log or an error.
+- Where an author allows downloads only on the site, the player is sent there.
+
+`kubers-setup` is what `kubers setup` opens, for those who stay with another launcher:
 
 - It copies the program to `kubers/` in the launcher's own folder, for a launcher in
   Flatpak sees no other, and puts it in the instance's wrapper command. What the player
@@ -434,7 +475,7 @@ click. So players download one file:
   comes from the binary crate.
 
 `kubers-report` keeps each language in its own file implementing `Phrases`, and
-`kubers-setup` in one implementing `Words`.
+`kubers-setup` and `kubers-launcher` in one implementing `Words`.
 Languages own whole sentences: never build one by joining translated pieces.
 
 Jars are untrusted input: read them, never run anything in them, and a broken
@@ -543,6 +584,10 @@ means the file holds more than one concern: split it by responsibility.
   machines to the pipes and cables of Java mods.
 - After changing `kubers-screen`, watch a game with NeoForge's mods and one with
   Fabric's alone open, from the first window to the title.
+- After changing `kubers-launcher` or what is behind it, open it with `XDG_DATA_HOME` set
+  to an empty folder: add an account, make an instance, install a mod from each site, and
+  play and close the game. Close the window too, and use every line of the icon's menu,
+  on Wayland and on X11.
 - After changing `kubers-setup`, open the window with `XDG_DATA_HOME` set to a folder
   with copies of a launcher's settings, never on a player's own, and look at the files.
 - Open one game at a time: several at once have overheated a computer.

@@ -2,6 +2,7 @@
 
 mod arguments;
 mod game;
+mod launcher;
 mod mods;
 mod setup;
 
@@ -19,13 +20,17 @@ use crate::arguments::{Arguments, Check, Command, system_language};
 fn main() -> anyhow::Result<ExitCode> {
     let Some(command) = Arguments::parse().command else {
         // This is how it starts when its file is opened by a double click.
-        setup::open(system_language())?;
+        launcher::open(system_language())?;
         return Ok(ExitCode::SUCCESS);
     };
     match command {
         Command::Check(check) => run_check(&check),
         Command::Run(run) => game::run(&run),
         Command::Explain(explain) => game::explain(&explain),
+        Command::Setup => {
+            setup::open(system_language())?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::New(new) => mods::create(&new),
         Command::Build(build) => {
             let made = kubers_krs::build(&build.path)?;

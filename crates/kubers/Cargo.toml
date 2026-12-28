@@ -10,24 +10,31 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+kubers-accounts.workspace = true
 kubers-boost.workspace = true
 kubers-bridge.workspace = true
 kubers-core.workspace = true
 kubers-crash.workspace = true
 kubers-fabric.workspace = true
+kubers-files.workspace = true
 kubers-instance.workspace = true
 kubers-jars.workspace = true
 kubers-krs.workspace = true
 kubers-launch.workspace = true
+kubers-launcher.workspace = true
+kubers-library.workspace = true
+kubers-market.workspace = true
+kubers-minecraft.workspace = true
 kubers-neoforge.workspace = true
+kubers-net.workspace = true
 kubers-report.workspace = true
 kubers-resolve.workspace = true
 kubers-screen.workspace = true
 kubers-setup.workspace = true
 sys-locale.workspace = true
+tempfile.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
 zip.workspace = true
 
 [lints]

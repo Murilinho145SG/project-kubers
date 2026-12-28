@@ -9,6 +9,7 @@ use anyhow::Context;
 use kubers_boost::Boost;
 use kubers_core::{ClassHolders, Crash, Environment, Finding, Language, Loader, Mod, Side};
 use kubers_crash::CrashReport;
+use kubers_files::write_whole;
 use kubers_instance::Instance;
 use kubers_launch::{Ending, Outcome};
 use kubers_screen::Screen;
@@ -29,7 +30,7 @@ pub(crate) fn run(run: &Run) -> anyhow::Result<ExitCode> {
     let mods = kubers_instance::mods_folder(&folder);
     let krs = kubers_krs::find(&mods).unwrap_or_default();
     let environment = match detect(&mods, Side::Client) {
-        Err(error) if !krs.is_empty() => return refuse(&error, language),
+        Err(error) if !krs.is_empty() => return Ok(refuse(run, &error)),
         detected => mention(detected),
     };
     let problems = environment
@@ -60,7 +61,7 @@ pub(crate) fn run(run: &Run) -> anyhow::Result<ExitCode> {
                 let options = screen.map_or_default(|screen| screen.options());
                 command = kubers_launch::add_options(&command, &options);
             }
-            Err(error) => return refuse(&error, language),
+            Err(error) => return Ok(refuse(run, &error)),
         }
     }
     let outcome = kubers_launch::run(&command, &wrapper()?)?;
@@ -71,17 +72,29 @@ pub(crate) fn run(run: &Run) -> anyhow::Result<ExitCode> {
         let explained = kubers_report::render_crash(&crash, language);
         let file = outcome.report.as_ref().or(outcome.native_log.as_ref());
         let file = file.map_or_default(|file| format!("\n{}\n", file.display()));
-        mention(print(&framed(&(problems + &explained + &file))));
+        tell(run, &(problems + &explained + &file));
     }
     Ok(ExitCode::from(outcome.code))
 }
 
+/// Tells why the game is not open, also to the launcher that wants to know.
+fn tell(run: &Run, report: &str) {
+    mention(print(&framed(report)));
+    if let Some(file) = &run.report {
+        let written = write_whole(file, report.as_bytes());
+        mention(written.with_context(|| format!("cannot write {}", file.display())));
+    }
+}
+
 /// Leaves the game closed. Opened without its mods, it would drop all that is
 /// theirs from the player's worlds.
-fn refuse(error: &anyhow::Error, language: Language) -> anyhow::Result<ExitCode> {
-    let report = kubers_report::render_not_loaded(&format!("{error:#}"), language);
-    print(&framed(&report))?;
-    Ok(ExitCode::FAILURE)
+fn refuse(run: &Run, error: &anyhow::Error) -> ExitCode {
+    let reason = format!("{error:#}");
+    tell(
+        run,
+        &kubers_report::render_not_loaded(&reason, run.language.get()),
+    );
+    ExitCode::FAILURE
 }
 
 /// Explains a crash that already happened.

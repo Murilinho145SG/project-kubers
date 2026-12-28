@@ -1,0 +1,102 @@
+//! Playing an instance: getting the game, then running it as `kubers run`
+//! does for any launcher.
+
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+use std::{fs, io, thread};
+
+use kubers_core::Language;
+use kubers_launcher::{Answer, Failure, Job, Stage};
+use kubers_minecraft::{Player, Step};
+
+use super::{Desk, fail};
+
+/// What the game writes while it runs, in the instance's folder.
+const LOG: &str = "kubers.log";
+const REPORT: &str = "kubers-report.txt";
+/// How often to look whether the game has been closed.
+const LOOK_AGAIN: Duration = Duration::from_millis(200);
+/// How much of the log to show when nothing else tells what happened.
+const LAST_LINES: usize = 25;
+
+impl Desk {
+    pub(super) fn run(&self, folder: &Path, job: &Job) -> Answer<Option<String>> {
+        let player = self.with_accounts(|accounts| {
+            Ok(accounts.used().map(|account| Player {
+                name: account.name.clone(),
+                uuid: account.uuid.clone(),
+                token: None,
+            }))
+        })?;
+        let player = player.ok_or(Failure::NoAccount)?;
+        let mut instance = self.library.open(folder).map_err(fail)?;
+        let minecraft = instance.about.minecraft.clone();
+        let start = self.minecraft.prepare(&minecraft, &job.progress, |step| {
+            job.enter(match step {
+                Step::Looking => Stage::Looking,
+                Step::Java => Stage::Java,
+                Step::Game => Stage::Game,
+                Step::Assets => Stage::Assets,
+            });
+        });
+        let start = start.map_err(fail)?;
+        if job.progress.is_cancelled() {
+            return Err(Failure::Cancelled);
+        }
+
+        instance.note_opened().map_err(fail)?;
+        let game = instance.game();
+        let report = folder.join(REPORT);
+        match fs::remove_file(&report) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(fail(error)),
+            _ => {}
+        }
+        let log = fs::File::create(folder.join(LOG)).map_err(fail)?;
+        let language = match self.language {
+            Language::English => "en",
+            Language::Portuguese => "pt",
+        };
+        let mut child = Command::new(&self.kubers)
+            .args(["run", "--lang", language, "--report"])
+            .arg(&report)
+            .arg("--")
+            .args(start.command(&player, &game, instance.about.memory))
+            .current_dir(&game)
+            .stdin(Stdio::null())
+            // To a file, so that the game goes on when the launcher is closed.
+            .stderr(log.try_clone().map_err(fail)?)
+            .stdout(log)
+            .spawn()
+            .map_err(fail)?;
+        job.enter(Stage::Playing);
+        let opened = Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().map_err(fail)? {
+                break status;
+            }
+            if job.progress.is_cancelled() {
+                child.kill().map_err(fail)?;
+            }
+            thread::sleep(LOOK_AGAIN);
+        };
+        // The player may have changed something about it meanwhile.
+        let mut instance = self.library.open(folder).map_err(fail)?;
+        instance.note_played(opened.elapsed()).map_err(fail)?;
+        if job.progress.is_cancelled() {
+            return Err(Failure::Cancelled);
+        }
+        match fs::read_to_string(&report) {
+            Ok(report) => Ok(Some(report)),
+            Err(_) if status.success() => Ok(None),
+            Err(_) => Ok(Some(last_lines(&folder.join(LOG)))),
+        }
+    }
+}
+
+fn last_lines(log: &Path) -> String {
+    let log = fs::read(log).unwrap_or_default();
+    let log = String::from_utf8_lossy(&log);
+    let lines: Vec<&str> = log.lines().collect();
+    lines[lines.len().saturating_sub(LAST_LINES)..].join("\n")
+}

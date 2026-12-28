@@ -16,6 +16,8 @@ clap = { version = "4.6", features = ["derive"] }
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 # Draws the icons of windows, which are SVG.
 egui_extras = { version = "0.38", default-features = false, features = ["svg"] }
+# The icon in the system's bar on Linux, over D-Bus and without a C library.
+ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
 md-5 = "0.10"
 proc-macro2 = "1"
 quote = "1"
@@ -35,6 +37,8 @@ ureq = "3"
 wasmi = { version = "2", default-features = false, features = ["auto-dispatch", "std", "validate"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+kubers-accounts = { path = "crates/kubers-accounts" }
 kubers-boost = { path = "crates/kubers-boost" }
 kubers-bridge = { path = "crates/kubers-bridge" }
 kubers-core = { path = "crates/kubers-core" }
@@ -46,8 +50,12 @@ kubers-jars = { path = "crates/kubers-jars" }
 kubers-java = { path = "crates/kubers-java" }
 kubers-krs = { path = "crates/kubers-krs" }
 kubers-launch = { path = "crates/kubers-launch" }
+kubers-launcher = { path = "crates/kubers-launcher" }
+kubers-library = { path = "crates/kubers-library" }
 kubers-look = { path = "crates/kubers-look" }
 kubers-manifest = { path = "crates/kubers-manifest" }
+kubers-market = { path = "crates/kubers-market" }
+kubers-minecraft = { path = "crates/kubers-minecraft" }
 kubers-mod-macros = { path = "crates/kubers-mod-macros" }
 kubers-neoforge = { path = "crates/kubers-neoforge" }
 kubers-net = { path = "crates/kubers-net" }

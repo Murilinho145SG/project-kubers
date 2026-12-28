@@ -1,0 +1,256 @@
+//! kubers' own launcher: hands what its window asks for to the features that
+//! do it.
+
+mod failures;
+mod mods;
+mod play;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::{env, fs};
+
+use anyhow::Context;
+use kubers_accounts::Accounts;
+use kubers_core::{Help, Language, Loader, Site};
+use kubers_files::data_folder;
+use kubers_launcher::{
+    Account, Answer, Backend, ByHand, Found, Instance, Job, ModFile, Other, Picture, Version,
+};
+use kubers_library::Library;
+use kubers_market::{Market, Target};
+use kubers_minecraft::Minecraft;
+use kubers_net::Net;
+
+use self::failures::fail;
+use crate::setup::help;
+
+/// Where `CurseForge`'s key is, below the folder for settings. Copies of
+/// kubers that are given out have it built in instead.
+const KEY: &str = "kubers/curseforge.key";
+
+struct Desk {
+    language: Language,
+    kubers: PathBuf,
+    /// Whoever holds the file's path may change it.
+    accounts: Mutex<PathBuf>,
+    library: Library,
+    minecraft: Minecraft,
+    market: Market,
+    net: Net,
+}
+
+pub(crate) fn open(language: Language) -> anyhow::Result<()> {
+    let folder = data_folder().context("the system does not say where to keep things")?;
+    let folder = folder.join("kubers");
+    let net = Net::default();
+    let desk = Desk {
+        language,
+        kubers: env::current_exe().context("cannot find kubers' own program")?,
+        accounts: Mutex::new(folder.join("accounts.json")),
+        library: Library::new(folder.join("instances")),
+        minecraft: Minecraft::new(folder.clone(), net.clone()),
+        market: Market::new(net.clone(), curseforge_key()),
+        net,
+    };
+    Ok(kubers_launcher::open(language, &folder, Arc::new(desk))?)
+}
+
+fn curseforge_key() -> Option<String> {
+    let set = env::var_os("XDG_CONFIG_HOME").filter(|path| !path.is_empty());
+    let settings = set
+        .map(PathBuf::from)
+        .or_else(|| Some(env::home_dir()?.join(".config")));
+    let own = settings.and_then(|settings| fs::read_to_string(settings.join(KEY)).ok());
+    let own = own.map(|key| key.trim().to_owned());
+    own.filter(|key| !key.is_empty())
+        .or_else(|| option_env!("KUBERS_CURSEFORGE_KEY").map(str::to_owned))
+}
+
+impl Desk {
+    fn with_accounts<T>(
+        &self,
+        act: impl FnOnce(&mut Accounts) -> Result<T, kubers_accounts::AccountError>,
+    ) -> Answer<T> {
+        let path = self.accounts.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut accounts = Accounts::open(&path).map_err(fail)?;
+        act(&mut accounts).map_err(fail)
+    }
+
+    fn find(&self, site: Site, text: &str, target: &Target, skip: usize) -> Answer<Vec<Found>> {
+        let found = self.market.search(site, text, target, skip).map_err(fail)?;
+        let found = found.into_iter().map(|project| Found {
+            site,
+            id: project.id,
+            name: project.name,
+            author: project.author,
+            about: project.about,
+            page: project.page,
+            icon: project.icon,
+        });
+        Ok(found.collect())
+    }
+}
+
+impl Backend for Desk {
+    fn accounts(&self) -> Answer<Vec<Account>> {
+        self.with_accounts(|accounts| {
+            let used = accounts.used().map(|account| account.uuid.clone());
+            let all = accounts.all().iter().map(|account| Account {
+                id: account.uuid.clone(),
+                name: account.name.clone(),
+                is_used: used.as_ref() == Some(&account.uuid),
+            });
+            Ok(all.collect())
+        })
+    }
+
+    fn add_account(&self, name: &str) -> Answer<()> {
+        let account = kubers_accounts::Account::offline(name).map_err(fail)?;
+        self.with_accounts(|accounts| accounts.add(account))
+    }
+
+    fn use_account(&self, id: &str) -> Answer<()> {
+        self.with_accounts(|accounts| accounts.choose(id))
+    }
+
+    fn remove_account(&self, id: &str) -> Answer<()> {
+        self.with_accounts(|accounts| accounts.remove(id))
+    }
+
+    fn instances(&self) -> Answer<Vec<Instance>> {
+        let list = self.library.list().map_err(fail)?;
+        Ok(list.into_iter().map(describe).collect())
+    }
+
+    fn versions(&self) -> Answer<Vec<Version>> {
+        let releases = self.minecraft.releases().map_err(fail)?;
+        let mut versions: Vec<Version> = releases
+            .into_iter()
+            .map(|release| Version {
+                help: help(&release.id),
+                minecraft: release.id,
+                is_finished: release.is_finished,
+            })
+            .collect();
+        versions.sort_by_key(|version| match version.help {
+            Help::LoadsAll => 0,
+            Help::Nothing => 2,
+            _ => 1,
+        });
+        Ok(versions)
+    }
+
+    fn create(&self, name: &str, minecraft: &str) -> Answer<()> {
+        self.library.create(name, minecraft).map_err(fail)?;
+        Ok(())
+    }
+
+    fn others(&self) -> Answer<Vec<Other>> {
+        let found = kubers_setup::find_instances().into_iter();
+        // One that has a loader kubers does not know could not be played.
+        let others = found.filter_map(|found| {
+            let minecraft = match kubers_instance::detect(&found.folder).ok()? {
+                kubers_instance::Instance::Vanilla { minecraft } => minecraft,
+                kubers_instance::Instance::Modded(game) => game.minecraft,
+            };
+            Some(Other {
+                launcher: found.launcher.to_owned(),
+                name: found.name,
+                game: found.game,
+                help: help(&minecraft),
+                minecraft,
+            })
+        });
+        Ok(others.collect())
+    }
+
+    fn bring(&self, other: &Other) -> Answer<()> {
+        let (name, minecraft) = (&other.name, &other.minecraft);
+        let copy = self.library.copy(&other.game, name, minecraft);
+        copy.map_err(fail)?;
+        Ok(())
+    }
+
+    fn change(&self, folder: &Path, name: &str, memory: u32) -> Answer<()> {
+        let mut instance = self.library.open(folder).map_err(fail)?;
+        name.clone_into(&mut instance.about.name);
+        instance.about.memory = memory;
+        instance.save().map_err(fail)
+    }
+
+    fn remove(&self, folder: &Path) -> Answer<()> {
+        self.library.remove(folder).map_err(fail)
+    }
+
+    fn mods(&self, folder: &Path) -> Answer<Vec<ModFile>> {
+        self.list_mods(folder)
+    }
+
+    fn switch_mod(&self, folder: &Path, file: &str, is_on: bool) -> Answer<()> {
+        let instance = self.library.open(folder).map_err(fail)?;
+        instance.switch_mod(file, is_on).map_err(fail)
+    }
+
+    fn remove_mod(&self, folder: &Path, file: &str) -> Answer<()> {
+        let instance = self.library.open(folder).map_err(fail)?;
+        instance.remove_mod(file).map_err(fail)
+    }
+
+    fn problems(&self, folder: &Path) -> Answer<Option<String>> {
+        self.check(folder)
+    }
+
+    fn play(&self, folder: &Path, job: &Job) -> Answer<Option<String>> {
+        self.run(folder, job)
+    }
+
+    fn popular(&self) -> Answer<Vec<Found>> {
+        let versions = self.versions()?;
+        let Some(first) = versions.into_iter().next() else {
+            return Ok(Vec::new());
+        };
+        let target = Target {
+            minecraft: first.minecraft,
+            loaders: vec![Loader::NeoForge, Loader::Fabric],
+        };
+        self.find(Site::Modrinth, "", &target, 0)
+    }
+
+    fn search(&self, folder: &Path, site: Site, text: &str, skip: usize) -> Answer<Vec<Found>> {
+        self.find(site, text, &self.target(folder)?, skip)
+    }
+
+    fn install(&self, folder: &Path, site: Site, id: &str, job: &Job) -> Answer<Vec<ByHand>> {
+        self.install_mod(folder, site, id, job)
+    }
+
+    fn picture(&self, picture: &Picture) -> Option<Vec<u8>> {
+        match picture {
+            Picture::Online(url) => self.net.bytes(url, &[]).ok(),
+            Picture::Mod(jar) => kubers_jars::picture(jar),
+            Picture::Taken(game) => {
+                let taken = fs::read_dir(game.join("screenshots")).ok()?;
+                let taken = taken.filter_map(|entry| Some(entry.ok()?.path()));
+                // The game names them after the time they were taken.
+                let last = taken.filter(|path| path.extension().is_some_and(|end| end == "png"));
+                fs::read(last.max()?).ok()
+            }
+        }
+    }
+}
+
+fn describe(instance: kubers_library::Instance) -> Instance {
+    let mods = instance.mods().unwrap_or_default();
+    let game = instance.game();
+    let about = instance.about;
+    Instance {
+        game,
+        help: help(&about.minecraft),
+        minecraft: about.minecraft,
+        mods: mods.iter().filter(|each| each.is_on).count(),
+        name: about.name,
+        memory: about.memory,
+        played: about.played / 60,
+        folder: instance.folder,
+    }
+}

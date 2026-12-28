@@ -18,12 +18,14 @@
   <a href="#contributing">Contributing</a>
 </p>
 
-kubers is a mod loader for Minecraft: Java Edition, written in Rust. It is a
-loader in its own right, as NeoForge and Fabric are, with **compatibility layers**
+kubers is a mod loader and launcher for Minecraft: Java Edition, written in Rust. It
+is a loader in its own right, as NeoForge and Fabric are, with **compatibility layers**
 that load the mods made for those two, **even in the same game**. It also has mods
 of its own: `.krs` files, [written in Rust](#making-mods-for-kubers).
 
 - **Needs no other loader installed:** put the mods in the folder and play.
+- **Is a launcher too:** instances, offline accounts, and mods from Modrinth and
+  CurseForge along with what they need.
 - **Finds problems before the game opens:** what is missing, outdated or in
   conflict, all at once, and what to download.
 - **Explains crashes:** which mod is behind it, and the way out.
@@ -62,8 +64,24 @@ cd project-kubers
 cargo build --release
 ```
 
-The program is then `target/release/kubers`. Open it, and it finds
-[Prism Launcher](https://prismlauncher.org), PolyMC or MultiMC on your computer:
+The program is then `target/release/kubers`. Open it:
+
+![kubers' launcher, with the last played instance on top and all others below.](docs/images/launcher.png)
+
+1. Add an account. An offline one needs only a name.
+2. Press *New instance*. It takes mods of Fabric, NeoForge and kubers.
+3. Find mods in *Discover*, and play. kubers downloads Minecraft and Java by itself.
+
+On Linux, closing the window leaves kubers in the system's bar, from where you can play
+too. If the game crashes, the window comes back and says why.
+
+Accounts from Microsoft and modpacks are to come. Instances of other launchers can be
+copied over in *New instance*.
+
+### With another launcher
+
+`kubers setup` turns kubers on in [Prism Launcher](https://prismlauncher.org), PolyMC or
+MultiMC instead:
 
 ![The window of kubers, with a list of instances. Each one says which mods it loads, and has a switch.](docs/images/setup.png)
 
@@ -305,6 +323,7 @@ and items wait for the next time the game opens, and kubers says so.
 - [ ] NeoForge layer: *works, but not on dedicated servers*
 - [ ] Both kinds in one game: *works on Minecraft 26.1.2*
 - [ ] **Mods of kubers' own**: *work on Minecraft 26.1.2, still young*
+- [ ] kubers' own launcher: *works with offline accounts; modpacks and Microsoft accounts to come*
 
 ## Community
 

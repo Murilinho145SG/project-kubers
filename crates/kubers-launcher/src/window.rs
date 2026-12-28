@@ -1,0 +1,352 @@
+//! The window: the menu, and what is shown beside it.
+
+mod accounts;
+mod discover;
+mod hero;
+mod instance;
+mod library;
+mod menu;
+mod new;
+mod notice;
+mod splash;
+mod tiles;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use eframe::egui::{
+    Align, Button, CentralPanel, Context, Frame, Layout, Margin, Panel, ProgressBar, RichText,
+    Stroke, Ui, vec2,
+};
+use kubers_core::Language;
+use kubers_look::icon::Icon;
+use kubers_look::{frame, style};
+
+pub(crate) use self::splash::Splash;
+use crate::jobs::{Asked, Wake, finished};
+use crate::pictures::Pictures;
+use crate::tray::Recent;
+use crate::words::{Labels, Words, words};
+use crate::{Account, Answer, Backend, ByHand, Failure, Instance, Job, Stage};
+
+/// How many instances the icon in the system's bar offers to play.
+const RECENT: usize = 3;
+
+enum Screen {
+    Library,
+    Instance(instance::Page),
+    Discover,
+    Accounts,
+    New(new::Page),
+}
+
+/// What is told over the screen until the player has read it.
+enum Notice {
+    Crash { folder: PathBuf, report: String },
+    ByHand { folder: PathBuf, files: Vec<ByHand> },
+}
+
+/// A game that is open or about to be.
+struct Running {
+    job: Job,
+    answer: Asked<Answer<Option<String>>>,
+}
+
+pub(crate) struct Window {
+    pub(crate) wake: Wake,
+    /// Whether the logo is in the menu, and not on its way there.
+    pub(crate) has_logo: bool,
+    backend: Arc<dyn Backend>,
+    words: &'static dyn Words,
+    labels: &'static Labels,
+    pictures: Pictures,
+    screen: Screen,
+    discover: discover::Page,
+    popular: library::Popular,
+    accounts_page: accounts::Page,
+    accounts: Vec<Account>,
+    instances: Option<Vec<Instance>>,
+    reading: Vec<((), Asked<Lists>)>,
+    /// What changes something, after which all is read again.
+    changes: Vec<((), Asked<Answer<()>>)>,
+    running: Vec<(PathBuf, Running)>,
+    notice: Option<Notice>,
+    /// What went wrong, or right, last.
+    news: Option<(String, bool)>,
+}
+
+type Lists = (Answer<Vec<Account>>, Answer<Vec<Instance>>);
+
+impl Window {
+    pub(crate) fn content(&mut self, ui: &mut Ui) {
+        Panel::left("menu")
+            .exact_size(220.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(
+                Frame::new()
+                    .fill(style::MENU)
+                    .corner_radius(frame::left_corners(ui.ctx()))
+                    .inner_margin(Margin::symmetric(14, 22)),
+            )
+            .show(ui, |ui| self.menu(ui));
+        let edge = Frame::new().inner_margin(Margin::symmetric(28, 22));
+        if self.news.is_some() {
+            Panel::bottom("news")
+                .frame(edge)
+                .show_separator_line(false)
+                .show(ui, |ui| self.news(ui));
+        }
+        let below_bar = Margin {
+            #[expect(clippy::cast_possible_truncation, reason = "the bar is not that high")]
+            top: frame::BAR as i8 + 4,
+            ..edge.inner_margin
+        };
+        let edge = edge.inner_margin(below_bar);
+        CentralPanel::default().frame(edge).show(ui, |ui| {
+            // Taken out while it is shown, so that it can change the window.
+            match std::mem::replace(&mut self.screen, Screen::Library) {
+                Screen::Library => self.library(ui),
+                Screen::Discover => {
+                    self.screen = Screen::Discover;
+                    self.discover(ui);
+                }
+                Screen::Accounts => {
+                    self.screen = Screen::Accounts;
+                    self.accounts(ui);
+                }
+                Screen::Instance(page) => self.instance(ui, page),
+                Screen::New(page) => self.new_instance(ui, page),
+            }
+        });
+    }
+
+    pub(crate) fn new(language: Language, backend: Arc<dyn Backend>) -> Self {
+        let words = words(language);
+        let mut window = Self {
+            wake: Wake::default(),
+            has_logo: true,
+            backend,
+            words,
+            labels: words.labels(),
+            pictures: Pictures::default(),
+            screen: Screen::Library,
+            discover: discover::Page::default(),
+            popular: library::Popular::default(),
+            accounts_page: accounts::Page::default(),
+            accounts: Vec::new(),
+            instances: None,
+            reading: Vec::new(),
+            changes: Vec::new(),
+            running: Vec::new(),
+            notice: None,
+            news: None,
+        };
+        window.read();
+        window
+    }
+
+    /// Reads accounts and instances again.
+    fn read(&mut self) {
+        let backend = self.backend.clone();
+        let asked = Asked::new(&self.wake, move || {
+            (backend.accounts(), backend.instances())
+        });
+        self.reading.push(((), asked));
+    }
+
+    /// Has the backend change something, and reads all again after.
+    fn change(&mut self, change: impl FnOnce(&dyn Backend) -> Answer<()> + Send + 'static) {
+        let backend = self.backend.clone();
+        let asked = Asked::new(&self.wake, move || change(backend.as_ref()));
+        self.changes.push(((), asked));
+    }
+
+    /// Takes in what has been done meanwhile. Tells whether something goes on
+    /// that should be looked at again soon.
+    pub(crate) fn collect(&mut self) -> bool {
+        for ((), (accounts, instances)) in finished(&mut self.reading) {
+            match accounts {
+                Ok(accounts) => self.accounts = accounts,
+                Err(failure) => self.fail(&failure),
+            }
+            match instances {
+                Ok(instances) => self.instances = Some(instances),
+                Err(failure) => {
+                    self.instances.get_or_insert_default();
+                    self.fail(&failure);
+                }
+            }
+        }
+        for ((), done) in finished(&mut self.changes) {
+            if let Err(failure) = done {
+                self.fail(&failure);
+            }
+            self.read();
+        }
+        let mut ended = Vec::new();
+        for (folder, running) in std::mem::take(&mut self.running) {
+            match running.answer.take() {
+                Ok(answer) => ended.push((folder, answer)),
+                Err(answer) => {
+                    let job = running.job;
+                    self.running.push((folder, Running { job, answer }));
+                }
+            }
+        }
+        for (folder, answer) in ended {
+            match answer {
+                Ok(None) | Err(Failure::Cancelled) => {}
+                Ok(Some(report)) => self.notice = Some(Notice::Crash { folder, report }),
+                Err(failure) => {
+                    if failure == Failure::NoAccount {
+                        self.screen = Screen::Accounts;
+                    }
+                    self.fail(&failure);
+                }
+            }
+            self.pictures.refresh();
+            self.read();
+        }
+        let is_installing = self.collect_installs();
+        is_installing || !self.running.is_empty()
+    }
+
+    /// Gets ready for a window that is about to open.
+    pub(crate) fn enter(&mut self, ctx: &Context) {
+        self.wake.set(Some(ctx.clone()));
+        // The ones there are belong to the window before.
+        self.pictures = Pictures::default();
+    }
+
+    /// Forgets what the player has seen, now that the window is closed.
+    pub(crate) fn leave(&mut self) {
+        self.wake.set(None);
+        self.notice = None;
+        self.news = None;
+    }
+
+    /// Whether there is something that the player has to know of.
+    pub(crate) fn has_to_tell(&self) -> bool {
+        self.notice.is_some() || self.news.as_ref().is_some_and(|(_, is_good)| !is_good)
+    }
+
+    /// The instances played last, and whether each is open.
+    pub(crate) fn recent(&self) -> Vec<Recent> {
+        let instances = self.instances.iter().flatten().take(RECENT);
+        let recent = instances.map(|instance| Recent {
+            folder: instance.folder.clone(),
+            name: instance.name.clone(),
+            is_running: self.is_running(&instance.folder),
+        });
+        recent.collect()
+    }
+
+    fn is_running(&self, folder: &Path) -> bool {
+        self.running.iter().any(|(running, _)| running == folder)
+    }
+
+    fn fail(&mut self, failure: &Failure) {
+        self.news = Some((self.words.failure(failure), false));
+    }
+
+    pub(crate) fn play(&mut self, folder: &Path) {
+        if self.is_running(folder) {
+            return;
+        }
+        self.news = None;
+        let job = Job::default();
+        let (backend, own, own_folder) = (self.backend.clone(), job.clone(), folder.to_owned());
+        let answer = Asked::new(&self.wake, move || backend.play(&own_folder, &own));
+        self.running
+            .push((folder.to_owned(), Running { job, answer }));
+    }
+
+    /// The button that plays an instance, or how far it is.
+    fn play_button(&mut self, ui: &mut Ui, folder: &Path) {
+        let running = self.running.iter().find(|(running, _)| running == folder);
+        let Some((_, Running { job, .. })) = running else {
+            let text = style::heading(self.labels.play, 19.0).color(style::BACKGROUND);
+            let icon = Icon::Play.image(20.0, style::BACKGROUND);
+            let button = Button::image_and_text(icon, text)
+                .fill(style::KUBERS)
+                .stroke(Stroke::NONE)
+                .min_size(vec2(170.0, 52.0));
+            if ui.add(button).clicked() {
+                self.play(folder);
+            }
+            return;
+        };
+        let layout = Layout::top_down(Align::Min);
+        ui.allocate_ui_with_layout(vec2(250.0, 76.0), layout, |ui| {
+            let stage = job.stage();
+            ui.label(self.words.stage(stage));
+            let is_playing = stage == Stage::Playing;
+            if !is_playing {
+                let bar = ProgressBar::new(job.progress.part()).fill(style::KUBERS);
+                ui.add(bar.desired_height(8.0));
+            }
+            let stop = if is_playing {
+                style::action(Icon::Stop, self.labels.stop)
+            } else {
+                style::action(Icon::Close, self.labels.cancel)
+            };
+            let is_stopping = job.progress.is_cancelled();
+            if ui.add_enabled(!is_stopping, stop).clicked() {
+                job.progress.cancel();
+            }
+        });
+    }
+
+    fn news(&mut self, ui: &mut Ui) {
+        let Some((text, is_good)) = &self.news else {
+            return;
+        };
+        let color = if *is_good {
+            style::KUBERS
+        } else {
+            style::WARNING
+        };
+        let is_read = style::notice(color)
+            .show(ui, |ui| {
+                eframe::egui::Sides::new()
+                    .shrink_left()
+                    .wrap()
+                    .show(
+                        ui,
+                        |ui| {
+                            let icon = if *is_good { Icon::Good } else { Icon::Problem };
+                            ui.add(icon.image(18.0, color));
+                            ui.label(text);
+                        },
+                        |ui| ui.button(self.labels.close).clicked(),
+                    )
+                    .1
+            })
+            .inner;
+        if is_read {
+            self.news = None;
+        }
+    }
+}
+
+/// Tells that there is nothing here, in the middle of the room for it.
+fn nothing(ui: &mut Ui, icon: Icon, title: &str, about: &str) {
+    ui.add_space((ui.available_height() * 0.22).min(150.0));
+    ui.vertical_centered(|ui| {
+        library::badge(ui, icon, 76.0, style::KUBERS);
+        ui.add_space(6.0);
+        ui.label(style::heading(title, 20.0));
+        ui.label(soft(about));
+        ui.add_space(8.0);
+    });
+}
+
+fn soft(text: impl Into<String>) -> RichText {
+    style::soft(text, 13.0)
+}
+
+/// Text on one line, cut off where the room ends, that lets clicks through.
+fn label(text: RichText) -> eframe::egui::Label {
+    eframe::egui::Label::new(text).truncate().selectable(false)
+}

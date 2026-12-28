@@ -10,7 +10,7 @@ use kubers_krs::Starter;
 
 /// A Minecraft mod loader that says what is wrong.
 ///
-/// Without a command it opens the window that sets it up in a launcher.
+/// Without a command it opens its own launcher.
 #[derive(Debug, Parser)]
 #[command(version)]
 pub(crate) struct Arguments {
@@ -29,6 +29,8 @@ pub(crate) enum Command {
     Run(Run),
     /// Explains a crash that already happened.
     Explain(Explain),
+    /// Opens the window that sets kubers up in other launchers.
+    Setup,
     /// Starts a mod of kubers' own, in a new folder.
     New(New),
     /// Builds a mod of kubers' own from its folder, into a `.krs` file.
@@ -55,6 +57,9 @@ pub(crate) struct Run {
     /// Leaves the game's loading as it is, without kubers' speedups.
     #[arg(long)]
     pub(crate) no_boost: bool,
+    /// Also writes what is told about a crash to this file.
+    #[arg(long, hide = true)]
+    pub(crate) report: Option<PathBuf>,
     /// The command the launcher would run the game with.
     #[arg(last = true, required = true)]
     pub(crate) command: Vec<OsString>,
