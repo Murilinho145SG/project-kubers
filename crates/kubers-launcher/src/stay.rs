@@ -126,6 +126,9 @@ fn hide(window: &mut Window, tray: &mut Tray, heard: &Receiver<Ask>) -> bool {
         }
         window.collect();
         tray.offer(window.recent());
+        if window.is_updated() {
+            return false;
+        }
         if window.has_to_tell() {
             return true;
         }
@@ -195,6 +198,9 @@ impl App for Shown<'_> {
         if self.window.collect() {
             ctx.request_repaint_after(LOOK_AGAIN);
         }
+        if self.window.is_updated() {
+            self.close(ctx, Next::Quit);
+        }
         self.tray.offer(self.window.recent());
     }
 
@@ -210,9 +216,15 @@ impl App for Shown<'_> {
             }
         });
         match &mut self.splash {
-            Some(splash) if !splash.is_over() => splash.paint(&ctx),
+            Some(splash) if !splash.is_over() => {
+                let news = self.window.opening_news();
+                if splash.paint(&ctx, news.as_ref()) {
+                    self.window.open_now();
+                }
+            }
             _ => {
                 self.splash = None;
+                self.window.open_now();
                 self.window.notice(&ctx);
             }
         }

@@ -23,9 +23,25 @@ const PLACE: Rect = Rect {
     max: pos2(52.0, 60.0),
 };
 
+/// How long to wait for word of a new version.
+const PATIENCE: f32 = 3.0;
+
+/// What holds up the launcher while it opens.
+pub(crate) enum Opening<'a> {
+    /// Whether there is a new version is not known yet.
+    Looking,
+    /// It is being downloaded or installed.
+    Updating {
+        text: &'a str,
+        part: f32,
+        can_skip: bool,
+    },
+}
+
 #[derive(Default)]
 pub(crate) struct Splash {
     seconds: f32,
+    waited: f32,
 }
 
 impl Splash {
@@ -38,17 +54,29 @@ impl Splash {
         remap_clamp(self.seconds, LEAVES..=OVER, 0.0..=1.0)
     }
 
-    pub(crate) fn paint(&mut self, ctx: &Context) {
+    /// Paints it, and holds it for as long as there is news of a new version.
+    /// Tells whether the player wants to go on without.
+    pub(crate) fn paint(&mut self, ctx: &Context, news: Option<&Opening<'_>>) -> bool {
         let (step, is_skipped) = ctx.input(|input| {
             let is_skipped = input.pointer.any_pressed() || !input.keys_down.is_empty();
             (input.unstable_dt.min(LONGEST_STEP), is_skipped)
         });
         self.seconds += step;
-        if is_skipped {
+        let is_held = match news {
+            Some(Opening::Looking) => {
+                self.waited += step;
+                self.waited < PATIENCE && !is_skipped
+            }
+            Some(Opening::Updating { .. }) => true,
+            None => false,
+        };
+        if is_held {
+            self.seconds = self.seconds.min(LEAVES);
+        } else if is_skipped {
             self.seconds = self.seconds.max(LEAVES);
         }
         if self.is_over() {
-            return;
+            return false;
         }
         let window = ctx.viewport_rect();
         let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("splash")));
@@ -71,6 +99,24 @@ impl Splash {
             FontId::new(34.0, style::strong()),
             style::TEXT.gamma_multiply(name),
         );
+        if let Some(Opening::Updating { text, part, .. }) = news {
+            let line =
+                Rect::from_center_size(middle.center_bottom() + vec2(0.0, 118.0), vec2(260.0, 6.0));
+            painter.text(
+                line.center_top() - vec2(0.0, 12.0),
+                Align2::CENTER_BOTTOM,
+                text,
+                FontId::proportional(14.0),
+                style::SOFT,
+            );
+            painter.rect_filled(line, 3.0, style::RAISED);
+            let id = Id::unique("splash part");
+            let part = ctx.animate_value_with_time(id, *part, 0.3);
+            let (done, _) = line.split_left_right_at_fraction(part);
+            painter.rect_filled(done, 3.0, style::KUBERS);
+        }
         ctx.request_repaint();
+        // It may take long, and nobody has to wait for it.
+        is_skipped && matches!(news, Some(Opening::Updating { can_skip: true, .. }))
     }
 }

@@ -10,6 +10,11 @@ const LABELS: Labels = Labels {
     library: "Library",
     discover: "Discover",
     accounts: "Accounts",
+    update: "Restart to update",
+    get_update: "Get the new version",
+    fetching_update: "Downloading the new version",
+    installing_update: "Installing the new version",
+    update_later: "Close your game first, and what is being installed",
     skins: "Skins",
     usual_skin: "No skin chosen: the game shows one of its own.",
     slim_arms: "Slim arms",
@@ -272,6 +277,14 @@ impl Words for English {
         format!("{name} is in your library, ready to play.")
     }
 
+    fn update_is_ready(&self, version: &str) -> String {
+        format!("kubers {version} is here. Restart to use it.")
+    }
+
+    fn update_is_out(&self, version: &str) -> String {
+        format!("kubers {version} is out.")
+    }
+
     fn failure(&self, failure: &Failure) -> String {
         match failure {
             Failure::NoInternet => {
@@ -298,6 +311,7 @@ impl Words for English {
                 "This file is no skin. One is a PNG picture of 64 by 64 pixels.".into()
             }
             Failure::NoPlayer(name) => format!("There is no skin of {name}. Check the name."),
+            Failure::NotUpdated => "The new version could not be installed. This one goes on working, and the new one can be had from its page.".into(),
             Failure::Cancelled => "Cancelled.".into(),
             Failure::Other(reason) => format!("That did not work: {reason}"),
         }

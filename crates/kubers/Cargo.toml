@@ -6,6 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+default-run = "kubers"
+
+# What Windows' shortcuts open, for kubers itself always has a console there.
+[[bin]]
+name = "kubersw"
+path = "src/windowless.rs"
 
 [dependencies]
 anyhow.workspace = true
@@ -33,6 +39,7 @@ kubers-resolve.workspace = true
 kubers-screen.workspace = true
 kubers-setup.workspace = true
 kubers-skins.workspace = true
+kubers-update.workspace = true
 sys-locale.workspace = true
 tempfile.workspace = true
 
