@@ -1,14 +1,18 @@
 //! An instance in large: its picture, with its name and the button to play it
 //! in front.
 
-use eframe::egui::{Color32, Rect, Sense, Sides, Ui, pos2, vec2};
+use std::path::Path;
+
+use eframe::egui::{Button, Color32, Rect, Sense, Sides, Stroke, Ui, Vec2, pos2, vec2};
 use kubers_look::icon::Icon;
 use kubers_look::{show, stack, style};
 
 use super::tiles::inside;
-use super::{Window, label};
-use crate::Instance;
+use super::{Running, Window, label};
+use crate::{Instance, Stage};
 
+/// How big the button to play is.
+const PLAY: Vec2 = vec2(170.0, 52.0);
 const STRIP: f32 = 5.0;
 const EDGE: f32 = 26.0;
 const WORDS: f32 = 82.0;
@@ -41,6 +45,7 @@ impl Window {
 
         let labels = self.labels;
         let loaders = self.loaders(instance);
+        let is_open = self.stage_of(&instance.folder) == Some(Stage::Playing);
         let mut goes = false;
         if shown == Shown::OwnPage {
             let corner = Rect::from_min_size(rect.min + vec2(16.0, 14.0), vec2(200.0, 34.0));
@@ -69,7 +74,9 @@ impl Window {
                             );
                             style::chip(ui, Icon::Loader, &loaders);
                             style::chip(ui, Icon::Mods, &self.words.mods(instance.mods));
-                            if rect.width() > NARROW {
+                            if rect.width() > NARROW && is_open {
+                                style::chip(ui, Icon::Play, labels.running);
+                            } else if rect.width() > NARROW {
                                 let played = self.words.played(instance.played);
                                 style::chip(ui, Icon::Time, &played);
                             }
@@ -95,6 +102,60 @@ impl Window {
 }
 
 impl Window {
+    /// How far the game of an instance is, if it was started.
+    pub(super) fn stage_of(&self, folder: &Path) -> Option<Stage> {
+        let mut running = self.running.iter();
+        let (_, own) = running.find(|(running, _)| running == folder)?;
+        Some(own.job.stage())
+    }
+
+    /// The button that plays an instance or closes its game, or how far it is
+    /// between. All are as high, so that nothing beside them moves.
+    fn play_button(&mut self, ui: &mut Ui, folder: &Path) {
+        let labels = self.labels;
+        let running = self.running.iter().find(|(running, _)| running == folder);
+        let Some((_, Running { job, .. })) = running else {
+            let text = style::heading(labels.play, 19.0).color(style::BACKGROUND);
+            let icon = Icon::Play.image(20.0, style::BACKGROUND);
+            let button = Button::image_and_text(icon, text)
+                .fill(style::KUBERS)
+                .stroke(Stroke::NONE)
+                .min_size(PLAY);
+            if ui.add(button).clicked() {
+                self.play(folder);
+            }
+            return;
+        };
+        let stage = job.stage();
+        let can_stop = !job.progress.is_cancelled();
+        if stage == Stage::Playing {
+            let text = style::heading(labels.stop, 16.0);
+            let icon = Icon::Stop.image(18.0, style::KUBERS);
+            let button = Button::image_and_text(icon, text)
+                .stroke(Stroke::new(1.0, style::KUBERS.gamma_multiply(0.6)))
+                .min_size(PLAY);
+            if ui.add_enabled(can_stop, button).clicked() {
+                job.progress.cancel();
+            }
+            return;
+        }
+        let (rect, _) = ui.allocate_exact_size(vec2(250.0, PLAY.y), Sense::hover());
+        ui.painter().rect_filled(rect, 8.0, style::RAISED);
+        let (done, _) = rect.split_left_right_at_fraction(job.progress.part().clamp(0.0, 1.0));
+        ui.painter()
+            .with_clip_rect(done)
+            .rect_filled(rect, 8.0, style::DEEP);
+        let (words, stop) = rect.split_left_right_at_x(rect.right() - PLAY.y);
+        inside(ui, words.shrink2(vec2(16.0, 0.0)), |ui| {
+            ui.add(label(style::heading(self.words.stage(stage), 14.0)));
+        });
+        let button = Button::image(Icon::Close.image(18.0, style::SOFT)).frame(false);
+        let stop = ui.add_enabled_ui(can_stop, |ui| ui.put(stop, button)).inner;
+        if stop.on_hover_text(labels.cancel).clicked() {
+            job.progress.cancel();
+        }
+    }
+
     /// Names what loads the mods of an instance, or could.
     pub(super) fn loaders(&self, instance: &Instance) -> String {
         if instance.loaders.is_empty() {

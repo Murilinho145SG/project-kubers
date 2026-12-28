@@ -26,6 +26,8 @@ pub const TEXT: Color32 = Color32::from_rgb(0xee, 0xf2, 0xf5);
 pub const SOFT: Color32 = Color32::from_rgb(0xa9, 0xb6, 0xc2);
 /// kubers' own, for what matters most.
 pub const KUBERS: Color32 = Color32::from_rgb(0x4f, 0xe0, 0xd1);
+/// kubers' own, dark enough for words to stand on.
+pub const DEEP: Color32 = Color32::from_rgb(0x1d, 0x5a, 0x58);
 /// What the player has to know about.
 pub const WARNING: Color32 = Color32::from_rgb(0xf2, 0x88, 0x4a);
 
@@ -120,10 +122,12 @@ pub fn chip(ui: &mut Ui, icon: Icon, text: &str) {
         .corner_radius(8)
         .inner_margin(Margin::symmetric(10, 5))
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.x = 7.0;
-            ui.set_min_height(20.0);
-            ui.add(icon.image(15.0, KUBERS));
-            ui.add(Label::new(RichText::new(text).size(13.0)).selectable(false));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 7.0;
+                ui.set_min_height(20.0);
+                ui.add(icon.image(15.0, KUBERS));
+                ui.add(Label::new(RichText::new(text).size(13.0)).selectable(false));
+            });
         });
 }
 
