@@ -399,3 +399,17 @@ fn a_mod_there_for_both_loaders_is_taken_from_the_installed_one() {
     assert_eq!(selected.len(), 1);
     assert_eq!(selected[0].loader, Loader::NeoForge);
 }
+
+#[test]
+fn a_loader_version_is_accepted_when_no_mod_asks_for_another() {
+    let mods = [
+        module("xaero", "26", &[("neoforge", "[21.0.16-beta,21.5)")]),
+        module("backpacks", "3", &[("neoforge", "[21.1.3-beta,)")]),
+        module("plain", "1", &[("other", "[9,)")]),
+        fabric(module("sodium", "1", &[("neoforge", "[99,)")])),
+    ];
+    let accepts = |version| accept(&mods, Loader::NeoForge, version);
+    assert!(accepts("21.1.3-beta"));
+    assert!(!accepts("21.1.2-beta"));
+    assert!(!accepts("21.5"));
+}
