@@ -136,6 +136,14 @@ fn textures_get_the_same_places_for_less_looking() {
 }
 
 #[test]
+fn a_block_tells_its_shape_once_for_what_the_game_keeps() {
+    let [plain, boosted] = Game::build().run(&["support"]);
+    let later = "VoxelShape[nth=101]\nVoxelShape[nth=102]\n";
+    assert_eq!(plain, format!("supporting=18\nasked=18\n{later}"));
+    assert_eq!(boosted, format!("supporting=18\nasked=1\n{later}"));
+}
+
+#[test]
 fn mods_share_the_work_but_none_runs_alongside_itself() {
     let [plain, boosted] = Game::build().run(&["minecraft", "one", "two"]);
     assert_eq!(plain, "ready=true\nclashes=[] false\nalone=true\n");
