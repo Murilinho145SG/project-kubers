@@ -5,6 +5,8 @@ mod curseforge;
 mod modrinth;
 
 use std::collections::HashSet;
+use std::fs;
+use std::path::PathBuf;
 
 use kubers_core::{Loader, Site};
 use kubers_net::{Net, NetError};
@@ -166,6 +168,27 @@ impl Market {
             id => id?,
         };
         Ok(id.map(|id| (Site::CurseForge, id)))
+    }
+
+    /// Finds out which of a site's mods these files are, whatever version each
+    /// is. Files that the site does not know are left out.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the server does.
+    pub fn recognize(&self, site: Site, files: &[PathBuf]) -> Result<Vec<String>, MarketError> {
+        // One that cannot be read is as good as unknown.
+        let files = files.iter().filter_map(|file| fs::read(file).ok());
+        let mut ids = match site {
+            Site::Modrinth => modrinth::recognize(&self.net, files)?,
+            Site::CurseForge => curseforge::recognize(&self.net, self.key()?, files)?,
+        };
+        // Who has the port of Fabric's API needs no other.
+        let mut apis = FABRIC_API.iter().filter(|(on, _, _)| *on == site);
+        if let Some((_, own, _)) = apis.find(|(_, _, port)| ids.iter().any(|id| id == port)) {
+            ids.push((*own).to_owned());
+        }
+        Ok(ids)
     }
 
     /// Finds the newest file of a mod for a game, and those of all the mods

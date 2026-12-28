@@ -230,6 +230,13 @@ impl Backend for Desk {
         self.find(site, text, &self.target(folder)?, skip)
     }
 
+    fn installed(&self, folder: &Path, site: Site) -> Answer<Vec<String>> {
+        let instance = self.library.open(folder).map_err(fail)?;
+        let mods = instance.mods().map_err(fail)?;
+        let files: Vec<_> = mods.into_iter().map(|each| each.path).collect();
+        self.market.recognize(site, &files).map_err(fail)
+    }
+
     fn about(&self, site: Site, id: &str) -> Answer<About> {
         self.read_page(site, id)
     }

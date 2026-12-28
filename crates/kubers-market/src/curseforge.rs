@@ -196,12 +196,28 @@ pub(crate) fn about(net: &Net, key: &str, id: &str) -> Result<About, MarketError
 
 /// Finds the mod that a file is of.
 pub(crate) fn identify(net: &Net, key: &str, file: &[u8]) -> Result<Option<String>, MarketError> {
+    Ok(owners(net, key, &[fingerprint(file)])?.into_iter().next())
+}
+
+/// Finds the mods that files are of.
+pub(crate) fn recognize(
+    net: &Net,
+    key: &str,
+    files: impl Iterator<Item = Vec<u8>>,
+) -> Result<Vec<String>, MarketError> {
+    let sums: Vec<u32> = files.map(|file| fingerprint(&file)).collect();
+    if sums.is_empty() {
+        return Ok(Vec::new());
+    }
+    owners(net, key, &sums)
+}
+
+fn owners(net: &Net, key: &str, fingerprints: &[u32]) -> Result<Vec<String>, MarketError> {
     let url = format!("{API}/fingerprints/{MINECRAFT}");
-    let question = json!({ "fingerprints": [fingerprint(file)] });
-    let answer = net.ask(&url, &[("x-api-key", key)], &question);
-    let found: Matches = data(answer)?;
-    let first = found.exact_matches.first();
-    Ok(first.map(|found| found.id.to_string()))
+    let question = json!({ "fingerprints": fingerprints });
+    let found: Matches = data(net.ask(&url, &[("x-api-key", key)], &question))?;
+    let ids = found.exact_matches.iter().map(|found| found.id.to_string());
+    Ok(ids.collect())
 }
 
 /// The checksum that files are known by there: `MurmurHash2` of all that is

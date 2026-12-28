@@ -1,6 +1,5 @@
 //! Finding mods and installing them in an instance.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{
@@ -42,7 +41,6 @@ pub(super) struct Page {
     is_for: Option<(PathBuf, Site)>,
     failure: Option<String>,
     installs: Vec<Install>,
-    installed: HashSet<What>,
 }
 
 struct Install {
@@ -66,7 +64,6 @@ impl Default for Page {
             is_for: None,
             failure: None,
             installs: Vec::new(),
-            installed: HashSet::new(),
         }
     }
 }
@@ -110,9 +107,9 @@ impl Window {
             };
             match answer {
                 Ok(files) => {
-                    let folder = install.what.0.clone();
-                    self.discover.installed.insert(install.what);
+                    let (folder, site, id) = install.what;
                     if files.is_empty() {
+                        self.installed.add(folder, site, id);
                         self.news = Some((self.words.installed(&install.name), true));
                     } else {
                         self.notice = Some(Notice::ByHand { folder, files });
@@ -190,7 +187,12 @@ impl Window {
             self.discover.is_for = is_for;
             self.discover.clear();
             self.search(&folder);
+            // Players also put files in the folder themselves.
+            self.installed.refresh();
         }
+        let site = self.discover.site;
+        self.installed
+            .follow(&folder, site, &self.backend, &self.wake);
         self.collect_found(ui.ctx());
         self.results(ui, &folder);
     }
@@ -327,11 +329,13 @@ impl Window {
             ui.add(bar.desired_width(110.0).fill(style::KUBERS));
             return;
         }
-        if self.discover.installed.contains(&what) {
+        let has = self.installed.has(folder, found.site, &found.id);
+        if has == Some(true) {
             ui.label(style::heading(labels.installed, 14.0).color(style::KUBERS));
             return;
         }
-        if !ui.add(install).clicked() {
+        // Until it is known, a click might install it twice.
+        if !ui.add_enabled(has.is_some(), install).clicked() {
             return;
         }
         let job = Job::default();

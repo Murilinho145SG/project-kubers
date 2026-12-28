@@ -273,6 +273,9 @@ pub trait Backend: Send + Sync {
     /// Finds what most players have, for the version to offer first.
     fn popular(&self) -> Answer<Vec<Found>>;
     fn search(&self, folder: &Path, site: Site, text: &str, skip: usize) -> Answer<Vec<Found>>;
+    /// Tells which of a site's mods an instance has, by what they are known by
+    /// there.
+    fn installed(&self, folder: &Path, site: Site) -> Answer<Vec<String>>;
     /// Reads the page of a mod.
     fn about(&self, site: Site, id: &str) -> Answer<About>;
     /// Reads the page of the mod that a file is of, if a site has it.
