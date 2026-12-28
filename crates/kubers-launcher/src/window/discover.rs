@@ -2,10 +2,13 @@
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{Align, Context, FontId, Layout, Rect, ScrollArea, Sense, Sides, Ui, vec2};
+use eframe::egui::{
+    Align, Context, FontId, Layout, Rect, Response, ScrollArea, Sense, Sides, Ui, vec2,
+};
 use kubers_core::{Help, Kind};
 use kubers_look::icon::Icon;
-use kubers_look::style;
+use kubers_look::tip::Tip;
+use kubers_look::{menu, show, style};
 
 use super::filters::Filters;
 use super::mod_page::named;
@@ -42,6 +45,11 @@ impl Page {
     pub(super) fn choose(&mut self, folder: &Path) {
         self.folder = Some(folder.to_owned());
         self.filters.switch(Kind::Mod);
+    }
+
+    /// Searches again when it is shown next.
+    pub(super) fn forget(&mut self) {
+        self.is_for = None;
     }
 
     fn clear(&mut self) {
@@ -111,7 +119,7 @@ impl Window {
         ui.vertical_centered(|ui| {
             let button = style::main_action(Icon::Add, labels.new_instance);
             if ui.add(button).clicked() {
-                self.screen = Screen::New(new::Page::default());
+                self.go(Screen::New(new::Page::default()));
             }
         });
     }
@@ -203,6 +211,7 @@ impl Window {
             };
             let response = ui.interact(rect, ui.scope_id().with(&found.id), Sense::click());
             card(ui, rect, Some(&response));
+            self.found_menu(&response, found);
             if response.clicked() {
                 opened = Some(found.clone());
             }
@@ -216,7 +225,7 @@ impl Window {
             self.search();
         }
         if let Some(found) = opened {
-            self.open_found(Screen::Discover, found);
+            self.open_found(found);
         }
     }
 
@@ -236,7 +245,7 @@ impl Window {
                 ui.add(Icon::Download.image(14.0, style::SOFT));
             })
             .response
-            .on_hover_text(self.labels.downloads);
+            .tip(self.labels.downloads);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let icon = found.icon.clone().map(Picture::Online);
                 self.pictures
@@ -254,15 +263,31 @@ impl Window {
         });
     }
 
+    /// What can be done with a mod that was found, with the right button.
+    pub(super) fn found_menu(&mut self, response: &Response, found: &Found) {
+        let labels = self.labels;
+        menu::on(response, |menu| {
+            if menu.offers(Icon::Manage, labels.details) {
+                self.open_found(found.clone());
+            }
+            if menu.offers(Icon::Page, labels.page) {
+                show(&found.page);
+            }
+            if menu.offers(Icon::Copy, labels.copy_link) {
+                response.ctx.copy_text(found.page.clone());
+            }
+        });
+    }
+
     /// Opens the page of a mod that was found, to install in the instance
     /// that is chosen.
-    pub(super) fn open_found(&mut self, from: Screen, found: Found) {
+    pub(super) fn open_found(&mut self, found: Found) {
         let mut fitting = self.instances.iter().flatten();
         let mut fitting = fitting.by_ref().filter(|one| one.help != Help::Nothing);
         let first = fitting.next().map(|one| one.folder.clone());
         let chosen = self.discover.folder.clone().filter(|_| first.is_some());
-        let page = mod_page::Page::of_found(from, chosen.or(first), found);
-        self.screen = Screen::Mod(Box::new(page));
+        let page = mod_page::Page::of_found(chosen.or(first), found);
+        self.go(Screen::Mod(Box::new(page)));
     }
 }
 

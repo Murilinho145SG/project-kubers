@@ -6,6 +6,7 @@ use eframe::egui::{
     Align, CornerRadius, Image, Label, Layout, Link, Response, RichText, Sense, Ui, vec2,
 };
 use kubers_look::style;
+use kubers_look::tip::Tip;
 
 use crate::pictures::{Look, Pictures};
 use crate::prose::{Block, Kind, Part, Piece};
@@ -139,7 +140,7 @@ impl Writer<'_> {
             }
         };
         if let Some(link) = &part.link
-            && response.on_hover_text(link).clicked()
+            && response.tip(link).clicked()
         {
             kubers_look::show(link);
         }

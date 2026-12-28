@@ -6,6 +6,7 @@ use eframe::egui::{ProgressBar, Ui};
 use kubers_core::{Kind, Site};
 use kubers_look::icon::Icon;
 use kubers_look::style;
+use kubers_look::tip::Tip;
 
 use super::by_hand::Downloads;
 use super::{Notice, Screen, Window, new};
@@ -85,7 +86,7 @@ impl Window {
         let button = style::main_action(Icon::Download, labels.install);
         if folder.is_none() && !is_pack {
             if ui.add(button).clicked() {
-                self.screen = Screen::New(new::Page::default());
+                self.go(Screen::New(new::Page::default()));
             }
             return;
         }
@@ -96,7 +97,7 @@ impl Window {
             let stop = style::action(Icon::Close, "");
             let can_stop = !progress.is_cancelled();
             let stop = ui.add_enabled(can_stop, stop);
-            if stop.on_hover_text(labels.cancel).clicked() {
+            if stop.tip(labels.cancel).clicked() {
                 progress.cancel();
             }
             let bar = ProgressBar::new(progress.part()).show_percentage();

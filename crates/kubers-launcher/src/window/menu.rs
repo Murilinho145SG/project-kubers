@@ -3,11 +3,13 @@
 
 use eframe::egui::{Align, Align2, FontId, Layout, Rect, Response, Sense, Ui, pos2, vec2};
 use kubers_look::icon::Icon;
+use kubers_look::tip::Tip;
 use kubers_look::{stack, style};
 
 use super::tiles::inside;
 use super::{Screen, Window, label, soft};
 use crate::Instance;
+use crate::keys::Act;
 use crate::scenery::face;
 
 /// How many instances the menu has.
@@ -28,20 +30,24 @@ impl Window {
         });
         ui.add_space(18.0);
         ui.spacing_mut().item_spacing.y = 5.0;
-        let chosen = match self.screen.root() {
+        // A mod's page belongs to where the player came from.
+        let root = std::iter::once(&self.screen).chain(self.trail.behind());
+        let root = { root }.find(|screen| !matches!(screen, Screen::Mod(_)));
+        let chosen = match root.unwrap_or(&self.screen) {
             Screen::Library => Some(0),
             Screen::Discover => Some(1),
             Screen::Accounts => Some(2),
             Screen::Instance(_) | Screen::Mod(_) | Screen::New(_) => None,
         };
         let entries = [
-            (Icon::Library, labels.library),
-            (Icon::Discover, labels.discover),
-            (Icon::Accounts, labels.accounts),
+            (Icon::Library, labels.library, Act::Library),
+            (Icon::Discover, labels.discover, Act::Discover),
+            (Icon::Accounts, labels.accounts, Act::Accounts),
         ];
-        for (at, (icon, text)) in entries.into_iter().enumerate() {
+        for (at, (icon, text, act)) in entries.into_iter().enumerate() {
             let is_chosen = chosen == Some(at);
             let (rect, response, color) = line(ui, 42.0, is_chosen);
+            response.tip_with(text, &act.keys(ui.ctx()));
             let place =
                 Rect::from_center_size(rect.left_center() + vec2(24.0, 0.0), vec2(19.0, 19.0));
             let tint = if is_chosen { style::KUBERS } else { color };
@@ -51,11 +57,11 @@ impl Window {
             ui.painter()
                 .text(from, Align2::LEFT_CENTER, text, font, color);
             if response.clicked() {
-                self.screen = match at {
+                self.go(match at {
                     1 => Screen::Discover,
                     2 => Screen::Accounts,
                     _ => Screen::Library,
-                };
+                });
             }
         }
         let recent: Vec<Instance> = self
@@ -108,6 +114,7 @@ impl Window {
         if response.clicked() {
             self.manage(instance);
         }
+        self.instance_menu(&response, instance);
     }
 
     fn account_line(&mut self, ui: &mut Ui) {
@@ -131,7 +138,7 @@ impl Window {
             });
         });
         if response.clicked() {
-            self.screen = Screen::Accounts;
+            self.go(Screen::Accounts);
         }
     }
 }

@@ -191,6 +191,12 @@ impl Backend for Desk {
         instance.save().map_err(fail)
     }
 
+    fn duplicate(&self, folder: &Path, name: &str) -> Answer<()> {
+        let instance = self.library.open(folder).map_err(fail)?;
+        self.library.duplicate(&instance, name).map_err(fail)?;
+        Ok(())
+    }
+
     fn remove(&self, folder: &Path) -> Answer<()> {
         self.library.remove(folder).map_err(fail)
     }

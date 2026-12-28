@@ -5,10 +5,11 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{Align, Layout, ScrollArea, Ui, UiBuilder, vec2};
 use kubers_core::{Kind, Loader};
 use kubers_look::icon::Icon;
+use kubers_look::tip::Tip;
 use kubers_look::{show, style};
 
 use super::discover::drawable;
-use super::{Screen, Window, label, soft};
+use super::{Window, label, soft};
 use crate::jobs::Asked;
 use crate::prose::{self, Block, Piece};
 use crate::{About, Answer, Found, ModFile, Picture};
@@ -23,8 +24,6 @@ const HEAD: f32 = 96.0;
 const VERSIONS: usize = 6;
 
 pub(super) struct Page {
-    /// The screen that the player came from, and goes back to.
-    from: Box<Screen>,
     /// The instance to install it in.
     folder: Option<PathBuf>,
     /// Its file there, for one that is installed.
@@ -40,24 +39,23 @@ pub(super) struct Page {
 
 impl Page {
     /// The page of a mod that was found on a site.
-    pub(super) fn of_found(from: Screen, folder: Option<PathBuf>, found: Found) -> Self {
+    pub(super) fn of_found(folder: Option<PathBuf>, found: Found) -> Self {
         Self {
             found: Some(found),
-            ..Self::new(from, folder)
+            ..Self::new(folder)
         }
     }
 
     /// The page of a mod that an instance has.
-    pub(super) fn of_file(from: Screen, folder: PathBuf, file: ModFile) -> Self {
+    pub(super) fn of_file(folder: PathBuf, file: ModFile) -> Self {
         Self {
             file: Some(file),
-            ..Self::new(from, Some(folder))
+            ..Self::new(Some(folder))
         }
     }
 
-    fn new(from: Screen, folder: Option<PathBuf>) -> Self {
+    fn new(folder: Option<PathBuf>) -> Self {
         Self {
-            from: Box::new(from),
             folder,
             file: None,
             found: None,
@@ -66,10 +64,6 @@ impl Page {
             asked: None,
             change: None,
         }
-    }
-
-    pub(super) fn from(&self) -> &Screen {
-        &self.from
     }
 
     /// Its name, and who made it.
@@ -97,16 +91,19 @@ impl Page {
 }
 
 impl Window {
-    pub(super) fn mod_page(&mut self, ui: &mut Ui, mut page: Page) {
-        self.collect_mod(ui, &mut page);
+    pub(super) fn mod_page(&mut self, ui: &mut Ui, page: &mut Page) {
+        self.collect_mod(ui, page);
         let is_gone = page.file.is_none() && page.found.is_none();
         let back = style::action(Icon::Back, self.labels.back);
-        if ui.add(back).clicked() || is_gone {
-            self.screen = *page.from;
+        if is_gone {
+            self.leave_screen();
             return;
         }
+        if ui.add(back).clicked() {
+            self.go_back();
+        }
         ui.add_space(6.0);
-        self.mod_head(ui, &mut page);
+        self.mod_head(ui, page);
         ui.add_space(12.0);
         let name = page.title().0.to_owned();
         let area = ScrollArea::vertical().id_salt(("mod", name));
@@ -114,9 +111,9 @@ impl Window {
             // Keeps clear of the bar to scroll with.
             let room = ui.available_width() - 14.0;
             if room < FACTS * 2.0 + GAP + 100.0 {
-                self.facts(ui, &page, room);
+                self.facts(ui, page, room);
                 ui.add_space(GAP);
-                self.description(ui, &page, room);
+                self.description(ui, page, room);
                 return;
             }
             ui.horizontal_top(|ui| {
@@ -124,17 +121,13 @@ impl Window {
                 let wide = (room - FACTS - GAP).min(TEXT);
                 let layout = Layout::top_down(Align::Min);
                 ui.allocate_ui_with_layout(vec2(wide, 0.0), layout, |ui| {
-                    self.description(ui, &page, wide);
+                    self.description(ui, page, wide);
                 });
                 ui.allocate_ui_with_layout(vec2(FACTS, 0.0), layout, |ui| {
-                    self.facts(ui, &page, FACTS);
+                    self.facts(ui, page, FACTS);
                 });
             });
         });
-        // A button may have led elsewhere already.
-        if matches!(self.screen, Screen::Library) {
-            self.screen = Screen::Mod(Box::new(page));
-        }
     }
 
     fn collect_mod(&mut self, ui: &Ui, page: &mut Page) {
@@ -172,9 +165,6 @@ impl Window {
                         page.found = None;
                     }
                     Err(failure) => self.fail(&failure),
-                }
-                if let Screen::Instance(from) = page.from.as_mut() {
-                    from.forget();
                 }
                 self.read();
             }
@@ -242,7 +232,7 @@ impl Window {
         let remove = style::action(Icon::Remove, labels.remove);
         let is_removed = ui.add_enabled(can_change, remove).clicked();
         let switch = ui.add_enabled_ui(can_change, |ui| style::switch(ui, is_on));
-        let is_switched = switch.inner.on_hover_text(labels.enabled).clicked();
+        let is_switched = switch.inner.tip(labels.enabled).clicked();
         if !is_removed && !is_switched {
             return;
         }

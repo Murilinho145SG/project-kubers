@@ -5,6 +5,7 @@ use std::path::Path;
 
 use eframe::egui::{Button, Color32, Rect, Sense, Sides, Stroke, Ui, Vec2, pos2, vec2};
 use kubers_look::icon::Icon;
+use kubers_look::tip::Tip;
 use kubers_look::{show, stack, style};
 
 use super::tiles::inside;
@@ -151,7 +152,7 @@ impl Window {
         });
         let button = Button::image(Icon::Close.image(18.0, style::SOFT)).frame(false);
         let stop = ui.add_enabled_ui(can_stop, |ui| ui.put(stop, button)).inner;
-        if stop.on_hover_text(labels.cancel).clicked() {
+        if stop.tip(labels.cancel).clicked() {
             job.progress.cancel();
         }
     }

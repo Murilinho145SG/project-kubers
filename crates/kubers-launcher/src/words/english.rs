@@ -1,6 +1,7 @@
 use kubers_core::{Help, Loader, Order, Topic};
 
 use super::{Labels, Words};
+use crate::keys::Act;
 use crate::{Failure, Stage};
 
 pub(crate) struct English;
@@ -16,6 +17,17 @@ const LABELS: Labels = Labels {
     cancel: "Cancel",
     close: "Close",
     back: "Back",
+    forward: "Forward",
+    keys: "Shortcuts",
+    mouse_about: "The buttons at the side of the mouse go back and forward, and the right one \
+                  shows what can be done with each thing.",
+    details: "See details",
+    copy_link: "Copy link",
+    duplicate: "Duplicate",
+    turn_on: "Turn on",
+    turn_off: "Turn off",
+    no_such_mod: "No mod of that name",
+    no_such_mod_about: "You can also look for its author or the name of its file.",
     manage: "Manage",
     your_instances: "Your instances",
     new_instance: "New instance",
@@ -183,6 +195,29 @@ impl Words for English {
 
     fn has_problems(&self) -> &'static str {
         "There are problems to solve before playing"
+    }
+
+    fn act(&self, act: Act) -> &'static str {
+        match act {
+            Act::Back => "Go back (so does Esc)",
+            Act::Forward => "Go forward",
+            Act::Library => "Go to the library",
+            Act::Discover => "Go to Discover",
+            Act::Accounts => "Go to the accounts",
+            Act::Search => "Search",
+            Act::New => "Create an instance",
+            Act::Play => "Play the instance on the screen",
+            Act::Refresh => "Refresh what is on the screen",
+            Act::Keys => "Show these shortcuts",
+        }
+    }
+
+    fn copy_of(&self, name: &str) -> String {
+        format!("{name} (copy)")
+    }
+
+    fn is_copied(&self, name: &str) -> String {
+        format!("The copy of {name} is in your library.")
     }
 
     fn stage(&self, stage: Stage) -> &'static str {

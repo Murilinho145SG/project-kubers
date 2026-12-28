@@ -540,6 +540,10 @@ click. So players download one file:
 - Lists that may be long go through `Tiles::scroll`, which makes only what is in sight. The
   search asks for the next mods before the player gets to the end, and `pictures.rs` lets go
   of those out of sight for longest.
+- Screens do not know which one the player came from. They ask `ways.rs` to go somewhere, and
+  `trail.rs` changes the screen once it is not being shown any more.
+- What the mouse does has the right button (`menu::on`), and says in a tip (`Tip`) what it is when
+  no words stand on it. What has keys is in `keys.rs`, from which tips and the list of keys take them.
 - Mods have a page inside kubers (`mod_page.rs`), found on a site or installed. An installed
   one is looked up by its file's checksum: SHA-1 on Modrinth, `MurmurHash2` without white
   space on CurseForge. What neither site knows shows what its jar says.

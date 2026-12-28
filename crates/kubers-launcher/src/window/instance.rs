@@ -1,38 +1,26 @@
 //! One instance: its mods, what is wrong with them, and its settings.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use eframe::egui::{Button, ScrollArea, Sense, Sides, Slider, TextEdit, Ui, vec2};
+use eframe::egui::{Button, Sense, Slider, TextEdit, Ui, vec2};
 use kubers_look::icon::Icon;
-use kubers_look::{show, style};
+use kubers_look::style;
 
 use super::hero::Shown;
-use super::mod_page::named;
+use super::mods::Filter;
 use super::notice::report_text;
-use super::tiles::{Tiles, card, inside};
-use super::{Screen, Window, label, mod_page, nothing, soft};
+use super::{Window, label, nothing, soft};
 use crate::jobs::{Asked, finished};
-use crate::pictures::Pictures;
-use crate::{Answer, Backend, Instance, ModFile, Picture};
+use crate::{Answer, Instance, ModFile};
 
 /// The least and most memory to choose from, in gigabytes.
 const MEMORY: std::ops::RangeInclusive<u32> = 2..=24;
-
-/// How high a mod is in the list.
-const MOD: f32 = 62.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Mods,
     Problems,
     Settings,
-}
-
-/// What can be done to a mod.
-enum Change {
-    Switch(bool),
-    Remove,
 }
 
 type Contents = (Answer<Vec<ModFile>>, Answer<Option<String>>);
@@ -43,11 +31,12 @@ pub(super) struct Page {
     name: String,
     gigabytes: u32,
     is_removing: bool,
-    contents: Option<Contents>,
+    pub(super) contents: Option<Contents>,
+    /// Whether the mods may have changed since they were read.
+    is_stale: bool,
     reading: Vec<((), Asked<Contents>)>,
-    changes: Vec<((), Asked<Answer<()>>)>,
-    /// The mod whose page the player wants to see.
-    opened: Option<ModFile>,
+    pub(super) changes: Vec<((), Asked<Answer<()>>)>,
+    pub(super) filter: Filter,
 }
 
 impl Page {
@@ -59,32 +48,49 @@ impl Page {
             gigabytes: instance.memory / 1024,
             is_removing: false,
             contents: None,
+            is_stale: true,
             reading: Vec::new(),
             changes: Vec::new(),
-            opened: None,
+            filter: Filter::default(),
         }
     }
-}
 
-impl Page {
-    /// Has the mods read again, for they were changed elsewhere.
-    pub(super) fn forget(&mut self) {
-        self.contents = None;
+    /// The page as it asks whether to remove the instance.
+    pub(super) fn removing(instance: &Instance) -> Self {
+        Self {
+            tab: Tab::Settings,
+            is_removing: true,
+            ..Self::new(instance)
+        }
+    }
+
+    /// Has the mods read again, for they may have been changed elsewhere.
+    pub(super) fn refresh(&mut self) {
+        self.is_stale = true;
+    }
+
+    /// Lets the player type which of the mods to show.
+    pub(super) fn search(&mut self) {
+        self.tab = Tab::Mods;
+        self.filter.wants_text = true;
     }
 }
 
 impl Window {
-    pub(super) fn instance(&mut self, ui: &mut Ui, mut page: Page) {
+    pub(super) fn instance(&mut self, ui: &mut Ui, page: &mut Page) {
         let instances = self.instances.iter().flatten();
         let mut own = instances.filter(|instance| instance.folder == page.folder);
         let Some(instance) = own.next().cloned() else {
-            // It was removed, and the library is what is shown then.
+            // It was removed.
+            self.leave_screen();
             return;
         };
-        self.collect_page(&mut page);
+        self.collect_page(page);
         let labels = self.labels;
         let height = (ui.available_height() * 0.3).clamp(210.0, 300.0);
-        let mut goes_back = self.hero(ui, &instance, height, Shown::OwnPage);
+        if self.hero(ui, &instance, height, Shown::OwnPage) {
+            self.go_back();
+        }
         ui.add_space(6.0);
         let problems = page.contents.as_ref();
         let has_problems = problems.is_some_and(|(_, problems)| matches!(problems, Ok(Some(_))));
@@ -125,14 +131,7 @@ impl Window {
                         page.tab = Tab::Problems;
                     }
                 }
-                goes_back |= self.mods(ui, &mut page, &instance);
-                if let Some(file) = page.opened.take() {
-                    let folder = page.folder.clone();
-                    let from = Screen::Instance(Box::new(page));
-                    self.screen =
-                        Screen::Mod(Box::new(mod_page::Page::of_file(from, folder, file)));
-                    return;
-                }
+                self.mods(ui, page, &instance);
             }
             Tab::Problems => match &page.contents {
                 None => {
@@ -149,11 +148,7 @@ impl Window {
                     ui.label(self.words.failure(failure));
                 }
             },
-            Tab::Settings => self.settings(ui, &mut page, &instance),
-        }
-        // Something on the page may have led elsewhere already.
-        if !goes_back && matches!(self.screen, Screen::Library) {
-            self.screen = Screen::Instance(Box::new(page));
+            Tab::Settings => self.settings(ui, page, &instance),
         }
     }
 
@@ -161,93 +156,20 @@ impl Window {
         for ((), contents) in finished(&mut page.reading) {
             page.contents = Some(contents);
         }
-        let mut is_stale = page.contents.is_none() && page.reading.is_empty();
         for ((), done) in finished(&mut page.changes) {
             if let Err(failure) = done {
                 self.fail(&failure);
             }
             self.read();
-            is_stale = true;
+            page.is_stale = true;
         }
-        if is_stale {
+        if std::mem::take(&mut page.is_stale) {
             let (backend, folder) = (self.backend.clone(), page.folder.clone());
             let asked = Asked::new(&self.wake, move || {
                 (backend.mods(&folder), backend.problems(&folder))
             });
             page.reading.push(((), asked));
         }
-    }
-
-    /// Lists the mods. Tells whether the player left for other ones.
-    fn mods(&mut self, ui: &mut Ui, page: &mut Page, instance: &Instance) -> bool {
-        let labels = self.labels;
-        let mut leaves = false;
-        ui.horizontal(|ui| {
-            let can_add = instance.help != kubers_core::Help::Nothing;
-            let add = ui.add_enabled(can_add, style::main_action(Icon::Add, labels.add_mods));
-            if add.clicked() {
-                self.discover.choose(&instance.folder);
-                self.screen = Screen::Discover;
-                leaves = true;
-            }
-            if ui
-                .add(style::action(Icon::Folder, labels.mods_folder))
-                .clicked()
-            {
-                show(instance.game.join("mods"));
-            }
-        });
-        ui.add_space(6.0);
-        let mods = match &page.contents {
-            None => {
-                ui.label(soft(labels.wait));
-                return leaves;
-            }
-            Some((Err(failure), _)) => {
-                ui.label(self.words.failure(failure));
-                return leaves;
-            }
-            Some((Ok(mods), _)) => mods,
-        };
-        if mods.is_empty() {
-            nothing(ui, Icon::Mods, labels.no_mods, labels.no_mods_about);
-        }
-        let mut change: Option<(String, Change)> = None;
-        let mut opened = None;
-        // Until it is done, a second one could be about a file that is gone.
-        let can_change = page.changes.is_empty();
-        let (pictures, backend) = (&mut self.pictures, &self.backend);
-        let tiles = Tiles::new(ui, 460.0, MOD);
-        tiles.scroll(ui, ScrollArea::vertical(), mods.len(), |ui, rect, at| {
-            let each = &mods[at];
-            let response = ui.interact(rect, ui.scope_id().with(&each.file), Sense::click());
-            card(ui, rect, Some(&response));
-            if response.clicked() {
-                opened = Some(each.clone());
-            }
-            let row = |ui: &mut Ui| {
-                ui.push_id(&each.file, |ui| {
-                    ui.add_enabled_ui(can_change, |ui| {
-                        mod_row(ui, pictures, backend, each, labels.remove)
-                    })
-                    .inner
-                })
-                .inner
-            };
-            if let Some(what) = inside(ui, rect.shrink2(vec2(12.0, 9.0)), row) {
-                change = Some((each.file.clone(), what));
-            }
-        });
-        page.opened = opened;
-        if let Some((file, what)) = change {
-            let (backend, folder) = (self.backend.clone(), page.folder.clone());
-            let asked = Asked::new(&self.wake, move || match what {
-                Change::Switch(is_on) => backend.switch_mod(&folder, &file, is_on),
-                Change::Remove => backend.remove_mod(&folder, &file),
-            });
-            page.changes.push(((), asked));
-        }
-        leaves
     }
 
     fn settings(&mut self, ui: &mut Ui, page: &mut Page, instance: &Instance) {
@@ -301,49 +223,4 @@ impl Window {
             });
         });
     }
-}
-
-/// Shows a mod. Tells what the player wants done to it.
-fn mod_row(
-    ui: &mut Ui,
-    pictures: &mut Pictures,
-    backend: &Arc<dyn Backend>,
-    each: &ModFile,
-    remove: &str,
-) -> Option<Change> {
-    let (name, about) = match &each.about {
-        Some(told) => {
-            let minecraft = told.minecraft.as_ref();
-            let minecraft = minecraft.map(|versions| format!("Minecraft {versions}"));
-            let about = [
-                Some(told.version.clone()),
-                Some(named(&told.loaders)),
-                minecraft,
-            ];
-            let about: Vec<_> = about.into_iter().flatten().collect();
-            (told.name.as_str(), about.join("  ·  "))
-        }
-        None => (each.file.as_str(), String::new()),
-    };
-    let left = |ui: &mut Ui| {
-        let picture = Some(Picture::Mod(each.path.clone()));
-        pictures.icon(ui, backend, picture, name, 42.0);
-        ui.add_space(2.0);
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let color = if each.is_on { style::TEXT } else { style::SOFT };
-            ui.add(label(style::heading(name, 15.0).color(color)));
-            ui.add(label(soft(about)));
-        });
-    };
-    let right = |ui: &mut Ui| {
-        let switched = style::switch(ui, each.is_on).clicked();
-        let icon = Button::image(Icon::Remove.image(17.0, style::SOFT));
-        let is_removed = ui.add(icon).on_hover_text(remove).clicked();
-        is_removed
-            .then_some(Change::Remove)
-            .or(switched.then_some(Change::Switch(!each.is_on)))
-    };
-    let sides = Sides::new().shrink_left().height(44.0);
-    sides.show(ui, left, right).1
 }

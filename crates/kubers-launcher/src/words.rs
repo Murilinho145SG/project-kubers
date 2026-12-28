@@ -5,6 +5,7 @@ mod portuguese;
 
 use kubers_core::{Help, Language, Order, Topic};
 
+use crate::keys::Act;
 use crate::{Failure, Stage};
 
 /// The names of things, and what buttons do. They stand alone, never as part
@@ -27,6 +28,16 @@ pub(crate) struct Labels {
     pub(crate) cancel: &'static str,
     pub(crate) close: &'static str,
     pub(crate) back: &'static str,
+    pub(crate) forward: &'static str,
+    pub(crate) keys: &'static str,
+    pub(crate) mouse_about: &'static str,
+    pub(crate) details: &'static str,
+    pub(crate) copy_link: &'static str,
+    pub(crate) duplicate: &'static str,
+    pub(crate) turn_on: &'static str,
+    pub(crate) turn_off: &'static str,
+    pub(crate) no_such_mod: &'static str,
+    pub(crate) no_such_mod_about: &'static str,
     pub(crate) manage: &'static str,
     pub(crate) your_instances: &'static str,
     pub(crate) new_instance: &'static str,
@@ -127,6 +138,11 @@ pub(crate) trait Words: Sync {
     fn order(&self, order: Order) -> &'static str;
     fn played(&self, minutes: u64) -> String;
     fn has_problems(&self) -> &'static str;
+    /// Tells what some keys do.
+    fn act(&self, act: Act) -> &'static str;
+    /// Names a copy of an instance.
+    fn copy_of(&self, name: &str) -> String;
+    fn is_copied(&self, name: &str) -> String;
     fn stage(&self, stage: Stage) -> &'static str;
     /// Asks whether to remove an instance, saying what goes with it.
     fn confirm_removal(&self, name: &str) -> String;

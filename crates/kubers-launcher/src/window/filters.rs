@@ -4,6 +4,7 @@ use eframe::egui::{Align, ComboBox, Key, Layout, Sides, TextEdit, Ui, vec2};
 use kubers_core::{Help, Kind, Loader, Order, Query, Site};
 use kubers_look::icon::Icon;
 use kubers_look::style;
+use kubers_look::tip::Tip;
 
 use super::Window;
 use crate::jobs::Asked;
@@ -16,6 +17,8 @@ pub(super) struct Filters {
     pub(super) version: Option<String>,
     /// Whether mods that the instance has are left out.
     pub(super) hides_installed: bool,
+    /// Whether the player wants to type now what to look for.
+    pub(super) wants_text: bool,
     site: Site,
     loader: Option<Loader>,
     query: Query,
@@ -30,6 +33,7 @@ impl Default for Filters {
             kind: Kind::Mod,
             version: None,
             hides_installed: false,
+            wants_text: false,
             site: Site::Modrinth,
             loader: None,
             query: Query::default(),
@@ -108,6 +112,9 @@ impl Window {
                 .margin(vec2(10.0, 7.0))
                 .desired_width(ui.available_width());
             let field = ui.add(field);
+            if std::mem::take(&mut filters.wants_text) {
+                field.request_focus();
+            }
             let is_entered = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
             let is_emptied = field.changed() && filters.text.is_empty();
             is_entered || is_emptied || button.clicked()
@@ -137,7 +144,7 @@ impl Window {
                 let all = instances
                     .iter()
                     .map(|one| (Some((*one).clone()), name(one)));
-                list(ui, "instance", 190.0, &mut instance, all).on_hover_text(labels.install_in);
+                list(ui, "instance", 190.0, &mut instance, all).tip(labels.install_in);
             } else {
                 let any = (None, labels.any_version.to_owned());
                 let each = versions.into_iter().map(|version| {

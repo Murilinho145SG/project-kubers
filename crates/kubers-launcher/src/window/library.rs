@@ -5,6 +5,7 @@ use eframe::egui::{
     Align2, Button, Color32, FontId, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, pos2, vec2,
 };
 use kubers_look::icon::Icon;
+use kubers_look::tip::Tip;
 use kubers_look::{stack, style};
 
 use super::hero::{Shown, front};
@@ -73,7 +74,7 @@ impl Window {
         ui.add_space(8.0);
         let button = style::main_action(Icon::Add, labels.new_instance);
         if ui.add(button.min_size(vec2(0.0, 44.0))).clicked() {
-            self.screen = Screen::New(new::Page::default());
+            self.go(Screen::New(new::Page::default()));
         }
     }
 
@@ -118,10 +119,10 @@ impl Window {
                 });
             });
             if response.clicked() {
-                self.screen = match at {
+                self.go(match at {
                     0 => Screen::Accounts,
                     _ => Screen::New(new::Page::default()),
-                };
+                });
             }
         });
     }
@@ -132,7 +133,7 @@ impl Window {
             if let Some(instance) = instances.get(at) {
                 self.card(ui, rect, instance);
             } else if new_card(ui, rect, self.labels.new_instance) {
-                self.screen = Screen::New(new::Page::default());
+                self.go(Screen::New(new::Page::default()));
             }
         });
     }
@@ -170,17 +171,18 @@ impl Window {
             let play = Button::image(Icon::Play.image(20.0, style::BACKGROUND));
             let play = play.fill(style::KUBERS).stroke(Stroke::NONE);
             let play = ui.put(place, play.corner_radius(22));
-            if play.on_hover_text(self.labels.play).clicked() {
+            if play.tip(self.labels.play).clicked() {
                 self.play(&instance.folder);
             }
         }
         if response.clicked() {
             self.manage(instance);
         }
+        self.instance_menu(&response, instance);
     }
 
     pub(super) fn manage(&mut self, instance: &Instance) {
-        self.screen = Screen::Instance(Box::new(instance::Page::new(instance)));
+        self.go(Screen::Instance(Box::new(instance::Page::new(instance))));
     }
 
     fn popular(&mut self, ui: &mut Ui) {
@@ -234,8 +236,9 @@ impl Window {
                 ui.add(label(soft(&found.about)));
             });
         });
+        self.found_menu(&response, found);
         if response.clicked() {
-            self.open_found(Screen::Library, found.clone());
+            self.open_found(found.clone());
         }
     }
 }

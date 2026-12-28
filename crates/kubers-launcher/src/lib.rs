@@ -4,6 +4,7 @@
 
 mod door;
 mod jobs;
+mod keys;
 mod pictures;
 mod prose;
 mod scenery;
@@ -309,6 +310,8 @@ pub trait Backend: Send + Sync {
     /// Copies an instance of another launcher. That one stays as it is.
     fn bring(&self, other: &Other) -> Answer<()>;
     fn change(&self, folder: &Path, name: &str, memory: u32) -> Answer<()>;
+    /// Makes another instance just like one, worlds and all.
+    fn duplicate(&self, folder: &Path, name: &str) -> Answer<()>;
     /// Removes an instance, with its worlds.
     fn remove(&self, folder: &Path) -> Answer<()>;
 
