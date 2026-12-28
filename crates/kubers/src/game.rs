@@ -171,7 +171,6 @@ fn own_loader(
             program,
             class_path,
         };
-        let version = &environment.loader_version;
         let ids = chosen
             .iter()
             .map(|each| (each.id.to_string(), each.source.file.clone()))
@@ -194,7 +193,7 @@ fn own_loader(
             options.extend(krs.options());
             extra.load.extend_from_slice(krs.jars());
         }
-        let neoforge = kubers_neoforge::prepare(folder, own, version, java, &extra)?;
+        let neoforge = kubers_neoforge::prepare(folder, own, minecraft, java, &extra)?;
         return Ok([neoforge.options(), options].concat());
     }
     let unpacked = kubers_jars::unpack(mods, chosen, &folder.join(own).join("mods"))?;

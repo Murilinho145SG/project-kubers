@@ -2,9 +2,6 @@
 //!
 //! They are fixed here, with their checksums, instead of looked up: the
 //! player gets what kubers was tried with, and nothing else can slip in.
-//!
-//! A game has several where a later one took something away that mods in use
-//! were built with. The oldest comes first.
 
 #[derive(Debug)]
 pub(crate) struct Release {
@@ -14,7 +11,7 @@ pub(crate) struct Release {
     pub(crate) sha256: &'static str,
 }
 
-pub(crate) const RELEASES: [Release; 5] = [
+pub(crate) const RELEASES: [Release; 4] = [
     Release {
         minecraft: "26.1.2",
         version: "26.1.2.130",
@@ -30,12 +27,6 @@ pub(crate) const RELEASES: [Release; 5] = [
         version: "26.3.0.119",
         sha256: "59c2e0cc29382afba2935f8314e42d5f4ce8b22b361a7ed27a15cedcd21a7309",
     },
-    // The last one before its permissions changed, which Xaero's Minimap uses.
-    Release {
-        minecraft: "26.4.1",
-        version: "26.4.1.3-beta",
-        sha256: "cde49dded59b0f2171ab636d43683f862991487a36c917c94c1c3c43b16f46f2",
-    },
     Release {
         minecraft: "26.4.1",
         version: "26.4.1.7-beta",
@@ -43,8 +34,10 @@ pub(crate) const RELEASES: [Release; 5] = [
     },
 ];
 
-pub(crate) fn find(version: &str) -> Option<&'static Release> {
-    RELEASES.iter().find(|release| release.version == version)
+pub(crate) fn find(minecraft: &str) -> Option<&'static Release> {
+    RELEASES
+        .iter()
+        .find(|release| release.minecraft == minecraft)
 }
 
 impl Release {

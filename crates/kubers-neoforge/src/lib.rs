@@ -24,8 +24,8 @@ const LOCATOR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/locator.jar"));
 /// NeoForge was not made ready.
 #[derive(Debug, Error)]
 pub enum PrepareError {
-    /// kubers does not know this version of NeoForge.
-    #[error("kubers cannot get NeoForge {0}")]
+    /// kubers knows no NeoForge for this Minecraft.
+    #[error("kubers has no NeoForge for Minecraft {0}")]
     Unsupported(String),
     /// One of kubers' own files could not be written.
     #[error("cannot write {}", path.display())]
@@ -48,19 +48,16 @@ pub enum PrepareError {
     Install(String),
 }
 
-/// The versions of `NeoForge` that kubers has for a version of Minecraft, the
-/// oldest first. That is the one to take unless a mod asks for more: mods are
-/// built with what was there, and later ones may lack some of it.
-pub fn versions_for(minecraft: &str) -> impl DoubleEndedIterator<Item = &'static str> {
-    let releases = releases::RELEASES.iter();
-    let own = releases.filter(move |release| release.minecraft == minecraft);
-    own.map(|release| release.version)
+/// The version of NeoForge that kubers uses for a version of Minecraft, if
+/// it has any.
+#[must_use]
+pub fn version_for(minecraft: &str) -> Option<&'static str> {
+    releases::find(minecraft).map(|release| release.version)
 }
 
 /// The versions of Minecraft that kubers has a `NeoForge` for, the oldest first.
 pub fn minecraft_versions() -> impl DoubleEndedIterator<Item = &'static str> {
-    let releases = releases::RELEASES.chunk_by(|a, b| a.minecraft == b.minecraft);
-    releases.map(|releases| releases[0].minecraft)
+    releases::RELEASES.iter().map(|release| release.minecraft)
 }
 
 /// The Java that runs the game, and its class path.
@@ -85,22 +82,21 @@ pub struct ExtraMods {
 /// game runs in. The first time takes a download, unless the launcher has
 /// the files already.
 ///
-/// `folder` is where in `game` kubers keeps its files, and `version` one of
-/// [`versions_for`] the game.
+/// `folder` is where in `game` kubers keeps its files.
 ///
 /// # Errors
 ///
-/// Fails when kubers does not have the version, or NeoForge cannot
+/// Fails when the version of Minecraft is not supported, or NeoForge cannot
 /// be downloaded or put together.
 pub fn prepare(
     game: &Path,
     folder: &Path,
-    version: &str,
+    minecraft: &str,
     java: Java<'_>,
     extra: &ExtraMods,
 ) -> Result<Loader, PrepareError> {
     let release =
-        releases::find(version).ok_or_else(|| PrepareError::Unsupported(version.to_owned()))?;
+        releases::find(minecraft).ok_or_else(|| PrepareError::Unsupported(minecraft.to_owned()))?;
     let own = folder.join("neoforge");
     let jar = own.join("kubers.jar");
     write(&game.join(&jar), JAR)?;

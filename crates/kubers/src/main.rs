@@ -95,11 +95,9 @@ fn detect(mods: &Path, side: Side) -> anyhow::Result<Environment> {
             needed.push(Loader::NeoForge);
         }
     }
-    let neoforge = if needed.contains(&Loader::NeoForge) {
-        neoforge_for(mods, &minecraft)?.map(|version| (Loader::NeoForge, version))
-    } else {
-        None
-    };
+    let neoforge = kubers_neoforge::version_for(&minecraft)
+        .filter(|_| needed.contains(&Loader::NeoForge))
+        .map(|version| (Loader::NeoForge, version));
     let fabric = kubers_fabric::supports(&minecraft)
         .then_some((Loader::Fabric, kubers_fabric::VERSION))
         .filter(|_| neoforge.is_none() && needed.first() != Some(&Loader::NeoForge));
@@ -120,18 +118,6 @@ fn detect(mods: &Path, side: Side) -> anyhow::Result<Environment> {
         loader_version: version.to_owned(),
     };
     environment(mods, game, guest, side)
-}
-
-/// The oldest `NeoForge` that all mods accept, or the newest when none is.
-fn neoforge_for(mods: &Path, minecraft: &str) -> anyhow::Result<Option<&'static str>> {
-    let versions: Vec<_> = kubers_neoforge::versions_for(minecraft).collect();
-    let [_, _, ..] = versions[..] else {
-        return Ok(versions.first().copied());
-    };
-    let found = kubers_jars::read_folder(mods, Loader::NeoForge, None)?.mods;
-    let accept = |version: &&&str| kubers_resolve::accept(&found, Loader::NeoForge, version);
-    let accepted = versions.iter().find(accept);
-    Ok(accepted.or(versions.last()).copied())
 }
 
 fn environment(
