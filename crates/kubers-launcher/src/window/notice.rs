@@ -1,17 +1,14 @@
 //! What is told over the screen, and how reports look.
 
-use eframe::egui::{Context, Id, Modal, RichText, ScrollArea, Sides, Ui};
+use eframe::egui::{Context, Id, Modal, RichText, ScrollArea, Ui};
 use kubers_look::icon::Icon;
 use kubers_look::{show, style};
 
-use super::discover::drawable;
-use super::{Notice, Window, label, soft};
-use crate::ByHand;
-use crate::words::Labels;
+use super::{Notice, Window};
 
 impl Window {
     pub(crate) fn notice(&mut self, ctx: &Context) {
-        let Some(notice) = &self.notice else {
+        let Some(notice) = &mut self.notice else {
             return;
         };
         let labels = self.labels;
@@ -52,19 +49,7 @@ impl Window {
                         })
                         .inner
                     }
-                    Notice::ByHand(files) => {
-                        title(ui, Icon::Download, labels.by_hand);
-                        ui.label(soft(labels.by_hand_about));
-                        ui.add_space(6.0);
-                        let area = ScrollArea::vertical().max_height(330.0);
-                        area.show(ui, |ui| {
-                            for file in files {
-                                by_hand(ui, labels, file);
-                            }
-                        });
-                        ui.add_space(8.0);
-                        ui.button(labels.close).clicked()
-                    }
+                    Notice::ByHand(downloads) => downloads.show(ui, labels),
                 }
             });
         if shown.inner || shown.should_close() || again.is_some() {
@@ -76,29 +61,7 @@ impl Window {
     }
 }
 
-/// One file to download, with the way to it and where it goes.
-fn by_hand(ui: &mut Ui, labels: &Labels, file: &ByHand) {
-    Sides::new().shrink_left().height(38.0).show(
-        ui,
-        |ui| ui.add(label(drawable(ui.ctx(), &file.name).into())),
-        |ui| {
-            if ui
-                .add(style::action(Icon::Folder, labels.its_folder))
-                .clicked()
-            {
-                show(&file.folder);
-            }
-            if ui
-                .add(style::main_action(Icon::Page, labels.page))
-                .clicked()
-            {
-                show(&file.page);
-            }
-        },
-    );
-}
-
-fn title(ui: &mut Ui, icon: Icon, text: &str) {
+pub(super) fn title(ui: &mut Ui, icon: Icon, text: &str) {
     ui.horizontal(|ui| {
         ui.add(icon.image(24.0, style::WARNING));
         ui.label(style::heading(text, 21.0));

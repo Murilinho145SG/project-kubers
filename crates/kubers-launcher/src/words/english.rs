@@ -69,10 +69,13 @@ const LABELS: Labels = Labels {
     nothing_written: "The author wrote nothing about it.",
     again: "Try again",
     nothing_found: "No mod found for this instance",
-    by_hand: "Download these from the site",
-    by_hand_about: "Their authors only allow downloads from CurseForge. Download each one and \
-                    put the file in its folder.",
-    its_folder: "Open its folder",
+    by_hand: "Almost there",
+    by_hand_about: "Their authors only allow downloads from CurseForge's site. kubers opens the \
+                    pages in your browser, and puts each file in its place once it is in your \
+                    downloads folder.",
+    download_all: "Download all",
+    downloading: "Waiting…",
+    there: "Done",
     new_account: "New offline account",
     new_account_about: "All it needs is a name. It is for playing alone, on a local network and \
                         on servers that accept offline accounts.",

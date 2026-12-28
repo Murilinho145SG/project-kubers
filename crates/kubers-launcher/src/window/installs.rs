@@ -7,6 +7,7 @@ use kubers_core::{Kind, Site};
 use kubers_look::icon::Icon;
 use kubers_look::style;
 
+use super::by_hand::Downloads;
 use super::{Notice, Screen, Window, new};
 use crate::jobs::Asked;
 use crate::{Answer, ByHand, Failure, Found, Job};
@@ -23,7 +24,27 @@ pub(super) struct Install {
     answer: Asked<Answer<(PathBuf, Vec<ByHand>)>>,
 }
 
+/// What was installed, but for what the player may still have to get.
+pub(super) struct Installed {
+    /// The instance's folder.
+    pub(super) folder: PathBuf,
+    what: What,
+    name: String,
+}
+
 impl Window {
+    /// Tells that all of it is there.
+    pub(super) fn tell_installed(&mut self, done: Installed) {
+        let (instance, site, id) = done.what;
+        let news = if instance.is_some() {
+            self.installed.add(done.folder, site, id);
+            self.words.installed(&done.name)
+        } else {
+            self.words.pack_is_ready(&done.name)
+        };
+        self.news = Some((news, true));
+    }
+
     /// Takes in what was installed. Tells whether something still is.
     pub(super) fn collect_installs(&mut self) -> bool {
         for install in std::mem::take(&mut self.installs) {
@@ -35,18 +56,17 @@ impl Window {
                 }
             };
             match answer {
-                Ok((_, files)) if !files.is_empty() => {
-                    self.notice = Some(Notice::ByHand(files));
-                }
-                Ok((folder, _)) => {
-                    let (instance, site, id) = install.what;
-                    let news = if instance.is_some() {
-                        self.installed.add(folder, site, id);
-                        self.words.installed(&install.name)
-                    } else {
-                        self.words.pack_is_ready(&install.name)
+                Ok((folder, files)) => {
+                    let done = Installed {
+                        folder,
+                        what: install.what,
+                        name: install.name,
                     };
-                    self.news = Some((news, true));
+                    if files.is_empty() {
+                        self.tell_installed(done);
+                    } else {
+                        self.notice = Some(Notice::ByHand(Downloads::new(done, files)));
+                    }
                 }
                 Err(Failure::Cancelled) => {}
                 Err(failure) => self.fail(&failure),

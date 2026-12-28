@@ -225,10 +225,14 @@ pub struct About {
 pub struct ByHand {
     /// The mod's name.
     pub name: String,
-    /// The page to get it from.
+    /// The page that downloads it.
     pub page: String,
-    /// The folder to put it in.
-    pub folder: PathBuf,
+    /// Where it belongs.
+    pub path: PathBuf,
+    /// Its checksum.
+    pub sha1: Option<String>,
+    /// Its size.
+    pub size: u64,
 }
 
 /// A picture to show.
@@ -340,6 +344,9 @@ pub trait Backend: Send + Sync {
         minecraft: Option<&str>,
         job: &Job,
     ) -> Answer<(PathBuf, Vec<ByHand>)>;
+    /// Puts the files that the player has downloaded by now where they belong
+    /// in an instance. Tells for each whether it is there.
+    fn take_in(&self, folder: &Path, files: &[ByHand]) -> Answer<Vec<bool>>;
     /// Gives a picture's file, if there is one.
     fn picture(&self, picture: &Picture) -> Option<Vec<u8>>;
 }
