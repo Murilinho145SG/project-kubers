@@ -66,10 +66,14 @@ impl Desk {
             .arg("--")
             .args(start.command(&player, &game, instance.about.memory))
             .current_dir(&game)
-            .envs(window_system(
-                |name| env::var_os(name).is_some_and(|set| !set.is_empty()),
-                &desktop,
-            ))
+            .envs(
+                window_system(
+                    |name| env::var_os(name).is_some_and(|set| !set.is_empty()),
+                    &desktop,
+                )
+                .iter()
+                .copied(),
+            )
             .stdin(Stdio::null())
             // To a file, so that the game goes on when the launcher is closed.
             .stderr(log.try_clone().map_err(fail)?)
@@ -107,15 +111,22 @@ impl Desk {
 /// whose usual plugin, with GTK, refuses to work in Java: that never runs a
 /// program in the thread that it was started in. By way of X11 GNOME makes the
 /// bar itself.
+///
+/// LWJGL picks the kind of OpenGL by what the session is, not by what the game
+/// uses, and X11 takes no other than its own. So it is told the same.
 fn window_system(
     is_set: impl Fn(&str) -> bool,
     desktop: &str,
-) -> Option<(&'static str, &'static str)> {
+) -> &'static [(&'static str, &'static str)] {
     let is_bare = desktop.split(':').any(|name| name == "GNOME")
         && is_set("WAYLAND_DISPLAY")
         && is_set("DISPLAY");
     let is_chosen = is_set(DRIVER) || is_set("SDL_VIDEODRIVER");
-    (is_bare && !is_chosen).then_some((DRIVER, "x11"))
+    if is_bare && !is_chosen {
+        &[(DRIVER, "x11"), ("XDG_SESSION_TYPE", "x11")]
+    } else {
+        &[]
+    }
 }
 
 fn last_lines(log: &Path) -> String {
@@ -132,7 +143,7 @@ mod tests {
     #[test]
     fn only_a_game_that_would_have_no_bar_goes_by_way_of_x11() {
         let with = |set: &[&str], desktop: &str| {
-            window_system(|name| set.contains(&name), desktop).is_some()
+            !window_system(|name| set.contains(&name), desktop).is_empty()
         };
         let both = ["WAYLAND_DISPLAY", "DISPLAY"];
         assert!(with(&both, "ubuntu:GNOME"));

@@ -221,7 +221,8 @@ What launching the game teaches:
   could run code through the chat. Later on those only turn the log into XML.
 - On Wayland GNOME draws no bar around windows. libdecor does it for the game, but its GTK
   plugin refuses to work in Java, which runs `main` in a second thread. So the launcher has
-  the game use X11 there (`SDL_VIDEO_DRIVER`).
+  the game use X11 there (`SDL_VIDEO_DRIVER`). LWJGL goes by `XDG_SESSION_TYPE` for OpenGL,
+  and without that saying the same there is none.
 - Before 1.13 the arguments are one line of text, and before 1.19 the code for each
   system has to be unpacked from its jar.
 - CurseForge allows searching apart from the rest, and a new key gets it later.
