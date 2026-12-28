@@ -1,11 +1,12 @@
 //! Modrinth's API, version 2.
 
 use kubers_core::{Loader, Site};
-use kubers_net::Net;
+use kubers_net::{Net, sha1};
+use pulldown_cmark::{Options, Parser, html};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::{MarketError, ModFile, PAGE, Project, Target, escape};
+use crate::{About, MarketError, ModFile, PAGE, Project, Target, escape, finished};
 
 const API: &str = "https://api.modrinth.com/v2";
 
@@ -22,6 +23,37 @@ struct Hit {
     author: String,
     description: String,
     icon_url: Option<String>,
+    /// The loaders are among these.
+    categories: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Whole {
+    id: String,
+    slug: String,
+    title: String,
+    description: String,
+    body: String,
+    icon_url: Option<String>,
+    downloads: u64,
+    loaders: Vec<String>,
+    game_versions: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Member {
+    role: String,
+    user: User,
+}
+
+#[derive(Deserialize)]
+struct User {
+    username: String,
+}
+
+#[derive(Deserialize)]
+struct Owned {
+    project_id: String,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +99,20 @@ fn name(loader: Loader) -> &'static str {
     }
 }
 
+fn known(names: &[String]) -> Vec<Loader> {
+    let all = [
+        Loader::NeoForge,
+        Loader::Fabric,
+        Loader::Forge,
+        Loader::Quilt,
+    ];
+    let own = all.into_iter().filter(|loader| {
+        let wanted = name(*loader);
+        names.iter().any(|name| name == wanted)
+    });
+    own.collect()
+}
+
 pub(crate) fn search(
     net: &Net,
     text: &str,
@@ -105,8 +151,46 @@ pub(crate) fn search(
         author: hit.author,
         about: hit.description,
         icon: hit.icon_url.filter(|url| !url.is_empty()),
+        loaders: known(&hit.categories),
     });
     Ok(projects.collect())
+}
+
+pub(crate) fn about(net: &Net, id: &str) -> Result<About, MarketError> {
+    let id = escape(id);
+    let whole: Whole = net.json(&format!("{API}/project/{id}"), &[])?;
+    let members: Vec<Member> = net.json(&format!("{API}/project/{id}/members"), &[])?;
+    // An organization's mods have none that is called so.
+    let owner = members.iter().find(|member| member.role == "Owner");
+    let author = owner.or(members.first());
+    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
+    let mut text = String::new();
+    html::push_html(&mut text, Parser::new_ext(&whole.body, options));
+    Ok(About {
+        project: Project {
+            site: Site::Modrinth,
+            page: page(&whole.slug),
+            id: whole.id,
+            name: whole.title,
+            author: author.map_or_default(|author| author.user.username.clone()),
+            about: whole.description,
+            icon: whole.icon_url.filter(|url| !url.is_empty()),
+            loaders: known(&whole.loaders),
+        },
+        minecraft: finished(whole.game_versions),
+        downloads: whole.downloads,
+        text,
+    })
+}
+
+/// Finds the mod that a file is of.
+pub(crate) fn identify(net: &Net, file: &[u8]) -> Result<Option<String>, MarketError> {
+    let url = format!("{API}/version_file/{}?algorithm=sha1", sha1(file));
+    match net.json::<Owned>(&url, &[]) {
+        Ok(owned) => Ok(Some(owned.project_id)),
+        Err(error) if error.is_missing() => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn page(id: &str) -> String {
