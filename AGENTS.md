@@ -257,6 +257,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-files`    | shared  | Where the files that kubers keeps go, and writing them.     |
 | `kubers-look`     | shared  | How windows look: colors, letters, icons, logo, frame.     |
 | `kubers-manifest` | shared  | Reads `fabric.mod.json` the way Fabric does.                |
+| `kubers-net`      | shared  | Downloads files and checks them.                            |
 | `kubers-version`  | shared  | Versions and ranges, by Maven's rules and Fabric's.        |
 | `kubers-mod`      | library | What mods for kubers are written with; no other crate uses it. |
 | `kubers-mod-macros` | library | The part of `kubers-mod` that runs while a mod compiles.  |

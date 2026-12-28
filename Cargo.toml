@@ -30,6 +30,7 @@ sys-locale = "0.3"
 tempfile = "3"
 thiserror = "2"
 toml = "1"
+ureq = "3"
 wasmi = { version = "2", default-features = false, features = ["auto-dispatch", "std", "validate"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
