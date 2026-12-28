@@ -44,6 +44,8 @@ public final class GameEdits implements ClassFileTransformer {
     private static final Map<String, Edit> EDITS = Map.of(
             MODULE_RESOLVER, GameEdits::finishModulesOnce,
             PACK, GameEdits::listZipsOnce,
+            SupportEdit.CACHE, (outline, loader) -> SupportEdit.fitsCache(outline) ? SupportEdit::inCache : null,
+            SupportEdit.STATE, (outline, loader) -> SupportEdit.fitsState(outline) ? SupportEdit::inState : null,
             StitchingEdit.REGION, (outline, loader) -> StitchingEdit.fits(outline) ? StitchingEdit::new : null,
             "net/neoforged/neoforge/registries/NeoForgeRegistryCallbacks$BlockCallbacks",
                     GameEdits::prepareBlocksOnWorkers,
@@ -77,8 +79,8 @@ public final class GameEdits implements ClassFileTransformer {
             if (change == null) {
                 return null;
             }
-            // No edit adds a branch, so the stack frames stay as they are. Working them out again
-            // would take loading classes that are not ready.
+            // The stack frames stay as they are, for hardly any edit adds a branch, and one that does
+            // brings its frame. Working them out again would take loading classes that are not ready.
             ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
             reader.accept(change.writingTo(writer), 0);
             return writer.toByteArray();
