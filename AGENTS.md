@@ -413,8 +413,18 @@ new one with `javap`.
 - Its ASM is the loader's, which with NeoForge is older than the one in `vendor/`.
 - Minecraft 26.4 takes textures in another way (`registerProvider`), so there is one class
   of ours for each way, and the overlay gets the one that it calls.
-- NeoForge's warning of a beta is left out of the title screen, and the button for the mods
-  has the cube of kubers. The list of mods behind it stays NeoForge's.
+- NeoForge's warning of a beta is left out of the title screen.
+- The list of mods is kubers' own (`KubersMods`), with either loader. `KubersMenu` puts its
+  button in the place of NeoForge's on the title and the pause screen. When a mod such as Mod
+  Menu has a button of its own, only that one stays.
+- That list is made of the game's own widgets and words. What draws has one form until 26.3
+  and another since 26.4, so our widgets have both.
+- It leaves out what came inside other mods. `kubers-bridge` marks those of Fabric with
+  `kubers:bundled`, for their jars no longer show it.
+- Java looks for some of the classes that one names as soon as it gets it, so their order in
+  `MenuEdit` matters, and only the source of the loader that is there is brought.
+- When the size of a window changes, a screen is put together twice in a row, and mods with
+  Fabric's events come only the second time.
 - Mods that are there to change the loading screen, such as Puzzle, win over kubers'.
 
 `kubers-krs` makes each `.krs` file a jar that NeoForge loads, and brings a mod that
