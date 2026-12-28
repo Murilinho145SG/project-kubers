@@ -1535,6 +1535,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kubers-market"
+version = "0.1.0"
+dependencies = [
+ "kubers-core",
+ "kubers-net",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "kubers-minecraft"
 version = "0.1.0"
 dependencies = [
