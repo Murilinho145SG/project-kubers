@@ -28,11 +28,11 @@ impl Window {
         });
         ui.add_space(18.0);
         ui.spacing_mut().item_spacing.y = 5.0;
-        let chosen = match self.screen {
+        let chosen = match self.screen.root() {
             Screen::Library => Some(0),
             Screen::Discover => Some(1),
             Screen::Accounts => Some(2),
-            Screen::Instance(_) | Screen::New(_) => None,
+            Screen::Instance(_) | Screen::Mod(_) | Screen::New(_) => None,
         };
         let entries = [
             (Icon::Library, labels.library),

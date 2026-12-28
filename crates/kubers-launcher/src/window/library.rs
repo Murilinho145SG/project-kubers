@@ -4,7 +4,6 @@
 use eframe::egui::{
     Align2, Button, Color32, FontId, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, pos2, vec2,
 };
-use kubers_core::Help;
 use kubers_look::icon::Icon;
 use kubers_look::{stack, style};
 
@@ -155,7 +154,8 @@ impl Window {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.add(label(style::heading(&instance.name, 16.0)));
                 let mods = self.words.mods(instance.mods);
-                let about = format!("Minecraft {} · {mods}", instance.minecraft);
+                let loaders = self.loaders(instance);
+                let about = format!("Minecraft {} · {loaders} · {mods}", instance.minecraft);
                 ui.add(label(soft(about)));
             });
         });
@@ -179,7 +179,7 @@ impl Window {
     }
 
     pub(super) fn manage(&mut self, instance: &Instance) {
-        self.screen = Screen::Instance(instance::Page::new(instance));
+        self.screen = Screen::Instance(Box::new(instance::Page::new(instance)));
     }
 
     fn popular(&mut self, ui: &mut Ui) {
@@ -234,14 +234,7 @@ impl Window {
             });
         });
         if response.clicked() {
-            let instances = self.instances.iter().flatten();
-            let mut fitting = instances.filter(|one| one.help != Help::Nothing);
-            self.screen = if fitting.next().is_some() {
-                self.discover.look_for(&found.name);
-                Screen::Discover
-            } else {
-                Screen::New(new::Page::default())
-            };
+            self.open_found(Screen::Library, found.clone());
         }
     }
 }

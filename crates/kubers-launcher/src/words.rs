@@ -60,6 +60,14 @@ pub(crate) struct Labels {
     pub(crate) install: &'static str,
     pub(crate) installed: &'static str,
     pub(crate) page: &'static str,
+    pub(crate) enabled: &'static str,
+    pub(crate) loader: &'static str,
+    pub(crate) author: &'static str,
+    pub(crate) file: &'static str,
+    pub(crate) downloads: &'static str,
+    pub(crate) installed_version: &'static str,
+    pub(crate) unknown_mod: &'static str,
+    pub(crate) nothing_written: &'static str,
     pub(crate) again: &'static str,
     pub(crate) nothing_found: &'static str,
     pub(crate) by_hand: &'static str,
@@ -100,6 +108,10 @@ pub(crate) trait Words: Sync {
     fn labels(&self) -> &'static Labels;
     fn help(&self, help: Help) -> &'static str;
     fn mods(&self, count: usize) -> String;
+    /// Names the kinds of mods that an instance without any can have.
+    fn kinds(&self, help: Help) -> &'static str;
+    /// Tells about how many there are, in few letters.
+    fn count(&self, count: u64) -> String;
     fn played(&self, minutes: u64) -> String;
     fn has_problems(&self) -> &'static str;
     fn stage(&self, stage: Stage) -> &'static str;

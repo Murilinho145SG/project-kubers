@@ -32,6 +32,8 @@ pub enum Icon {
     Settings,
     /// Mods.
     Mods,
+    /// What loads mods.
+    Loader,
     /// Something to look into.
     Problem,
     /// All is well.
@@ -89,6 +91,7 @@ impl Icon {
             Self::Remove => include_image!("../icons/trash-2.svg"),
             Self::Settings => include_image!("../icons/sliders-horizontal.svg"),
             Self::Mods => include_image!("../icons/blocks.svg"),
+            Self::Loader => include_image!("../icons/puzzle.svg"),
             Self::Problem => include_image!("../icons/triangle-alert.svg"),
             Self::Good => include_image!("../icons/circle-check.svg"),
             Self::Search => include_image!("../icons/search.svg"),

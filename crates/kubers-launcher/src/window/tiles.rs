@@ -120,7 +120,8 @@ pub(super) fn inside<R>(ui: &mut Ui, rect: Rect, content: impl FnOnce(&mut Ui) -
 
 /// Lays a card into a place, that is lit when it can be clicked.
 pub(super) fn card(ui: &Ui, rect: Rect, response: Option<&Response>) {
-    let is_lit = response.is_some_and(|response| response.hovered() || response.has_focus());
+    let is_lit =
+        response.is_some_and(|response| response.contains_pointer() || response.has_focus());
     let fill = if is_lit { style::RAISED } else { style::PANEL };
     ui.painter().rect_filled(rect, 12.0, fill);
     outline(ui, rect, is_lit);

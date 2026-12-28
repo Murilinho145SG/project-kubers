@@ -6,9 +6,11 @@ mod hero;
 mod instance;
 mod library;
 mod menu;
+mod mod_page;
 mod new;
 mod notice;
 mod splash;
+mod text;
 mod tiles;
 
 use std::path::{Path, PathBuf};
@@ -34,10 +36,21 @@ const RECENT: usize = 3;
 
 enum Screen {
     Library,
-    Instance(instance::Page),
+    Instance(Box<instance::Page>),
+    Mod(Box<mod_page::Page>),
     Discover,
     Accounts,
     New(new::Page),
+}
+
+impl Screen {
+    /// The screen of the menu that led here.
+    fn root(&self) -> &Self {
+        match self {
+            Self::Mod(page) => page.from().root(),
+            screen => screen,
+        }
+    }
 }
 
 /// What is told over the screen until the player has read it.
@@ -115,7 +128,8 @@ impl Window {
                     self.screen = Screen::Accounts;
                     self.accounts(ui);
                 }
-                Screen::Instance(page) => self.instance(ui, page),
+                Screen::Instance(page) => self.instance(ui, *page),
+                Screen::Mod(page) => self.mod_page(ui, *page),
                 Screen::New(page) => self.new_instance(ui, page),
             }
         });

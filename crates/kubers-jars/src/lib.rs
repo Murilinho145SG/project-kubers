@@ -2,12 +2,12 @@
 //! and turns the manifests in them into [`Mod`]s. Also finds which mod
 //! holds a class.
 
+mod about;
 mod archive;
 mod classes;
 mod fabric;
 mod manifest;
 mod neoforge;
-mod picture;
 mod unpack;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,8 +54,8 @@ enum Jar {
     Unreadable(UnreadableJar),
 }
 
+pub use about::{About, about, icon, logo};
 pub use classes::find_holders;
-pub use picture::picture;
 pub use unpack::{UnpackError, unpack};
 
 /// Finds the loaders that a folder's mods are made for, the one that most

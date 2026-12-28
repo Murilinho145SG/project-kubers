@@ -14,10 +14,10 @@ use kubers_accounts::Accounts;
 use kubers_core::{Help, Language, Loader, Site};
 use kubers_files::data_folder;
 use kubers_launcher::{
-    Account, Answer, Backend, ByHand, Found, Instance, Job, ModFile, Other, Picture, Version,
+    About, Account, Answer, Backend, ByHand, Found, Instance, Job, ModFile, Other, Picture, Version,
 };
 use kubers_library::Library;
-use kubers_market::{Market, Target};
+use kubers_market::{Market, Project, Target};
 use kubers_minecraft::Minecraft;
 use kubers_net::Net;
 
@@ -78,16 +78,26 @@ impl Desk {
 
     fn find(&self, site: Site, text: &str, target: &Target, skip: usize) -> Answer<Vec<Found>> {
         let found = self.market.search(site, text, target, skip).map_err(fail)?;
-        let found = found.into_iter().map(|project| Found {
-            site,
-            id: project.id,
-            name: project.name,
-            author: project.author,
-            about: project.about,
-            page: project.page,
-            icon: project.icon,
-        });
-        Ok(found.collect())
+        Ok(found.into_iter().map(offer).collect())
+    }
+
+    fn read_page(&self, site: Site, id: &str) -> Answer<About> {
+        let about = self.market.about(site, id).map_err(fail)?;
+        Ok(About {
+            found: offer(about.project),
+            minecraft: about.minecraft,
+            downloads: about.downloads,
+            text: about.text,
+        })
+    }
+
+    /// Gives the page of the mod that a file is of.
+    fn find_page(&self, file: &Path) -> Answer<Option<About>> {
+        let bytes = fs::read(file).map_err(fail)?;
+        let known = self.market.identify(&bytes).map_err(fail)?;
+        known
+            .map(|(site, id)| self.read_page(site, &id))
+            .transpose()
     }
 }
 
@@ -220,14 +230,30 @@ impl Backend for Desk {
         self.find(site, text, &self.target(folder)?, skip)
     }
 
+    fn about(&self, site: Site, id: &str) -> Answer<About> {
+        self.read_page(site, id)
+    }
+
+    fn about_file(&self, file: &Path) -> Answer<Option<About>> {
+        self.find_page(file)
+    }
+
     fn install(&self, folder: &Path, site: Site, id: &str, job: &Job) -> Answer<Vec<ByHand>> {
         self.install_mod(folder, site, id, job)
     }
 
     fn picture(&self, picture: &Picture) -> Option<Vec<u8>> {
         match picture {
-            Picture::Online(url) => self.net.bytes(url, &[]).ok(),
-            Picture::Mod(jar) => kubers_jars::picture(jar),
+            Picture::Online(url) | Picture::Large(url) => self.net.bytes(url, &[]).ok(),
+            Picture::Mod(jar) => {
+                // Without an icon of its own, players know it by the site's.
+                let online = || {
+                    let about = self.find_page(jar).ok()??;
+                    self.net.bytes(&about.found.icon?, &[]).ok()
+                };
+                let own = kubers_jars::icon(jar);
+                own.or_else(online).or_else(|| kubers_jars::logo(jar))
+            }
             Picture::Taken(game) => {
                 let taken = fs::read_dir(game.join("screenshots")).ok()?;
                 let taken = taken.filter_map(|entry| Some(entry.ok()?.path()));
@@ -239,12 +265,35 @@ impl Backend for Desk {
     }
 }
 
+fn offer(project: Project) -> Found {
+    Found {
+        site: project.site,
+        id: project.id,
+        name: project.name,
+        author: project.author,
+        about: project.about,
+        page: project.page,
+        icon: project.icon,
+        loaders: project.loaders,
+    }
+}
+
 fn describe(instance: kubers_library::Instance) -> Instance {
     let mods = instance.mods().unwrap_or_default();
     let game = instance.game();
+    let mut loaders = Vec::new();
+    if mods.iter().any(|each| each.is_on) {
+        let needed = kubers_jars::needed_loaders(&game.join("mods"));
+        // Without them the window only tells less.
+        loaders.extend(needed.unwrap_or_default().iter().map(Loader::to_string));
+        if mods.iter().any(|each| each.is_on && is_own(&each.name)) {
+            loaders.push("kubers".into());
+        }
+    }
     let about = instance.about;
     Instance {
         game,
+        loaders,
         help: help(&about.minecraft),
         minecraft: about.minecraft,
         mods: mods.iter().filter(|each| each.is_on).count(),
@@ -253,4 +302,11 @@ fn describe(instance: kubers_library::Instance) -> Instance {
         played: about.played / 60,
         folder: instance.folder,
     }
+}
+
+/// Whether a file is a mod made for kubers.
+fn is_own(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|kind| kind == "krs")
 }
