@@ -167,6 +167,24 @@ impl Library {
         self.build(name, minecraft, |own| copy_folder(game, own))
     }
 
+    /// Makes another instance just like one, with its worlds and settings. It
+    /// was never played.
+    ///
+    /// # Errors
+    ///
+    /// Fails like [`Library::copy`].
+    pub fn duplicate(&self, instance: &Instance, name: &str) -> Result<Instance, LibraryError> {
+        let mut copy = self.copy(&instance.game(), name, &instance.about.minecraft)?;
+        copy.about = About {
+            name: copy.about.name,
+            played: 0,
+            opened: 0,
+            ..instance.about.clone()
+        };
+        copy.save()?;
+        Ok(copy)
+    }
+
     /// Makes an instance whose game's folder is filled by `fill`. That is
     /// there already, and empty.
     ///
@@ -282,6 +300,20 @@ mod tests {
 
         library.remove(&first.folder).unwrap();
         assert_eq!(library.list().unwrap(), [second]);
+    }
+
+    #[test]
+    fn a_duplicate_has_all_but_the_time_that_was_played() {
+        let folder = tempfile::tempdir().unwrap();
+        let library = Library::new(folder.path().to_owned());
+        let mut first = library.create("One", "26.1.2").unwrap();
+        fs::write(first.game().join("options.txt"), "fov:1").unwrap();
+        first.about.memory = 8192;
+        first.note_played(Duration::from_secs(90)).unwrap();
+        let second = library.duplicate(&first, "Two").unwrap();
+        assert!(second.game().join("options.txt").is_file());
+        assert_eq!((second.about.memory, second.about.played), (8192, 0));
+        assert_eq!(library.open(&second.folder).unwrap().about.name, "Two");
     }
 
     #[test]
