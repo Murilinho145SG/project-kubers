@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-use std::{fs, io, thread};
+use std::{env, fs, io, thread};
 
 use kubers_core::Language;
 use kubers_launcher::{Answer, Failure, Job, Stage};
@@ -15,6 +15,8 @@ use super::{Desk, fail};
 /// What the game writes while it runs, in the instance's folder.
 const LOG: &str = "kubers.log";
 const REPORT: &str = "kubers-report.txt";
+/// Tells the game which system to make its window with.
+const DRIVER: &str = "SDL_VIDEO_DRIVER";
 /// How often to look whether the game has been closed.
 const LOOK_AGAIN: Duration = Duration::from_millis(200);
 /// How much of the log to show when nothing else tells what happened.
@@ -57,12 +59,17 @@ impl Desk {
             Language::English => "en",
             Language::Portuguese => "pt",
         };
+        let desktop = env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
         let mut child = Command::new(&self.kubers)
             .args(["run", "--lang", language, "--report"])
             .arg(&report)
             .arg("--")
             .args(start.command(&player, &game, instance.about.memory))
             .current_dir(&game)
+            .envs(window_system(
+                |name| env::var_os(name).is_some_and(|set| !set.is_empty()),
+                &desktop,
+            ))
             .stdin(Stdio::null())
             // To a file, so that the game goes on when the launcher is closed.
             .stderr(log.try_clone().map_err(fail)?)
@@ -94,9 +101,44 @@ impl Desk {
     }
 }
 
+/// Has the game's window get a bar with its name and buttons.
+///
+/// On Wayland, GNOME leaves that to programs. The game leaves it to a library
+/// whose usual plugin, with GTK, refuses to work in Java: that never runs a
+/// program in the thread that it was started in. By way of X11 GNOME makes the
+/// bar itself.
+fn window_system(
+    is_set: impl Fn(&str) -> bool,
+    desktop: &str,
+) -> Option<(&'static str, &'static str)> {
+    let is_bare = desktop.split(':').any(|name| name == "GNOME")
+        && is_set("WAYLAND_DISPLAY")
+        && is_set("DISPLAY");
+    let is_chosen = is_set(DRIVER) || is_set("SDL_VIDEODRIVER");
+    (is_bare && !is_chosen).then_some((DRIVER, "x11"))
+}
+
 fn last_lines(log: &Path) -> String {
     let log = fs::read(log).unwrap_or_default();
     let log = String::from_utf8_lossy(&log);
     let lines: Vec<&str> = log.lines().collect();
     lines[lines.len().saturating_sub(LAST_LINES)..].join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_game_that_would_have_no_bar_goes_by_way_of_x11() {
+        let with = |set: &[&str], desktop: &str| {
+            window_system(|name| set.contains(&name), desktop).is_some()
+        };
+        let both = ["WAYLAND_DISPLAY", "DISPLAY"];
+        assert!(with(&both, "ubuntu:GNOME"));
+        assert!(!with(&both, "KDE"));
+        assert!(!with(&["WAYLAND_DISPLAY"], "GNOME"));
+        assert!(!with(&["DISPLAY"], "GNOME"));
+        assert!(!with(&["WAYLAND_DISPLAY", "DISPLAY", DRIVER], "GNOME"));
+    }
 }
