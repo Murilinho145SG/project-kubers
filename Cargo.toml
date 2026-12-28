@@ -50,6 +50,7 @@ kubers-look = { path = "crates/kubers-look" }
 kubers-manifest = { path = "crates/kubers-manifest" }
 kubers-mod-macros = { path = "crates/kubers-mod-macros" }
 kubers-neoforge = { path = "crates/kubers-neoforge" }
+kubers-net = { path = "crates/kubers-net" }
 kubers-report = { path = "crates/kubers-report" }
 kubers-resolve = { path = "crates/kubers-resolve" }
 kubers-screen = { path = "crates/kubers-screen" }
