@@ -1,0 +1,75 @@
+# The .deb, .rpm and Arch packages. packaging/linux/package.sh runs nfpm from
+# the root of the repository, to which the paths here belong.
+name: kubers
+arch: ${KUBERS_ARCH}
+platform: linux
+version: ${KUBERS_VERSION}
+release: 1
+section: games
+priority: optional
+maintainer: kubers <https://github.com/kubersmc/project-kubers/issues>
+description: |
+  Launcher and mod loader for Minecraft: Java Edition.
+  Loads Fabric and NeoForge mods, both in one game too, and says in plain
+  words what is wrong when they do not work.
+vendor: kubers
+homepage: https://github.com/kubersmc/project-kubers
+license: LGPL-2.1-or-later
+
+contents:
+  - src: target/release/kubers
+    dst: /usr/bin/kubers
+    file_info:
+      mode: 0755
+  - src: packaging/linux/kubers.desktop
+    dst: /usr/share/applications/kubers.desktop
+  - src: packaging/linux/kubers.png
+    dst: /usr/share/icons/hicolor/512x512/apps/kubers.png
+  - src: LICENSE
+    dst: /usr/share/licenses/kubers/LICENSE
+  - src: vendor/README.md
+    dst: /usr/share/licenses/kubers/THIRD-PARTY.md
+  # Tells kubers-update what installs the next version.
+  - src: target/install-kind
+    dst: /usr/lib/kubers/install-kind
+
+# kubers opens these by name when it starts, so no tool finds them in it.
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - libegl1
+      - libgl1
+      - libwayland-client0
+      - libwayland-egl1
+      - libx11-6
+      - libx11-xcb1
+      - libxcursor1
+      - libxi6
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+  # By file, for Fedora and openSUSE name the packages differently.
+  rpm:
+    depends:
+      - libEGL.so.1()(64bit)
+      - libGL.so.1()(64bit)
+      - libwayland-client.so.0()(64bit)
+      - libwayland-egl.so.1()(64bit)
+      - libX11.so.6()(64bit)
+      - libX11-xcb.so.1()(64bit)
+      - libXcursor.so.1()(64bit)
+      - libXi.so.6()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - libxkbcommon-x11.so.0()(64bit)
+  archlinux:
+    depends:
+      - libglvnd
+      - libx11
+      - libxcursor
+      - libxi
+      - libxkbcommon
+      - libxkbcommon-x11
+      - wayland
+
+rpm:
+  group: Amusements/Games

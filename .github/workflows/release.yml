@@ -1,0 +1,219 @@
+# Builds kubers for Linux, Windows and macOS when a version's tag is pushed, and
+# leaves the packages with their checksums in a draft of a release:
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#   packaging/sign-release.sh v0.1.0
+#
+# Every kubers believes only checksums that were signed with its release key,
+# which is not on GitHub: the script signs them on the maintainer's computer
+# and publishes the draft. kubers-update looks for files by the ends of their
+# names, so these must stay as they are.
+#
+# Started by hand, or by a change to the packaging, it builds everything and
+# publishes nothing.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/release.yml", "packaging/**"]
+
+# Builds run other people's code, so they can only read.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Finding mods on CurseForge needs a key. Without one, that alone is missing.
+  # Only releases get it, for anyone can download what the other builds make.
+  KUBERS_CURSEFORGE_KEY: ${{ github.event_name == 'push' && secrets.KUBERS_CURSEFORGE_KEY || '' }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "the tag is $GITHUB_REF_NAME, but Cargo.toml says $version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Ubuntu there is, for kubers to run on older systems too.
+        include:
+          - { arch: x86_64, runner: ubuntu-22.04 }
+          - { arch: aarch64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Parts of kubers are written in Java.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: 25
+      # What packs kubers must not change by itself: one version of each, checked.
+      - name: Get the tools
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          case "$ARCH" in
+            x86_64)
+              nfpm=x86_64
+              nfpm_sum=2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7
+              tool_sum=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+              runtime_sum=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d ;;
+            aarch64)
+              nfpm=arm64
+              nfpm_sum=d4eee71839e92c68cbd3b101640bad32d2856fc551acae0635be9118e48c9d9c
+              tool_sum=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
+              runtime_sum=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 ;;
+          esac
+          tools="$RUNNER_TEMP/tools"
+          mkdir -p "$tools"
+          fetch() {
+            curl -fsSLo "$tools/$3" "https://github.com/$1"
+            echo "$2  $tools/$3" | sha256sum -c -
+          }
+          fetch "goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_$nfpm.tar.gz" "$nfpm_sum" nfpm.tar.gz
+          fetch "AppImage/appimagetool/releases/download/1.9.1/appimagetool-$ARCH.AppImage" "$tool_sum" appimagetool
+          fetch "AppImage/type2-runtime/releases/download/20251108/runtime-$ARCH" "$runtime_sum" runtime
+          tar -xzf "$tools/nfpm.tar.gz" -C "$tools" nfpm
+          chmod +x "$tools/appimagetool"
+          echo "$tools" >> "$GITHUB_PATH"
+          echo "APPIMAGE_RUNTIME=$tools/runtime" >> "$GITHUB_ENV"
+      - run: cargo build --release --locked -p kubers
+      - run: packaging/linux/package.sh "${{ needs.version.outputs.version }}"
+      - name: Install the package and start it
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ./dist/*.deb
+          kubers --version
+          test "$(cat /usr/lib/kubers/install-kind)" = deb
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/*
+
+  windows:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: windows-2022, java: 25 }
+          # Temurin has no newer one for this processor.
+          - { arch: arm64, runner: windows-11-arm, java: 21 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Get the tools
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6")) { choco install innosetup -y --no-progress }
+          if (-not (Test-Path "$env:ProgramFiles\LLVM")) { choco install llvm -y --no-progress }
+          $zip = "$env:RUNNER_TEMP\wix.zip"
+          Invoke-WebRequest https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip -OutFile $zip
+          $sum = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($sum -ne "6AC824E1642D6F7277D0ED7EA09411A508F6116BA6FAE0AA5F2C7DAA2FF43D31") { throw "WiX is not the one expected: $sum" }
+          Expand-Archive $zip "$env:RUNNER_TEMP\wix"
+          "WIX_TOOLS=$env:RUNNER_TEMP\wix" | Out-File $env:GITHUB_ENV -Append
+          # What encrypts connections is built from source.
+          "AWS_LC_SYS_PREBUILT_NASM=1" | Out-File $env:GITHUB_ENV -Append
+          "$env:ProgramFiles\LLVM\bin" | Out-File $env:GITHUB_PATH -Append
+      - run: cargo build --release --locked -p kubers
+        env:
+          # So that nobody needs Visual C++'s own installer.
+          RUSTFLAGS: -C target-feature=+crt-static
+      - shell: pwsh
+        run: packaging\windows\package.ps1 "${{ needs.version.outputs.version }}" "${{ matrix.arch }}"
+      - name: Install both and start them
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist\*-setup.exe).FullName
+          Start-Process -Wait $setup "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          $own = "$env:LOCALAPPDATA\Programs\kubers"
+          & "$own\kubers.exe" --version
+          if ((Get-Content "$own\install-kind") -ne "setup") { throw "the installer left no mark" }
+          $msi = (Get-ChildItem dist\*.msi).FullName
+          $done = Start-Process -Wait -PassThru msiexec "/i `"$msi`" /qn"
+          if ($done.ExitCode -ne 0) { throw "msiexec ended with $($done.ExitCode)" }
+          & "$env:ProgramFiles\kubers\kubers.exe" --version
+          if ((Get-Content "$env:ProgramFiles\kubers\install-kind") -ne "msi") { throw "the .msi left no mark" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-${{ matrix.arch }}
+          path: dist/*
+
+  macos:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: aarch64, runner: macos-15 }
+          - { arch: x86_64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    env:
+      # As Info.plist says.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: 25
+      - run: cargo build --release --locked -p kubers
+      - run: packaging/macos/package.sh "${{ needs.version.outputs.version }}"
+      - name: Install the package and start it
+        run: |
+          sudo installer -pkg dist/*.pkg -target /
+          /Applications/kubers.app/Contents/MacOS/kubers --version
+          codesign --verify --strict /Applications/kubers.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-${{ matrix.arch }}
+          path: dist/*
+
+  draft:
+    needs: [version, linux, windows, macos]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Leave a draft, for packaging/sign-release.sh to publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum -- * > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --draft --generate-notes --title "kubers ${GITHUB_REF_NAME#v}" -- *

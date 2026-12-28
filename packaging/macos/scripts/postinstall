@@ -1,0 +1,6 @@
+#!/bin/sh
+# The installer leaves the app to the administrator. It is given to whoever
+# sits at the computer, so that kubers can bring itself up to date.
+owner=$(stat -f %Su /dev/console)
+[ "$owner" = root ] || chown -R "$owner" "$2/kubers.app"
+exit 0

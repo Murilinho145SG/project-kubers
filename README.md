@@ -1,7 +1,7 @@
 <h1 align="center"><img src="docs/images/banner.jpg" alt="kubers: the Minecraft mod loader that runs Fabric and NeoForge mods together"></h1>
 
 <p align="center">
-  <a href="https://github.com/Murilinho145SG/project-kubers/actions/workflows/check.yml"><img src="https://github.com/Murilinho145SG/project-kubers/actions/workflows/check.yml/badge.svg" alt="Check"></a>
+  <a href="https://github.com/kubersmc/project-kubers/actions/workflows/check.yml"><img src="https://github.com/kubersmc/project-kubers/actions/workflows/check.yml/badge.svg" alt="Check"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-LGPL--2.1--or--later-blue" alt="License: LGPL-2.1-or-later"></a>
   <a href="https://discord.gg/HFmm7XczdH"><img src="https://img.shields.io/badge/Discord-Project%20Kubers-5865F2?logo=discord&logoColor=white" alt="Discord: Project Kubers"></a>
 </p>
@@ -55,16 +55,33 @@ This is a real crash, and what kubers says about it:
 
 ## Getting started
 
-There is nothing to download yet, so kubers has to be built. That needs
-[Rust](https://rustup.rs) and a JDK, 21 or newer:
+Get kubers from its [newest release](https://github.com/kubersmc/project-kubers/releases/latest).
+Files with `arm64` or `aarch64` in their names are for ARM processors, as in Macs since 2020.
+Most other computers need `x86_64` or `amd64`.
+
+| System                | File                                                             |
+| --------------------- | ---------------------------------------------------------------- |
+| Windows               | `-setup.exe`, or `.msi` to install it for all users               |
+| macOS                 | `.pkg`, or `.dmg` to drag it to the applications                  |
+| Debian, Ubuntu, Mint  | `.deb`                                                           |
+| Fedora, openSUSE      | `.rpm`                                                           |
+| Arch, Manjaro         | `.pkg.tar.zst`                                                   |
+| Any Linux             | `.AppImage`, which runs as it is once it may be executed          |
+
+On any Linux, this installs it for you alone, without an administrator:
 
 ```sh
-git clone https://github.com/Murilinho145SG/project-kubers.git
-cd project-kubers
-cargo build --release
+curl -fsSL https://raw.githubusercontent.com/kubersmc/project-kubers/main/packaging/linux/install.sh | sh
 ```
 
-The program is then `target/release/kubers`. Open it:
+Windows and macOS warn about programs whose author has not paid them for a certificate, and
+kubers has none. On Windows, press *More info*, then *Run anyway*. On macOS, allow it in *System
+Settings*, *Privacy & Security*.
+
+kubers keeps itself up to date: it looks for a new version when it opens, and installs only
+what was signed with its release key.
+
+Open it, and:
 
 ![kubers' launcher, with the last played instance on top and all others below.](docs/images/launcher.png)
 
@@ -94,6 +111,18 @@ game with another program, that command is `/path/to/kubers run --`.
 
 An instance that has a loader installed keeps it. kubers then checks its mods,
 explains its crashes and, with NeoForge, makes it load faster.
+
+### Building it
+
+That needs [Rust](https://rustup.rs) and a JDK, 21 or newer:
+
+```sh
+git clone https://github.com/kubersmc/project-kubers.git
+cd project-kubers
+cargo build --release
+```
+
+The program is then `target/release/kubers`. It does not update itself.
 
 ## What works
 
@@ -337,7 +366,7 @@ badly, to tell which mods work, or for news of the next release.
 known about the loaders, and what has to pass before a commit.
 
 When a mod does not work, open an
-[issue](https://github.com/Murilinho145SG/project-kubers/issues) with the versions of
+[issue](https://github.com/kubersmc/project-kubers/issues) with the versions of
 Minecraft and of the mod, what kubers said, and `logs/latest.log` or the crash
 report.
 

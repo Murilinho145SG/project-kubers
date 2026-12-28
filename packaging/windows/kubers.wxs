@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The .msi, for all users of a computer and for those who look after many.
+     packaging/windows/package.ps1 builds it. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="kubers" Language="1033" Version="$(var.Version)" Manufacturer="kubers"
+           UpgradeCode="48888F28-2076-45DE-AE1E-D04CCC9C0E2A">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+             Description="Launcher and mod loader for Minecraft: Java Edition" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of kubers is installed already." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="kubers.ico" SourceFile="packaging\windows\kubers.ico" />
+    <Property Id="ARPPRODUCTICON" Value="kubers.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/kubersmc/project-kubers" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="kubers" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <ComponentGroup Id="Files" Directory="INSTALLFOLDER">
+      <Component Win64="yes">
+        <File Id="Program" Source="target\windows\kubers.exe" KeyPath="yes" />
+      </Component>
+      <Component Win64="yes">
+        <File Id="Windowless" Source="target\windows\kubersw.exe" KeyPath="yes" />
+      </Component>
+      <Component Win64="yes">
+        <File Source="target\windows\LICENSE.txt" KeyPath="yes" />
+      </Component>
+      <Component Win64="yes">
+        <File Source="target\windows\THIRD-PARTY.md" KeyPath="yes" />
+      </Component>
+      <Component Win64="yes">
+        <File Id="Kind" Name="install-kind" Source="target\msi-kind" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+    <Component Id="Shortcut" Directory="ProgramMenuFolder" Guid="133B6646-F0CC-4070-A102-9880DF514A7F" Win64="yes">
+      <Shortcut Id="StartMenu" Name="kubers" Target="[#Windowless]" WorkingDirectory="INSTALLFOLDER"
+                Icon="kubers.ico" Description="Launcher and mod loader for Minecraft" />
+      <RegistryValue Root="HKCU" Key="Software\kubers" Name="installed" Type="integer" Value="1"
+                     KeyPath="yes" />
+    </Component>
+    <Feature Id="All">
+      <ComponentGroupRef Id="Files" />
+      <ComponentRef Id="Shortcut" />
+    </Feature>
+
+    <!-- kubers asks for this when it brings itself up to date. -->
+    <Property Id="KUBERS_RESTART" Secure="yes" />
+    <CustomAction Id="Restart" FileKey="Windowless" ExeCommand="" Return="asyncNoWait" Impersonate="yes" />
+    <InstallExecuteSequence>
+      <Custom Action="Restart" After="InstallFinalize">KUBERS_RESTART = "1" AND NOT REMOVE</Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

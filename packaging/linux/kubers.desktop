@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=kubers
+GenericName=Minecraft launcher
+GenericName[pt_BR]=Launcher de Minecraft
+Comment=Launcher and mod loader for Minecraft: Java Edition
+Comment[pt_BR]=Launcher e carregador de mods para Minecraft: Java Edition
+Exec=kubers
+TryExec=kubers
+Icon=kubers
+Terminal=false
+Categories=Game;
+Keywords=Minecraft;mods;modpack;NeoForge;Fabric;
+StartupWMClass=kubers
