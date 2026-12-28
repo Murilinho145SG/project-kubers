@@ -481,6 +481,8 @@ click. So players download one file:
   share. An instance is a folder with `kubers.json` and the game in `game`.
 - Playing is `kubers run`, as for any launcher, writing to `kubers.log` in the instance.
   The game goes on when the launcher is closed.
+- The launcher gets the port of Fabric's API by itself once an instance has mods of both
+  kinds, when a mod is added and before playing (`bring_port`).
 - On Linux, closing the window leaves kubers in the system's bar (`tray.rs`), if there
   is one. On Wayland no program can hide its window or bring it to the front, so `stay.rs`
   closes it and shows the same `Window` in another. It comes back by itself when a game
