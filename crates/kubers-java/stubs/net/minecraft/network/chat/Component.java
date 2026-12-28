@@ -13,6 +13,10 @@ public interface Component extends FormattedText {
         return null;
     }
 
+    static MutableComponent translatableWithFallback(String key, String fallback) {
+        return null;
+    }
+
     default String getString() {
         return null;
     }

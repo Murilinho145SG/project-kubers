@@ -1,5 +1,6 @@
 package net.minecraft.client.gui.components;
 
+import net.minecraft.client.gui.ActiveTextCollector;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.network.chat.Component;
@@ -10,6 +11,8 @@ public abstract class AbstractButton extends AbstractWidget {
     }
 
     public abstract void onPress(InputWithModifiers input);
+
+    protected void extractDefaultLabel(ActiveTextCollector texts) {}
 
     protected final void extractDefaultSprite(GuiGraphicsExtractor graphics) {}
 
