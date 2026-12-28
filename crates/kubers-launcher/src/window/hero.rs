@@ -5,6 +5,7 @@ use std::path::Path;
 
 use eframe::egui::{Button, Color32, Rect, Sense, Sides, Stroke, Ui, Vec2, pos2, vec2};
 use kubers_look::icon::Icon;
+use kubers_look::tip::Tip;
 use kubers_look::{show, stack, style};
 
 use super::tiles::inside;
@@ -141,7 +142,10 @@ impl Window {
         }
         let (rect, _) = ui.allocate_exact_size(vec2(250.0, PLAY.y), Sense::hover());
         ui.painter().rect_filled(rect, 8.0, style::RAISED);
-        let (done, _) = rect.split_left_right_at_fraction(job.progress.part().clamp(0.0, 1.0));
+        let id = ui.scope_id().with("part");
+        let part = job.progress.part().clamp(0.0, 1.0);
+        let part = ui.ctx().animate_value_with_time(id, part, 0.3);
+        let (done, _) = rect.split_left_right_at_fraction(part);
         ui.painter()
             .with_clip_rect(done)
             .rect_filled(rect, 8.0, style::DEEP);
@@ -151,7 +155,7 @@ impl Window {
         });
         let button = Button::image(Icon::Close.image(18.0, style::SOFT)).frame(false);
         let stop = ui.add_enabled_ui(can_stop, |ui| ui.put(stop, button)).inner;
-        if stop.on_hover_text(labels.cancel).clicked() {
+        if stop.tip(labels.cancel).clicked() {
             job.progress.cancel();
         }
     }

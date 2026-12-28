@@ -6,6 +6,7 @@ mod failures;
 mod mods;
 mod packs;
 mod play;
+mod skins;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -17,7 +18,7 @@ use kubers_core::{Help, Language, Loader, Site};
 use kubers_files::data_folder;
 use kubers_launcher::{
     About, Account, Answer, Backend, ByHand, Found, Instance, Job, ModFile, Other, Picture, Search,
-    Version,
+    Skin, Version,
 };
 use kubers_library::Library;
 use kubers_market::{Market, Project};
@@ -38,6 +39,8 @@ struct Desk {
     kubers: PathBuf,
     /// Whoever holds the file's path may change it.
     accounts: Mutex<PathBuf>,
+    /// The same, for the folder of the skins.
+    skins: Mutex<PathBuf>,
     library: Library,
     minecraft: Minecraft,
     market: Market,
@@ -55,6 +58,7 @@ pub(crate) fn open(language: Language) -> anyhow::Result<()> {
         folder: folder.clone(),
         kubers: env::current_exe().context("cannot find kubers' own program")?,
         accounts: Mutex::new(folder.join("accounts.json")),
+        skins: Mutex::new(folder.join("skins")),
         library: Library::new(folder.join("instances")),
         minecraft: Minecraft::new(folder.clone(), net.clone()),
         market: Market::new(net.clone(), curseforge_key()),
@@ -106,15 +110,46 @@ impl Desk {
 
 impl Backend for Desk {
     fn accounts(&self) -> Answer<Vec<Account>> {
-        self.with_accounts(|accounts| {
+        let mut accounts: Vec<Account> = self.with_accounts(|accounts| {
             let used = accounts.used().map(|account| account.uuid.clone());
             let all = accounts.all().iter().map(|account| Account {
                 id: account.uuid.clone(),
                 name: account.name.clone(),
                 is_used: used.as_ref() == Some(&account.uuid),
+                skin: None,
             });
             Ok(all.collect())
+        })?;
+        self.with_skins(|skins| {
+            for account in &mut accounts {
+                account.skin = skins.worn(&account.id).map(|skin| skin.id.clone());
+            }
+            Ok(accounts)
         })
+    }
+
+    fn skins(&self) -> Answer<Vec<Skin>> {
+        self.list_skins()
+    }
+
+    fn add_skins(&self, files: &[PathBuf]) -> Answer<()> {
+        self.add_skin_files(files)
+    }
+
+    fn add_skin_of(&self, player: &str) -> Answer<()> {
+        self.copy_skin_of(player)
+    }
+
+    fn change_skin(&self, id: &str, name: &str, is_slim: bool) -> Answer<()> {
+        self.with_skins(|skins| skins.change(id, name, is_slim))
+    }
+
+    fn remove_skin(&self, id: &str) -> Answer<()> {
+        self.with_skins(|skins| skins.remove(id))
+    }
+
+    fn wear(&self, id: Option<&str>) -> Answer<()> {
+        self.wear_skin(id)
     }
 
     fn add_account(&self, name: &str) -> Answer<()> {
@@ -191,6 +226,18 @@ impl Backend for Desk {
         instance.save().map_err(fail)
     }
 
+    fn lock(&self, folder: &Path, is_locked: bool) -> Answer<()> {
+        let mut instance = self.library.open(folder).map_err(fail)?;
+        instance.about.is_locked = is_locked;
+        instance.save().map_err(fail)
+    }
+
+    fn duplicate(&self, folder: &Path, name: &str) -> Answer<()> {
+        let instance = self.library.open(folder).map_err(fail)?;
+        self.library.duplicate(&instance, name).map_err(fail)?;
+        Ok(())
+    }
+
     fn remove(&self, folder: &Path) -> Answer<()> {
         self.library.remove(folder).map_err(fail)
     }
@@ -200,12 +247,12 @@ impl Backend for Desk {
     }
 
     fn switch_mod(&self, folder: &Path, file: &str, is_on: bool) -> Answer<()> {
-        let instance = self.library.open(folder).map_err(fail)?;
+        let instance = self.unlocked(folder)?;
         instance.switch_mod(file, is_on).map_err(fail)
     }
 
     fn remove_mod(&self, folder: &Path, file: &str) -> Answer<()> {
-        let instance = self.library.open(folder).map_err(fail)?;
+        let instance = self.unlocked(folder)?;
         instance.remove_mod(file).map_err(fail)
     }
 
@@ -317,6 +364,7 @@ fn describe(instance: kubers_library::Instance) -> Instance {
         name: about.name,
         memory: about.memory,
         played: about.played / 60,
+        is_locked: about.is_locked,
         folder: instance.folder,
     }
 }

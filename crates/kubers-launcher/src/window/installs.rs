@@ -6,6 +6,7 @@ use eframe::egui::{ProgressBar, Ui};
 use kubers_core::{Kind, Site};
 use kubers_look::icon::Icon;
 use kubers_look::style;
+use kubers_look::tip::Tip;
 
 use super::by_hand::Downloads;
 use super::{Notice, Screen, Window, new};
@@ -42,7 +43,7 @@ impl Window {
         } else {
             self.words.pack_is_ready(&done.name)
         };
-        self.news = Some((news, true));
+        self.news.good(news);
     }
 
     /// Takes in what was installed. Tells whether something still is.
@@ -85,7 +86,7 @@ impl Window {
         let button = style::main_action(Icon::Download, labels.install);
         if folder.is_none() && !is_pack {
             if ui.add(button).clicked() {
-                self.screen = Screen::New(new::Page::default());
+                self.go(Screen::New(new::Page::default()));
             }
             return;
         }
@@ -96,10 +97,12 @@ impl Window {
             let stop = style::action(Icon::Close, "");
             let can_stop = !progress.is_cancelled();
             let stop = ui.add_enabled(can_stop, stop);
-            if stop.on_hover_text(labels.cancel).clicked() {
+            if stop.tip(labels.cancel).clicked() {
                 progress.cancel();
             }
-            let bar = ProgressBar::new(progress.part()).show_percentage();
+            let id = ui.scope_id().with("part");
+            let part = ui.ctx().animate_value_with_time(id, progress.part(), 0.3);
+            let bar = ProgressBar::new(part).show_percentage();
             ui.add(bar.desired_width(96.0).fill(style::DEEP));
             return;
         }
@@ -111,7 +114,12 @@ impl Window {
             return;
         }
         // Until it is known, a click might install it twice.
-        if ui.add_enabled(has.is_some(), button).clicked() {
+        let is_locked = folder.is_some_and(|folder| self.is_locked(folder));
+        let button = ui.add_enabled(has.is_some() && !is_locked, button);
+        if is_locked {
+            button.tip(labels.locked_hint);
+        }
+        if button.clicked() {
             self.install(what, found);
         }
     }

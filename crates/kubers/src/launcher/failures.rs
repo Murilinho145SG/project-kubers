@@ -33,6 +33,9 @@ fn known(cause: &(dyn Error + 'static)) -> Option<Failure> {
             MarketError::BadFile(_) | MarketError::Gone(_) => None,
         };
     }
+    if let Some(kubers_skins::SkinError::NoSkin) = cause.downcast_ref() {
+        return Some(Failure::NoSkin);
+    }
     if let Some(kubers_minecraft::MinecraftError::Net(error)) = cause.downcast_ref() {
         return net(error);
     }

@@ -5,6 +5,7 @@ mod portuguese;
 
 use kubers_core::{Help, Language, Order, Topic};
 
+use crate::keys::Act;
 use crate::{Failure, Stage};
 
 /// The names of things, and what buttons do. They stand alone, never as part
@@ -20,6 +21,18 @@ pub(crate) struct Labels {
     pub(crate) library: &'static str,
     pub(crate) discover: &'static str,
     pub(crate) accounts: &'static str,
+    pub(crate) skins: &'static str,
+    pub(crate) usual_skin: &'static str,
+    pub(crate) slim_arms: &'static str,
+    pub(crate) widen_arms: &'static str,
+    pub(crate) wear: &'static str,
+    pub(crate) take_off: &'static str,
+    pub(crate) add_skin: &'static str,
+    pub(crate) player_name: &'static str,
+    pub(crate) copy_skin: &'static str,
+    pub(crate) skins_about: &'static str,
+    pub(crate) no_skins: &'static str,
+    pub(crate) no_skins_about: &'static str,
     pub(crate) no_account: &'static str,
     pub(crate) offline_account: &'static str,
     pub(crate) play: &'static str,
@@ -27,6 +40,23 @@ pub(crate) struct Labels {
     pub(crate) cancel: &'static str,
     pub(crate) close: &'static str,
     pub(crate) back: &'static str,
+    pub(crate) forward: &'static str,
+    pub(crate) keys: &'static str,
+    pub(crate) mouse_about: &'static str,
+    pub(crate) details: &'static str,
+    pub(crate) copy_link: &'static str,
+    pub(crate) locked: &'static str,
+    pub(crate) lock: &'static str,
+    pub(crate) lock_about: &'static str,
+    pub(crate) locked_hint: &'static str,
+    pub(crate) remove_about: &'static str,
+    pub(crate) unlock: &'static str,
+    pub(crate) locked_about: &'static str,
+    pub(crate) duplicate: &'static str,
+    pub(crate) turn_on: &'static str,
+    pub(crate) turn_off: &'static str,
+    pub(crate) no_such_mod: &'static str,
+    pub(crate) no_such_mod_about: &'static str,
     pub(crate) manage: &'static str,
     pub(crate) your_instances: &'static str,
     pub(crate) new_instance: &'static str,
@@ -127,6 +157,11 @@ pub(crate) trait Words: Sync {
     fn order(&self, order: Order) -> &'static str;
     fn played(&self, minutes: u64) -> String;
     fn has_problems(&self) -> &'static str;
+    /// Tells what some keys do.
+    fn act(&self, act: Act) -> &'static str;
+    /// Names a copy of an instance.
+    fn copy_of(&self, name: &str) -> String;
+    fn is_copied(&self, name: &str) -> String;
     fn stage(&self, stage: Stage) -> &'static str;
     /// Asks whether to remove an instance, saying what goes with it.
     fn confirm_removal(&self, name: &str) -> String;

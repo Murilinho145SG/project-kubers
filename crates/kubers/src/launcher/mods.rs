@@ -6,6 +6,7 @@ use std::path::Path;
 
 use kubers_core::{Help, Loader, ModFolder, Problem, Side, Site};
 use kubers_launcher::{Answer, ByHand, Failure, Job, ModFile, Stage, Told};
+use kubers_library::Instance;
 use kubers_market::Target;
 use kubers_net::Download;
 
@@ -88,6 +89,15 @@ impl Desk {
         Ok(Target { minecraft, loaders })
     }
 
+    /// Opens an instance whose mods the player may change.
+    pub(super) fn unlocked(&self, folder: &Path) -> Answer<Instance> {
+        let instance = self.library.open(folder).map_err(fail)?;
+        if instance.about.is_locked {
+            return Err(Failure::Locked);
+        }
+        Ok(instance)
+    }
+
     /// Installs a mod and what it needs, also what the others need beside it.
     pub(super) fn install_mod(
         &self,
@@ -96,13 +106,15 @@ impl Desk {
         id: &str,
         job: &Job,
     ) -> Answer<Vec<ByHand>> {
+        self.unlocked(folder)?;
         let mut by_hand = self.add_mod(folder, site, id, job)?;
         by_hand.extend(self.bring_port(folder, job)?);
         Ok(by_hand)
     }
 
     /// Gets the port of Fabric's API when that is missing: as soon as one mod
-    /// is for `NeoForge`, Fabric's own does not run any more.
+    /// is for `NeoForge`, Fabric's own does not run any more. Not even a locked
+    /// instance goes without.
     pub(super) fn bring_port(&self, folder: &Path, job: &Job) -> Answer<Vec<ByHand>> {
         let mods = kubers_instance::mods_folder(folder);
         // Where nothing can load the mods, the check says so.

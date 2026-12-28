@@ -7,6 +7,8 @@ use eframe::egui::{
 };
 use kubers_look::style;
 
+use super::motion::pulse;
+
 const GAP: f32 = 14.0;
 
 #[derive(Clone, Copy)]
@@ -120,19 +122,31 @@ pub(super) fn inside<R>(ui: &mut Ui, rect: Rect, content: impl FnOnce(&mut Ui) -
 
 /// Lays a card into a place, that is lit when it can be clicked.
 pub(super) fn card(ui: &Ui, rect: Rect, response: Option<&Response>) {
-    let is_lit =
-        response.is_some_and(|response| response.contains_pointer() || response.has_focus());
-    let fill = if is_lit { style::RAISED } else { style::PANEL };
+    let lit = response.map_or(0.0, light);
+    let fill = style::PANEL.lerp_to_gamma(style::RAISED, lit);
     ui.painter().rect_filled(rect, 12.0, fill);
-    outline(ui, rect, is_lit);
+    outline(ui, rect, lit);
 }
 
-pub(super) fn outline(ui: &Ui, rect: Rect, is_lit: bool) {
-    let line = if is_lit {
-        Stroke::new(1.5, style::KUBERS)
-    } else {
-        Stroke::new(1.0, style::LINE.gamma_multiply(0.6))
-    };
+/// Lays a card for something that is still on its way.
+pub(super) fn awaited(ui: &Ui, rect: Rect) {
+    let fill = style::PANEL.gamma_multiply(pulse(ui));
+    ui.painter().rect_filled(rect, 12.0, fill);
+}
+
+/// How far something is lit that can be clicked, as a part of one: it lights
+/// up over a moment when it is pointed at or has the keyboard.
+pub(super) fn light(response: &Response) -> f32 {
+    let is_lit = response.contains_pointer() || response.has_focus();
+    let id = response.id.with("light");
+    response.ctx.animate_bool_with_time(id, is_lit, 0.12)
+}
+
+/// Draws the edge of a card, lit by a part of one.
+pub(super) fn outline(ui: &Ui, rect: Rect, lit: f32) {
+    let color = style::LINE.gamma_multiply(0.6);
+    let color = color.lerp_to_gamma(style::KUBERS, lit);
+    let line = Stroke::new(1.0 + 0.5 * lit, color);
     ui.painter()
         .rect_stroke(rect, 12.0, line, StrokeKind::Inside);
 }

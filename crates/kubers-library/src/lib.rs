@@ -45,6 +45,10 @@ pub struct About {
     /// When it was last opened, in seconds since 1970.
     #[serde(default)]
     pub opened: u64,
+    /// Whether its mods are to stay as they are, as those of a modpack that
+    /// belong together.
+    #[serde(default)]
+    pub is_locked: bool,
 }
 
 /// An instance and where it is.
@@ -167,6 +171,24 @@ impl Library {
         self.build(name, minecraft, |own| copy_folder(game, own))
     }
 
+    /// Makes another instance just like one, with its worlds and settings. It
+    /// was never played.
+    ///
+    /// # Errors
+    ///
+    /// Fails like [`Library::copy`].
+    pub fn duplicate(&self, instance: &Instance, name: &str) -> Result<Instance, LibraryError> {
+        let mut copy = self.copy(&instance.game(), name, &instance.about.minecraft)?;
+        copy.about = About {
+            name: copy.about.name,
+            played: 0,
+            opened: 0,
+            ..instance.about.clone()
+        };
+        copy.save()?;
+        Ok(copy)
+    }
+
     /// Makes an instance whose game's folder is filled by `fill`. That is
     /// there already, and empty.
     ///
@@ -210,6 +232,7 @@ impl Library {
                 memory: MEMORY,
                 played: 0,
                 opened: 0,
+                is_locked: false,
             },
         };
         instance.save()?;
@@ -282,6 +305,27 @@ mod tests {
 
         library.remove(&first.folder).unwrap();
         assert_eq!(library.list().unwrap(), [second]);
+    }
+
+    #[test]
+    fn instances_from_before_there_were_locks_are_open() {
+        let about = r#"{"name":"Old","minecraft":"26.1.2","memory":4096}"#;
+        let about: About = serde_json::from_str(about).unwrap();
+        assert!(!about.is_locked);
+    }
+
+    #[test]
+    fn a_duplicate_has_all_but_the_time_that_was_played() {
+        let folder = tempfile::tempdir().unwrap();
+        let library = Library::new(folder.path().to_owned());
+        let mut first = library.create("One", "26.1.2").unwrap();
+        fs::write(first.game().join("options.txt"), "fov:1").unwrap();
+        first.about.memory = 8192;
+        first.note_played(Duration::from_secs(90)).unwrap();
+        let second = library.duplicate(&first, "Two").unwrap();
+        assert!(second.game().join("options.txt").is_file());
+        assert_eq!((second.about.memory, second.about.played), (8192, 0));
+        assert_eq!(library.open(&second.folder).unwrap().about.name, "Two");
     }
 
     #[test]

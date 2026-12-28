@@ -51,6 +51,7 @@ impl Desk {
         self.bring_port(folder, job)?;
 
         instance.note_opened().map_err(fail)?;
+        let skin = self.dress(&player.uuid);
         let game = instance.game();
         let report = folder.join(REPORT);
         match fs::remove_file(&report) {
@@ -63,11 +64,12 @@ impl Desk {
             Language::Portuguese => "pt",
         };
         let desktop = env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        let command = start.command(&player, &game, instance.about.memory);
         let mut child = Command::new(&self.kubers)
             .args(["run", "--lang", language, "--report"])
             .arg(&report)
             .arg("--")
-            .args(start.command(&player, &game, instance.about.memory))
+            .args(kubers_launch::add_options(&command, &skin))
             .current_dir(&game)
             .envs(
                 window_system(

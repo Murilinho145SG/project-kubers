@@ -12,6 +12,7 @@ publish = false
 
 [workspace.dependencies]
 anyhow = "1"
+base64 = "0.23"
 clap = { version = "4.6", features = ["derive"] }
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 # Draws the icons of windows, which are SVG.
@@ -19,9 +20,12 @@ egui_extras = { version = "0.38", default-features = false, features = ["svg"] }
 # The icon in the system's bar on Linux, over D-Bus and without a C library.
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
 md-5 = "0.10"
+pollster = "1"
 proc-macro2 = "1"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 quote = "1"
+# The system's own window to choose files with.
+rfd = "0.18"
 rustix = { version = "1", features = ["process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -64,6 +68,7 @@ kubers-pack = { path = "crates/kubers-pack" }
 kubers-report = { path = "crates/kubers-report" }
 kubers-resolve = { path = "crates/kubers-resolve" }
 kubers-screen = { path = "crates/kubers-screen" }
+kubers-skins = { path = "crates/kubers-skins" }
 kubers-setup = { path = "crates/kubers-setup" }
 kubers-version = { path = "crates/kubers-version" }
 

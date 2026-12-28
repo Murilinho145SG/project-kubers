@@ -1,6 +1,7 @@
 use kubers_core::{Help, Loader, Order, Topic};
 
 use super::{Labels, Words};
+use crate::keys::Act;
 use crate::{Failure, Stage};
 
 pub(crate) struct English;
@@ -9,6 +10,18 @@ const LABELS: Labels = Labels {
     library: "Library",
     discover: "Discover",
     accounts: "Accounts",
+    skins: "Skins",
+    usual_skin: "No skin chosen: the game shows one of its own.",
+    slim_arms: "Slim arms",
+    widen_arms: "Wide arms",
+    wear: "Wear this skin",
+    take_off: "Take the skin off",
+    add_skin: "Add a file",
+    player_name: "Name of a player",
+    copy_skin: "Get the skin that this player wears now",
+    skins_about: "In the game from Minecraft 1.20.2 on. As the account is offline, only you see your skin.",
+    no_skins: "Your collection is empty",
+    no_skins_about: "Add a picture of a skin, or copy that of a player by name.",
     no_account: "Create account",
     offline_account: "Offline account",
     play: "Play",
@@ -16,6 +29,25 @@ const LABELS: Labels = Labels {
     cancel: "Cancel",
     close: "Close",
     back: "Back",
+    forward: "Forward",
+    keys: "Shortcuts",
+    mouse_about: "The buttons at the side of the mouse go back and forward, and the right one \
+                  shows what can be done with each thing.",
+    details: "See details",
+    copy_link: "Copy link",
+    locked: "Protected",
+    lock: "Protect mods",
+    lock_about: "Nobody adds, turns off or removes mods by mistake. Modpacks come like this.",
+    locked_hint: "The mods of this instance are protected",
+    remove_about: "Remove from the instance",
+    unlock: "Unlock mods",
+    locked_about: "The mods of this instance are protected, so that they go on working \
+                   together. You can unlock them whenever you want.",
+    duplicate: "Duplicate",
+    turn_on: "Turn on",
+    turn_off: "Turn off",
+    no_such_mod: "No mod of that name",
+    no_such_mod_about: "You can also look for its author or the name of its file.",
     manage: "Manage",
     your_instances: "Your instances",
     new_instance: "New instance",
@@ -185,6 +217,30 @@ impl Words for English {
         "There are problems to solve before playing"
     }
 
+    fn act(&self, act: Act) -> &'static str {
+        match act {
+            Act::Back => "Go back (so does Esc)",
+            Act::Forward => "Go forward",
+            Act::Library => "Go to the library",
+            Act::Discover => "Go to Discover",
+            Act::Skins => "Go to the skins",
+            Act::Accounts => "Go to the accounts",
+            Act::Search => "Search",
+            Act::New => "Create an instance",
+            Act::Play => "Play the instance on the screen",
+            Act::Refresh => "Refresh what is on the screen",
+            Act::Keys => "Show these shortcuts",
+        }
+    }
+
+    fn copy_of(&self, name: &str) -> String {
+        format!("{name} (copy)")
+    }
+
+    fn is_copied(&self, name: &str) -> String {
+        format!("The copy of {name} is in your library.")
+    }
+
     fn stage(&self, stage: Stage) -> &'static str {
         match stage {
             Stage::Looking => "Getting ready…",
@@ -235,6 +291,13 @@ impl Words for English {
             Failure::BadName => LABELS.name_rules.into(),
             Failure::NameTaken => "You already have an account with this name.".into(),
             Failure::NoAccount => "Create an account to play. All it needs is a name.".into(),
+            Failure::Locked => {
+                "The mods of this instance are protected. Unlock them to change any.".into()
+            }
+            Failure::NoSkin => {
+                "This file is no skin. One is a PNG picture of 64 by 64 pixels.".into()
+            }
+            Failure::NoPlayer(name) => format!("There is no skin of {name}. Check the name."),
             Failure::Cancelled => "Cancelled.".into(),
             Failure::Other(reason) => format!("That did not work: {reason}"),
         }

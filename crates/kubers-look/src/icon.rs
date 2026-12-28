@@ -66,6 +66,22 @@ pub enum Icon {
     Memory,
     /// What others like.
     Popular,
+    /// The screen that the player came back from.
+    Forward,
+    /// What works with the keyboard.
+    Keys,
+    /// What is kept from being changed.
+    Locked,
+    /// What may be changed again.
+    Unlocked,
+    /// What a player looks like.
+    Skin,
+    /// Giving another name.
+    Rename,
+    /// Making another one just like it.
+    Duplicate,
+    /// Taking a file of the player's.
+    AddFile,
 }
 
 impl Icon {
@@ -108,6 +124,14 @@ impl Icon {
             Self::Manage => include_image!("../icons/chevron-right.svg"),
             Self::Memory => include_image!("../icons/memory-stick.svg"),
             Self::Popular => include_image!("../icons/sparkles.svg"),
+            Self::Forward => include_image!("../icons/arrow-right.svg"),
+            Self::Keys => include_image!("../icons/keyboard.svg"),
+            Self::Locked => include_image!("../icons/lock.svg"),
+            Self::Unlocked => include_image!("../icons/lock-open.svg"),
+            Self::Skin => include_image!("../icons/shirt.svg"),
+            Self::Rename => include_image!("../icons/pencil.svg"),
+            Self::Duplicate => include_image!("../icons/copy-plus.svg"),
+            Self::AddFile => include_image!("../icons/file-plus.svg"),
         }
     }
 }

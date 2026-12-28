@@ -22,7 +22,7 @@ pub(super) struct Page {
 }
 
 impl Window {
-    pub(super) fn new_instance(&mut self, ui: &mut Ui, mut page: Page) {
+    pub(super) fn new_instance(&mut self, ui: &mut Ui, page: &mut Page) {
         let labels = self.labels;
         if let Some(done) = page.copy.as_mut().and_then(Asked::get) {
             if let Err(failure) = done.clone() {
@@ -30,6 +30,7 @@ impl Window {
                 page.copy = None;
             } else {
                 self.read();
+                self.leave_screen();
                 return;
             }
         }
@@ -44,7 +45,7 @@ impl Window {
             .inner;
         if wants_pack {
             self.discover.filters.switch(Kind::Pack);
-            self.screen = Screen::Discover;
+            self.go(Screen::Discover);
             return;
         }
         ui.add_space(4.0);
@@ -52,15 +53,17 @@ impl Window {
             .auto_shrink(false)
             .show(ui, |ui| {
                 let is_made = ui
-                    .add_enabled_ui(!is_copying, |ui| self.draft(ui, &mut page))
+                    .add_enabled_ui(!is_copying, |ui| self.draft(ui, page))
                     .inner;
                 ui.add_space(14.0);
-                self.others(ui, &mut page);
+                self.others(ui, page);
                 is_made
             })
             .inner;
-        if !is_made && !goes_back {
-            self.screen = Screen::New(page);
+        if is_made {
+            self.leave_screen();
+        } else if goes_back {
+            self.go_back();
         }
     }
 

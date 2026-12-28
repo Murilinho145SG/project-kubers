@@ -267,6 +267,11 @@ What launching the game teaches:
   SDL does not do it under Wayland's X11.
 - `gnome-shell --headless --virtual-monitor` in a `dbus-run-session` with folders of its own shows
   how windows behave, away from the player's desktop.
+- The game keeps the skins it has seen in `assets/skins`, under the SHA-1 of the end of their
+  address, taken over letters of two bytes. What is there it never downloads. The player's own
+  need not be signed, and those of others do.
+- Only since 1.20.2 is there one method that the game asks for anyone's textures
+  (`getPackedTextures`). Its class has had two names, both ending in `SessionService`.
 - Before 1.13 the arguments are one line of text, and before 1.19 the code for each
   system has to be unpacked from its jar.
 - CurseForge allows searching apart from the rest, and a new key gets it later. Of a list
@@ -325,6 +330,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-resolve`  | feature | Decides whether mods can run together and finds root causes. |
 | `kubers-screen`   | feature | Shows kubers' screen while the game loads, and its name.      |
 | `kubers-setup`    | feature | The window that turns kubers on in a launcher's instances.  |
+| `kubers-skins`   | feature | Keeps the player's skins and has the game show them.        |
 | `kubers-neoforge` | feature | Gets NeoForge and starts the game with it.                  |
 | `kubers-report`   | feature | Puts a diagnosis in the player's language.                 |
 | `kubers-core`     | shared  | Common types: mods, environment, diagnosis, crash.         |
@@ -370,8 +376,8 @@ can be tested with plain values.
   to its parent and then turns into the game. That needs no `unsafe`; macOS
   and Windows have no equivalent yet.
 
-`kubers-boost`, `kubers-bridge`, `kubers-fabric`, `kubers-krs`, `kubers-neoforge` and
-`kubers-screen` have Java in them, for what has to run inside the game: agents added to the game's
+`kubers-boost`, `kubers-bridge`, `kubers-fabric`, `kubers-krs`, `kubers-neoforge`,
+`kubers-screen` and `kubers-skins` have Java in them, for what has to run inside the game: agents added to the game's
 command, and mods. Third-party jars sit in `vendor/`, each listed in its README with
 its origin, checksum and license.
 
@@ -540,6 +546,13 @@ click. So players download one file:
 - Lists that may be long go through `Tiles::scroll`, which makes only what is in sight. The
   search asks for the next mods before the player gets to the end, and `pictures.rs` lets go
   of those out of sight for longest.
+- Screens do not know which one the player came from. They ask `ways.rs` to go somewhere, and
+  `trail.rs` changes the screen once it is not being shown any more.
+- What the mouse does has the right button (`menu::on`), and says in a tip (`Tip`) what it is when
+  no words stand on it. What has keys is in `keys.rs`, from which tips and the list of keys take them.
+- What moves takes at most a fifth of a second and never holds up a click (`motion.rs`): screens
+  are only painted elsewhere while they come. Whatever is lit when pointed at asks `tiles::light`.
+- News lie over the screen (`news.rs`). Good ones go by themselves, bad ones once they are read.
 - Mods have a page inside kubers (`mod_page.rs`), found on a site or installed. An installed
   one is looked up by its file's checksum: SHA-1 on Modrinth, `MurmurHash2` without white
   space on CurseForge. What neither site knows shows what its jar says.
@@ -548,6 +561,8 @@ click. So players download one file:
 - A modpack becomes an instance of its own, with nothing left behind if it cannot be had
   whole. Its files may only go inside the game's folder, and come only from the sites that
   Modrinth allows. What it calls optional is there, but off (`packs.rs`).
+- An instance made from a modpack is locked: `Desk::unlocked` refuses to change its mods until the
+  player unlocks it. Fabric's port still comes, for the pack would not run without it.
 - What an author allows only on `CurseForge`'s site comes from Modrinth, where the very same
   file is there. For the rest the browser is opened, and `by_hand.rs` takes each file from
   the player's downloads by its checksum. Never work out an address that the site withholds.
@@ -557,6 +572,16 @@ click. So players download one file:
   click or a key.
 - `CurseForge`'s key is in `kubers/curseforge.key` among the user's settings, or built in
   through `KUBERS_CURSEFORGE_KEY`. It never goes into the repository, a log or an error.
+
+`kubers-skins` gives offline accounts a skin, which only the player sees, for other games ask
+Mojang. The window has to say so.
+
+- The picture goes where the game would keep it, and an agent has Mojang's own library tell
+  of it when there is none. That library has the same names with every loader and version. What
+  the edit calls is added to the same class, so that no loader has to let kubers' through.
+- A skin is known by the checksum of its pixels. Old ones, half as high, are made like new ones
+  when they are added.
+- `body.rs` in `kubers-launcher` paints players by the boxes and places of the game's own model.
 
 `kubers-setup` is what `kubers setup` opens, for those who stay with another launcher:
 
@@ -684,6 +709,8 @@ means the file holds more than one concern: split it by responsibility.
   to an empty folder: add an account, make an instance, install a mod and a modpack from
   each site, and play and close the game. Close the window too, and use every line of the icon's menu,
   on Wayland and on X11.
+- After changing `kubers-skins`, wear a skin with slim arms and enter a world with F5, with
+  Fabric's mods, with NeoForge's and without any, on the oldest and newest version there is.
 - After changing `kubers-setup`, open the window with `XDG_DATA_HOME` set to a folder
   with copies of a launcher's settings, never on a player's own, and look at the files.
 - Open one game at a time: several at once have overheated a computer.

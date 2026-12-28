@@ -12,6 +12,8 @@ image.workspace = true
 kubers-core.workspace = true
 kubers-look.workspace = true
 kubers-net.workspace = true
+pollster.workspace = true
+rfd.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]

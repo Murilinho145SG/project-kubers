@@ -145,8 +145,10 @@ impl Desk {
         let mut made = made.map_err(fail)?;
         if mods >= MANY {
             made.about.memory = made.about.memory.max(MORE_MEMORY);
-            made.save().map_err(fail)?;
         }
+        // Its mods were chosen to go together.
+        made.about.is_locked = true;
+        made.save().map_err(fail)?;
         for file in &mut by_hand {
             file.path = made.game().join(&file.path);
         }

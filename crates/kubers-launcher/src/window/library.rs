@@ -5,10 +5,11 @@ use eframe::egui::{
     Align2, Button, Color32, FontId, Rect, ScrollArea, Sense, Stroke, Ui, UiBuilder, pos2, vec2,
 };
 use kubers_look::icon::Icon;
+use kubers_look::tip::Tip;
 use kubers_look::{stack, style};
 
 use super::hero::{Shown, front};
-use super::tiles::{Tiles, card, inside, outline};
+use super::tiles::{Tiles, awaited, card, inside, light, outline};
 use super::{Screen, Window, discover, instance, label, new, soft};
 use crate::jobs::Asked;
 use crate::scenery::landscape;
@@ -73,7 +74,7 @@ impl Window {
         ui.add_space(8.0);
         let button = style::main_action(Icon::Add, labels.new_instance);
         if ui.add(button.min_size(vec2(0.0, 44.0))).clicked() {
-            self.screen = Screen::New(new::Page::default());
+            self.go(Screen::New(new::Page::default()));
         }
     }
 
@@ -118,10 +119,10 @@ impl Window {
                 });
             });
             if response.clicked() {
-                self.screen = match at {
+                self.go(match at {
                     0 => Screen::Accounts,
                     _ => Screen::New(new::Page::default()),
-                };
+                });
             }
         });
     }
@@ -132,12 +133,13 @@ impl Window {
             if let Some(instance) = instances.get(at) {
                 self.card(ui, rect, instance);
             } else if new_card(ui, rect, self.labels.new_instance) {
-                self.screen = Screen::New(new::Page::default());
+                self.go(Screen::New(new::Page::default()));
             }
         });
     }
 
     fn card(&mut self, ui: &mut Ui, rect: Rect, instance: &Instance) {
+        let labels = self.labels;
         let id = ui.scope_id().with(&instance.folder);
         let response = ui.interact(rect, id, Sense::click());
         card(ui, rect, Some(&response));
@@ -146,13 +148,20 @@ impl Window {
         let (strip, below) = below.split_top_bottom_at_y(below.top() + 4.0);
         stack::strata(ui, strip, instance.help);
         style::round_off(ui.painter(), rect, 12, style::BACKGROUND);
-        let is_lit = response.contains_pointer() || response.has_focus();
-        outline(ui, rect, is_lit);
+        let lit = light(&response);
+        outline(ui, rect, lit);
 
         inside(ui, below.shrink2(vec2(16.0, 10.0)), |ui| {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                ui.add(label(style::heading(&instance.name, 16.0)));
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 7.0;
+                    if instance.is_locked {
+                        let lock = ui.add(Icon::Locked.image(14.0, style::KUBERS));
+                        lock.tip(labels.locked);
+                    }
+                    ui.add(label(style::heading(&instance.name, 16.0)));
+                });
                 let mods = self.words.mods(instance.mods);
                 let loaders = self.loaders(instance);
                 let about = format!("Minecraft {} · {loaders} · {mods}", instance.minecraft);
@@ -164,23 +173,26 @@ impl Window {
             let corner = Rect::from_min_size(cover.min + vec2(10.0, 10.0), cover.size());
             let ui = &mut ui.new_child(UiBuilder::new().max_rect(corner));
             style::chip(ui, Icon::Play, self.labels.running);
-        } else if is_lit && stage.is_none() {
+        } else if lit > 0.0 && stage.is_none() {
             let corner = cover.right_bottom() - vec2(54.0, 54.0);
             let place = Rect::from_min_size(corner, vec2(44.0, 44.0));
             let play = Button::image(Icon::Play.image(20.0, style::BACKGROUND));
             let play = play.fill(style::KUBERS).stroke(Stroke::NONE);
+            let ui = &mut ui.new_child(UiBuilder::new().max_rect(place));
+            ui.multiply_opacity(lit);
             let play = ui.put(place, play.corner_radius(22));
-            if play.on_hover_text(self.labels.play).clicked() {
+            if play.tip(self.labels.play).clicked() {
                 self.play(&instance.folder);
             }
         }
         if response.clicked() {
             self.manage(instance);
         }
+        self.instance_menu(&response, instance);
     }
 
     pub(super) fn manage(&mut self, instance: &Instance) {
-        self.screen = Screen::Instance(Box::new(instance::Page::new(instance)));
+        self.go(Screen::Instance(Box::new(instance::Page::new(instance))));
     }
 
     fn popular(&mut self, ui: &mut Ui) {
@@ -210,7 +222,7 @@ impl Window {
         let count = (count / tiles.columns).max(1) * tiles.columns;
         tiles.show(ui, count, |ui, rect, at| {
             let Some(found) = found.as_ref().map(|found| found.get(at)) else {
-                card(ui, rect, None);
+                awaited(ui, rect);
                 return;
             };
             if let Some(found) = found {
@@ -234,8 +246,9 @@ impl Window {
                 ui.add(label(soft(&found.about)));
             });
         });
+        self.found_menu(&response, found);
         if response.clicked() {
-            self.open_found(Screen::Library, found.clone());
+            self.open_found(found.clone());
         }
     }
 }
@@ -243,15 +256,11 @@ impl Window {
 /// The place where the next instance will be. Tells whether it was clicked.
 fn new_card(ui: &mut Ui, rect: Rect, text: &str) -> bool {
     let response = ui.interact(rect, ui.scope_id().with("new"), Sense::click());
-    let is_lit = response.hovered() || response.has_focus();
-    let color = if is_lit { style::KUBERS } else { style::SOFT };
-    let fill = if is_lit {
-        style::PANEL
-    } else {
-        Color32::TRANSPARENT
-    };
+    let lit = light(&response);
+    let color = style::SOFT.lerp_to_gamma(style::KUBERS, lit);
+    let fill = style::PANEL.gamma_multiply(lit);
     ui.painter().rect_filled(rect, 12.0, fill);
-    outline(ui, rect, is_lit);
+    outline(ui, rect, lit);
     let icon = Rect::from_center_size(rect.center() - vec2(0.0, 16.0), vec2(30.0, 30.0));
     Icon::Add.image(30.0, color).paint_at(ui, icon);
     let at = rect.center() + vec2(0.0, 20.0);

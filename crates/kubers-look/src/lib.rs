@@ -3,8 +3,10 @@
 
 pub mod frame;
 pub mod icon;
+pub mod menu;
 pub mod stack;
 pub mod style;
+pub mod tip;
 
 use std::ffi::OsStr;
 use std::process::Command;

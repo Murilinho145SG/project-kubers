@@ -2,8 +2,10 @@
 //! mods. What it does to them is done by a [`Backend`], since the features
 //! behind it do not know each other.
 
+mod body;
 mod door;
 mod jobs;
+mod keys;
 mod pictures;
 mod prose;
 mod scenery;
@@ -47,6 +49,12 @@ pub enum Failure {
     NoAccount,
     /// The player called it off.
     Cancelled,
+    /// The instance's mods are to stay as they are.
+    Locked,
+    /// The file is no skin.
+    NoSkin,
+    /// No player of this name has a skin.
+    NoPlayer(String),
     /// Anything else, for those who can use it.
     Other(String),
 }
@@ -63,6 +71,21 @@ pub struct Account {
     pub name: String,
     /// Whether it is the one in use.
     pub is_used: bool,
+    /// What the skin is known by that it wears.
+    pub skin: Option<String>,
+}
+
+/// What a player can look like.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skin {
+    /// What it is known by.
+    pub id: String,
+    /// The name that the player gave it.
+    pub name: String,
+    /// Whether its arms are three pixels wide, not four.
+    pub is_slim: bool,
+    /// Its 64 by 64 pixels, with four bytes for each.
+    pub pixels: Arc<[u8]>,
 }
 
 /// An instance, as the player sees it.
@@ -86,6 +109,8 @@ pub struct Instance {
     pub memory: u32,
     /// For how many minutes it was played.
     pub played: u64,
+    /// Whether its mods are to stay as they are.
+    pub is_locked: bool,
 }
 
 /// A version of Minecraft.
@@ -300,6 +325,17 @@ pub trait Backend: Send + Sync {
     fn use_account(&self, id: &str) -> Answer<()>;
     fn remove_account(&self, id: &str) -> Answer<()>;
 
+    /// Lists the player's skins, the newest first.
+    fn skins(&self) -> Answer<Vec<Skin>>;
+    /// Adds skins from files. The account in use wears the last one.
+    fn add_skins(&self, files: &[PathBuf]) -> Answer<()>;
+    /// Adds the skin of the player with a name, for the account in use to wear.
+    fn add_skin_of(&self, player: &str) -> Answer<()>;
+    fn change_skin(&self, id: &str, name: &str, is_slim: bool) -> Answer<()>;
+    fn remove_skin(&self, id: &str) -> Answer<()>;
+    /// Has the account in use wear a skin, or none.
+    fn wear(&self, id: Option<&str>) -> Answer<()>;
+
     /// Lists the instances, the last played first.
     fn instances(&self) -> Answer<Vec<Instance>>;
     /// Lists the versions of Minecraft, the best to offer first.
@@ -309,6 +345,10 @@ pub trait Backend: Send + Sync {
     /// Copies an instance of another launcher. That one stays as it is.
     fn bring(&self, other: &Other) -> Answer<()>;
     fn change(&self, folder: &Path, name: &str, memory: u32) -> Answer<()>;
+    /// Keeps the mods of an instance from being changed, or lets them be.
+    fn lock(&self, folder: &Path, is_locked: bool) -> Answer<()>;
+    /// Makes another instance just like one, worlds and all.
+    fn duplicate(&self, folder: &Path, name: &str) -> Answer<()>;
     /// Removes an instance, with its worlds.
     fn remove(&self, folder: &Path) -> Answer<()>;
 
@@ -337,7 +377,7 @@ pub trait Backend: Send + Sync {
     /// downloaded by hand.
     fn install(&self, folder: &Path, site: Site, id: &str, job: &Job) -> Answer<Vec<ByHand>>;
     /// Makes an instance out of a modpack, for this version of Minecraft if one
-    /// is given. Gives its folder, and what has to be downloaded by hand.
+    /// is given. Its mods are locked. Gives its folder, and what has to be downloaded by hand.
     fn install_pack(
         &self,
         pack: &Found,

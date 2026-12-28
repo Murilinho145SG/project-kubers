@@ -8,6 +8,7 @@ use super::{Notice, Window};
 
 impl Window {
     pub(crate) fn notice(&mut self, ctx: &Context) {
+        self.keys(ctx);
         let Some(notice) = &mut self.notice else {
             return;
         };

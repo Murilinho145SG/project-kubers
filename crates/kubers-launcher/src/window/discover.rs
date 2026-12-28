@@ -2,14 +2,18 @@
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{Align, Context, FontId, Layout, Rect, ScrollArea, Sense, Sides, Ui, vec2};
+use eframe::egui::{
+    Align, Context, FontId, Layout, Rect, Response, ScrollArea, Sense, Sides, Ui, vec2,
+};
 use kubers_core::{Help, Kind};
 use kubers_look::icon::Icon;
-use kubers_look::style;
+use kubers_look::tip::Tip;
+use kubers_look::{menu, show, style};
 
 use super::filters::Filters;
 use super::mod_page::named;
-use super::tiles::{Tiles, card, inside};
+use super::motion::pulse;
+use super::tiles::{Tiles, awaited, card, inside};
 use super::{Screen, Window, label, mod_page, new, nothing, soft};
 use crate::jobs::Asked;
 use crate::{Answer, Found, Picture, Search};
@@ -44,6 +48,11 @@ impl Page {
         self.filters.switch(Kind::Mod);
     }
 
+    /// Searches again when it is shown next.
+    pub(super) fn forget(&mut self) {
+        self.is_for = None;
+    }
+
     fn clear(&mut self) {
         self.found.clear();
         self.given = 0;
@@ -71,7 +80,9 @@ impl Window {
         let fitting: Vec<_> = fitting.collect();
         let folder = self.discover.folder.as_ref();
         let chosen = fitting.iter().find(|one| Some(&one.folder) == folder);
-        let chosen = chosen.or(fitting.first()).copied();
+        // Rather one that takes mods right away.
+        let first = fitting.iter().find(|one| !one.is_locked);
+        let chosen = chosen.or(first).or(fitting.first()).copied();
         let is_mods = self.discover.filters.kind == Kind::Mod;
         if is_mods && chosen.is_none() {
             self.no_instance(ui);
@@ -95,6 +106,9 @@ impl Window {
             self.installed.refresh();
         }
         let folder = folder.filter(|_| is_mods);
+        if let Some(instance) = chosen.filter(|one| is_mods && one.is_locked) {
+            self.locked_notice(ui, &instance);
+        }
         if let Some(folder) = &folder {
             self.installed
                 .follow(folder, site, &self.backend, &self.wake);
@@ -111,7 +125,7 @@ impl Window {
         ui.vertical_centered(|ui| {
             let button = style::main_action(Icon::Add, labels.new_instance);
             if ui.add(button).clicked() {
-                self.screen = Screen::New(new::Page::default());
+                self.go(Screen::New(new::Page::default()));
             }
         });
     }
@@ -197,12 +211,13 @@ impl Window {
         let shown = tiles.scroll(ui, area, found.len() + to_come, |ui, rect, at| {
             let within = rect.shrink2(vec2(14.0, 12.0));
             let Some(found) = found.get(at).copied() else {
-                card(ui, rect, None);
+                awaited(ui, rect);
                 place(ui, within);
                 return;
             };
             let response = ui.interact(rect, ui.scope_id().with(&found.id), Sense::click());
             card(ui, rect, Some(&response));
+            self.found_menu(&response, found);
             if response.clicked() {
                 opened = Some(found.clone());
             }
@@ -216,7 +231,7 @@ impl Window {
             self.search();
         }
         if let Some(found) = opened {
-            self.open_found(Screen::Discover, found);
+            self.open_found(found);
         }
     }
 
@@ -236,7 +251,7 @@ impl Window {
                 ui.add(Icon::Download.image(14.0, style::SOFT));
             })
             .response
-            .on_hover_text(self.labels.downloads);
+            .tip(self.labels.downloads);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let icon = found.icon.clone().map(Picture::Online);
                 self.pictures
@@ -254,21 +269,37 @@ impl Window {
         });
     }
 
+    /// What can be done with a mod that was found, with the right button.
+    pub(super) fn found_menu(&mut self, response: &Response, found: &Found) {
+        let labels = self.labels;
+        menu::on(response, |menu| {
+            if menu.offers(Icon::Manage, labels.details) {
+                self.open_found(found.clone());
+            }
+            if menu.offers(Icon::Page, labels.page) {
+                show(&found.page);
+            }
+            if menu.offers(Icon::Copy, labels.copy_link) {
+                response.ctx.copy_text(found.page.clone());
+            }
+        });
+    }
+
     /// Opens the page of a mod that was found, to install in the instance
     /// that is chosen.
-    pub(super) fn open_found(&mut self, from: Screen, found: Found) {
+    pub(super) fn open_found(&mut self, found: Found) {
         let mut fitting = self.instances.iter().flatten();
         let mut fitting = fitting.by_ref().filter(|one| one.help != Help::Nothing);
         let first = fitting.next().map(|one| one.folder.clone());
         let chosen = self.discover.folder.clone().filter(|_| first.is_some());
-        let page = mod_page::Page::of_found(from, chosen.or(first), found);
-        self.screen = Screen::Mod(Box::new(page));
+        let page = mod_page::Page::of_found(chosen.or(first), found);
+        self.go(Screen::Mod(Box::new(page)));
     }
 }
 
 /// Shows where a mod is going to be.
 fn place(ui: &Ui, rect: Rect) {
-    let color = style::LINE.gamma_multiply(0.5);
+    let color = style::LINE.gamma_multiply(0.5 * pulse(ui));
     let icon = Rect::from_min_size(rect.min + vec2(0.0, 2.0), vec2(58.0, 58.0));
     ui.painter().rect_filled(icon, 10.0, color);
     for (down, width) in [(6.0, 0.22), (27.0, 0.12), (46.0, 0.5)] {
