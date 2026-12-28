@@ -1,9 +1,12 @@
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipFile;
 import malte0811.ferritecore.impl.BlockStateCacheImpl;
+import net.minecraft.client.renderer.texture.Stitcher;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.packs.FilePackResources;
@@ -24,6 +27,8 @@ public class Game {
             access();
         } else if (arguments[0].equals("listen")) {
             listen();
+        } else if (arguments[0].equals("stitch")) {
+            stitch();
         } else if (arguments[0].equals("modules")) {
             Modules.resolve();
         } else {
@@ -45,6 +50,26 @@ public class Game {
             }
             System.out.println("looked=" + looked);
         }
+    }
+
+    /** Textures of several sizes, sorted as the game does, into a sheet that has no room for all. */
+    private static void stitch() {
+        Random random = new Random(1);
+        List<Stitcher.Holder<String>> textures = new ArrayList<>();
+        for (int i = 0; i < 3000; i++) {
+            boolean odd = random.nextInt(10) == 0;
+            int width = odd ? 1 + random.nextInt(40) : 16;
+            textures.add(new Stitcher.Holder<>("t" + i, width, odd ? 1 + random.nextInt(40) : 16));
+        }
+        textures.sort(Comparator.<Stitcher.Holder<String>>comparingInt(Stitcher.Holder::height)
+                .thenComparingInt(Stitcher.Holder::width)
+                .reversed());
+        Stitcher.Region<String> sheet = new Stitcher.Region<>(0, 0, 512, 512);
+        long refused = textures.stream().filter(texture -> !sheet.add(texture)).count();
+        StringBuilder places = new StringBuilder();
+        sheet.walk((texture, x, y) -> places.append(texture).append('@').append(x).append(',').append(y).append(' '));
+        System.out.println("refused=" + refused + " places=" + places);
+        System.out.println("looked=" + Stitcher.looked);
     }
 
     private static void listen() throws InterruptedException {

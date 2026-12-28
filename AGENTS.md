@@ -120,6 +120,11 @@ What loading time teaches:
 - In play, a tick of a big ATM10 base takes 40 to 50 ms, and all other
   dimensions together 1 to 2 ms of it: ticking dimensions side by side would
   gain next to nothing. Half goes to entities and a third to block entities.
+- The game looks for each texture's place through all the full parts of the sheet: 20 of the
+  55 s that FTB Evolution 2 took to its title. The larger the sheet, the worse it gets.
+- What a profile shows need not be time that a player waits. Remembering the names that
+  NeoForge checks for each class took them out of the profile, and no load was faster.
+- A new world with mods spends its time on terrain, on many threads: 24 s, in no one place.
 - A mod may already have a fix but keep it off: ModernFix's zip index needs
   `stability_level=BETA`.
 
