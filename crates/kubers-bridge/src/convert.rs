@@ -17,7 +17,7 @@ const PACK: &str = "pack.mcmeta";
 const NEOFORGE_MANIFEST: &str = "META-INF/neoforge.mods.toml";
 
 /// Goes up whenever the same jar would be converted another way.
-const REVISION: u32 = 5;
+const REVISION: u32 = 6;
 
 /// A mod could not be made into one that `NeoForge` loads.
 #[derive(Debug, Error)]
@@ -69,9 +69,14 @@ pub(crate) fn convert(
     let pack = pack_for_fabric(&mut archive);
 
     let checksum = checksum(&mut archive)?;
-    let converted = folder.join(format!("{}-{checksum:08x}-{REVISION}.jar", each.id));
+    let is_bundled = !each.source.inside.is_empty();
+    let bundled = if is_bundled { "-bundled" } else { "" };
+    let converted = folder.join(format!(
+        "{}-{checksum:08x}-{REVISION}{bundled}.jar",
+        each.id
+    ));
     if !converted.exists() {
-        let toml = manifest.to_neoforge(&each.id, side, mixin_version(each));
+        let toml = manifest.to_neoforge(&each.id, side, mixin_version(each), is_bundled);
         fs::create_dir_all(folder)?;
         // Never leaves half a jar under the name that says it is whole.
         let unfinished = converted.with_extension("new");

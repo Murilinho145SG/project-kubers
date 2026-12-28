@@ -35,6 +35,11 @@ public class GuiGraphicsExtractor {
             int textureHeight,
             int color) {}
 
+    public void blit(
+            Identifier texture, int left, int top, int right, int bottom, float u0, float u1, float v0, float v1) {}
+
+    public void text(Font font, String text, int x, int y, int color) {}
+
     public void fill(int left, int top, int right, int bottom, int color) {}
 
     public void text(Font font, Component text, int x, int y, int color, boolean shadow) {}

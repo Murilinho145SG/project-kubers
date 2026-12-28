@@ -18,8 +18,12 @@ final class KubersPicture extends ReloadableTexture {
 
     static void register(TextureManager textures) {
         for (Identifier id : KubersScreen.PICTURES) {
-            textures.registerAndLoad(id, new KubersPicture(id));
+            register(textures, id);
         }
+    }
+
+    static void register(TextureManager textures, Identifier id) {
+        textures.registerAndLoad(id, new KubersPicture(id));
     }
 
     @Override
