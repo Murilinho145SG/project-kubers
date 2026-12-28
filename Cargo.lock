@@ -1505,6 +1505,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kubers-library"
+version = "0.1.0"
+dependencies = [
+ "kubers-files",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "kubers-look"
 version = "0.1.0"
 dependencies = [

@@ -11,7 +11,7 @@ use kubers_core::{Loader, Waiver};
 use thiserror::Error;
 
 /// Where launchers put the mods, relative to an instance's folder.
-const MODS_FOLDERS: [&str; 3] = ["mods", "minecraft/mods", ".minecraft/mods"];
+const MODS_FOLDERS: [&str; 4] = ["mods", "game/mods", "minecraft/mods", ".minecraft/mods"];
 
 /// The game a launcher set up.
 #[derive(Debug, Clone, PartialEq, Eq)]

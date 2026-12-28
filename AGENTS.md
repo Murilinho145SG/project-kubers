@@ -249,6 +249,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-jars`     | feature | Reads a mods folder: jars, bundled jars and their manifests. |
 | `kubers-krs`      | feature | Loads, builds and reloads mods made for kubers, `.krs` files. |
 | `kubers-launch`   | feature | Runs the game, stays beside it and gathers what it leaves.  |
+| `kubers-library`  | feature | Keeps the launcher's instances and their mods' files.       |
 | `kubers-resolve`  | feature | Decides whether mods can run together and finds root causes. |
 | `kubers-screen`   | feature | Shows kubers' screen while the game loads, and its name.      |
 | `kubers-setup`    | feature | The window that turns kubers on in a launcher's instances.  |

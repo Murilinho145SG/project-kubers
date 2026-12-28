@@ -93,9 +93,19 @@ impl MultiMc {
     }
 }
 
+/// `kubers.json`, of kubers' own launcher. It never puts a loader there, for
+/// kubers brings one when the game starts.
+#[derive(Deserialize)]
+struct Kubers {
+    minecraft: String,
+}
+
 /// Reads what an instance's folder describes, or `None` when the folder is
 /// not an instance.
 pub(crate) fn read(folder: &Path) -> Result<Option<Instance>, InstanceError> {
+    if let Some(Kubers { minecraft }) = parse(&folder.join("kubers.json"))? {
+        return Ok(Some(Instance::Vanilla { minecraft }));
+    }
     let instance = if let Some(file) = parse::<CurseForge>(&folder.join("minecraftinstance.json"))?
     {
         file.instance()
