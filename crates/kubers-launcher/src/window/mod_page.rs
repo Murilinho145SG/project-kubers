@@ -219,6 +219,10 @@ impl Window {
             if page.file.is_some() {
                 self.own_buttons(&mut buttons, page);
             } else if let Some(found) = page.found.clone() {
+                if let Some(folder) = &page.folder {
+                    self.installed
+                        .follow(folder, found.site, &self.backend, &self.wake);
+                }
                 self.install_button(&mut buttons, page.folder.as_deref(), &found);
             }
             let mut rest = whole;

@@ -1,5 +1,7 @@
 //! Modrinth's API, version 2.
 
+use std::collections::HashMap;
+
 use kubers_core::{Loader, Site};
 use kubers_net::{Net, sha1};
 use pulldown_cmark::{Options, Parser, html};
@@ -181,6 +183,21 @@ pub(crate) fn about(net: &Net, id: &str) -> Result<About, MarketError> {
         downloads: whole.downloads,
         text,
     })
+}
+
+/// Finds the mods that files are of.
+pub(crate) fn recognize(
+    net: &Net,
+    files: impl Iterator<Item = Vec<u8>>,
+) -> Result<Vec<String>, MarketError> {
+    let sums: Vec<String> = files.map(|file| sha1(&file)).collect();
+    if sums.is_empty() {
+        return Ok(Vec::new());
+    }
+    let question = json!({ "hashes": sums, "algorithm": "sha1" });
+    let url = format!("{API}/version_files");
+    let known: HashMap<String, Owned> = net.ask(&url, &[], &question)?;
+    Ok(known.into_values().map(|owned| owned.project_id).collect())
 }
 
 /// Finds the mod that a file is of.

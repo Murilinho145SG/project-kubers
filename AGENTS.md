@@ -469,6 +469,8 @@ click. So players download one file:
 - Mods have a page inside kubers (`mod_page.rs`), found on a site or installed. An installed
   one is looked up by its file's checksum: SHA-1 on Modrinth, `MurmurHash2` without white
   space on CurseForge. What neither site knows shows what its jar says.
+- What an instance has already is found out the same way for all its files at once
+  (`installed.rs`), and again whenever they may have changed.
 - What authors write is HTML that may hold anything. `prose.rs` takes words, pictures and links
   out of it; only addresses on the internet are ever opened.
 - The splash plays only when kubers starts, takes no longer than its 1.5 s, and ends at a

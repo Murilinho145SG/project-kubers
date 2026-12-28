@@ -3,6 +3,7 @@
 mod accounts;
 mod discover;
 mod hero;
+mod installed;
 mod instance;
 mod library;
 mod menu;
@@ -76,6 +77,7 @@ pub(crate) struct Window {
     screen: Screen,
     discover: discover::Page,
     popular: library::Popular,
+    installed: installed::Installed,
     accounts_page: accounts::Page,
     accounts: Vec<Account>,
     instances: Option<Vec<Instance>>,
@@ -147,6 +149,7 @@ impl Window {
             screen: Screen::Library,
             discover: discover::Page::default(),
             popular: library::Popular::default(),
+            installed: installed::Installed::default(),
             accounts_page: accounts::Page::default(),
             accounts: Vec::new(),
             instances: None,
@@ -162,6 +165,7 @@ impl Window {
 
     /// Reads accounts and instances again.
     fn read(&mut self) {
+        self.installed.refresh();
         let backend = self.backend.clone();
         let asked = Asked::new(&self.wake, move || {
             (backend.accounts(), backend.instances())
