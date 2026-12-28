@@ -78,6 +78,7 @@ public final class ClassTweaks implements ClassProcessor {
         ClassNode tweaked = new ClassNode();
         node.accept(tweaker.createClassVisitor(Opcodes.ASM9, tweaked, null));
         leaveOpen(tweaked, hidden);
+        GuardedFields.close(tweaked);
         // NeoForge goes on with the node it gave, so that one has to change.
         node.access = tweaked.access;
         node.interfaces = tweaked.interfaces;
@@ -108,18 +109,23 @@ public final class ClassTweaks implements ClassProcessor {
     /**
      * A private method that is opened up becomes final, so that no subclass replaces it by
      * accident. But then a subclass of a mod that happens to have one of the same name does not
-     * load at all. Such a method is left open, and the class goes on calling its own.
+     * load at all. Such a method is left open, and the class goes on calling its own. One that is
+     * not final was opened for subclasses to replace, and is called like any other.
      */
     private static void leaveOpen(ClassNode type, Set<String> hidden) {
+        Set<String> own = new HashSet<>();
         for (MethodNode method : type.methods) {
             if (hidden.contains(method.name + method.desc) && (method.access & Opcodes.ACC_FINAL) != 0) {
                 method.access &= ~Opcodes.ACC_FINAL;
+                own.add(method.name + method.desc);
             }
+        }
+        for (MethodNode method : type.methods) {
             for (AbstractInsnNode instruction : method.instructions) {
                 if (instruction instanceof MethodInsnNode call
                         && call.getOpcode() == Opcodes.INVOKEVIRTUAL
                         && call.owner.equals(type.name)
-                        && hidden.contains(call.name + call.desc)) {
+                        && own.contains(call.name + call.desc)) {
                     call.setOpcode(Opcodes.INVOKESPECIAL);
                 }
             }

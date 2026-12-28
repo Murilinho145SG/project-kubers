@@ -5,6 +5,23 @@ use std::collections::HashSet;
 use kubers_core::{Dependency, DependencyKind, Environment, Loader, Mod, ModId};
 use kubers_version::VersionRange;
 
+/// Leaves out Fabric's own API beside `NeoForge`'s mods, where only its port
+/// runs. The two are called the same, and the wrong one would pass for it.
+pub(crate) fn leave_to_port(mods: &mut Vec<Mod>, environment: &Environment) {
+    if is_guest(environment) {
+        mods.retain(|each| {
+            let is_api =
+                is_part(&each.id) || matches!(each.id.as_str(), "fabric-api" | "fabric_api");
+            each.loader != Loader::Fabric || !is_api
+        });
+    }
+}
+
+fn is_guest(environment: &Environment) -> bool {
+    let guest = environment.guest.as_ref();
+    guest.is_some_and(|guest| guest.loader == Loader::Fabric)
+}
+
 /// Has the mods that cannot run without Fabric's API ask for it by its name.
 ///
 /// It comes as one download made of some forty mods, and a mod may ask for
@@ -14,10 +31,7 @@ use kubers_version::VersionRange;
 /// Beside `NeoForge`'s mods, Fabric's all need the port of the API, whether
 /// they say so or not: it has what every mod counts on.
 pub(crate) fn ask_by_name(mods: &mut [Mod], environment: &Environment) {
-    let is_guest = environment
-        .guest
-        .as_ref()
-        .is_some_and(|guest| guest.loader == Loader::Fabric);
+    let is_guest = is_guest(environment);
     let api = ModId::new(if is_guest { "fabric_api" } else { "fabric-api" });
     let present: HashSet<ModId> = mods
         .iter()

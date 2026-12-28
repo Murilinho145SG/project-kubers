@@ -56,6 +56,10 @@ fn converted(game: &Path) -> Vec<PathBuf> {
 const MANIFEST: &str = r#"{"id": "big-drawers", "version": "2.0",
     "mixins": ["m.json"], "accessWidener": "d.accesswidener"}"#;
 
+/// What a mod for both loaders has, with files that only one of them gets.
+const PACK: &str = r#"{"pack": {"min_format": 84, "max_format": 84},
+    "fabric:overlays": {"entries": []}, "neoforge:overlays": {"entries": []}}"#;
+
 #[test]
 fn a_fabric_mod_becomes_one_for_neoforge() {
     let game = tempfile::tempdir().unwrap();
@@ -66,8 +70,9 @@ fn a_fabric_mod_becomes_one_for_neoforge() {
             ("fabric.mod.json", MANIFEST),
             (
                 "m.json",
-                r#"{"package": "drawers.mixin", "mixins": ["Hopper"]}"#,
+                r#"{"required": true, "package": "drawers.mixin", "mixins": ["Hopper"]}"#,
             ),
+            ("pack.mcmeta", PACK),
             ("drawers/Drawer.class", "code"),
             ("META-INF/SIGNER.RSA", "signature"),
             ("META-INF/jars/library.jar", "bundled"),
@@ -94,7 +99,11 @@ fn a_fabric_mod_becomes_one_for_neoforge() {
         panic!("{jars:?}");
     };
     assert!(text(jar, "META-INF/neoforge.mods.toml").contains("big_drawers"));
-    assert!(text(jar, "m.json").contains(r#""defaultRequire":0"#));
+    let config = text(jar, "m.json");
+    assert!(config.contains(r#""defaultRequire":0"#));
+    assert!(config.contains(r#""required":false"#));
+    let pack = text(jar, "pack.mcmeta");
+    assert!(pack.contains("fabric:overlays") && !pack.contains("neoforge:overlays"));
     assert_eq!(text(jar, "drawers/Drawer.class"), "code");
     let names = ZipArchive::new(File::open(jar).unwrap()).unwrap();
     assert!(names.index_for_name("META-INF/SIGNER.RSA").is_none());
