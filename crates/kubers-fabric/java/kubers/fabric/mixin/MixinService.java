@@ -117,7 +117,12 @@ public final class MixinService
 
     @Override
     public ILogger getLogger(String name) {
-        return new MixinLogger(name);
+        try {
+            Class<?> logger = loader.loadClass(GameClassLoader.LOGGER);
+            return (ILogger) logger.getConstructor(String.class).newInstance(name);
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("cannot write to the game's log", error);
+        }
     }
 
     @Override

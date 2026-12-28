@@ -34,15 +34,19 @@ public final class GameClassLoader extends URLClassLoader {
             "kubers.",
             "net.fabricmc.api.",
             "net.fabricmc.loader.",
-            "org.apache.logging.log4j.",
             "org.objectweb.asm.",
-            "org.slf4j.",
             "org.spongepowered.asm.",
             "org.spongepowered.include.",
             "org.spongepowered.tools.");
 
     /** Classes Mixin makes up for the mods' use, in a package next to its own. */
     private static final String MADE_UP = "org.spongepowered.asm.synthetic.";
+
+    /**
+     * The one class of kubers that logs, and so is loaded here. Mods extend Log4j with classes that
+     * they bring, and there may only be one Log4j, or two would write the same file.
+     */
+    public static final String LOGGER = "kubers.fabric.mixin.MixinLogger";
 
     private final ClassLoader shared = GameClassLoader.class.getClassLoader();
     private final Map<URL, CodeSource> sources = new ConcurrentHashMap<>();
@@ -117,7 +121,7 @@ public final class GameClassLoader extends URLClassLoader {
 
     private Class<?> findOwn(String name) {
         String path = name.replace('.', '/') + ".class";
-        URL place = findResource(path);
+        URL place = name.equals(LOGGER) ? shared.getResource(path) : findResource(path);
         byte[] bytes = place == null ? null : change(name, read(place));
         ClassChange last = mixins;
         if (last != null) {
@@ -133,7 +137,7 @@ public final class GameClassLoader extends URLClassLoader {
     }
 
     private static boolean isShared(String name) {
-        if (name.startsWith(MADE_UP)) {
+        if (name.startsWith(MADE_UP) || name.equals(LOGGER)) {
             return false;
         }
         for (String prefix : SHARED) {

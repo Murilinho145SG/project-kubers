@@ -46,7 +46,8 @@ impl Game {
         game.prepare();
         compile("tests/game", &game.classes("game"), &[]);
         let loader = game.root.path().join("play/.kubers/loader.jar");
-        let against = [game.classes("game"), loader];
+        let [_, log] = LIBRARIES.map(vendored);
+        let against = [game.classes("game"), loader, log];
         compile("tests/mod", &game.classes("mod"), &against);
         game
     }
@@ -191,6 +192,8 @@ fn a_mod_gets_all_it_asks_for_without_fabric_loader() {
         "before the game of Knot/Fabric\n\
          game starts\n\
          main folder=play\n\
+         log is among the mods: true\n\
+         inner is known by Fabric's class\n\
          inner 2.1 in example says true\n\
          client secret=told\n\
          all mods started\n\

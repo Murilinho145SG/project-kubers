@@ -20,12 +20,12 @@ import net.fabricmc.loader.api.metadata.ContactInformation;
 import net.fabricmc.loader.api.metadata.CustomValue;
 import net.fabricmc.loader.api.metadata.ModDependency;
 import net.fabricmc.loader.api.metadata.ModEnvironment;
-import net.fabricmc.loader.api.metadata.ModMetadata;
 import net.fabricmc.loader.api.metadata.Person;
+import net.fabricmc.loader.impl.metadata.LoaderModMetadata;
 import net.fabricmc.loader.impl.util.version.VersionParser;
 
 /** A mod's {@code fabric.mod.json}. */
-public final class Manifest implements ModMetadata {
+public final class Manifest implements LoaderModMetadata {
     /** Where a mod wants to be called, and who knows how to. */
     public record Entrypoint(String adapter, String value) {}
 

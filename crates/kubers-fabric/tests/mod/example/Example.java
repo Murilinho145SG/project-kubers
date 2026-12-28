@@ -2,13 +2,25 @@ package example;
 
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
+import net.fabricmc.loader.impl.ModContainerImpl;
 import net.minecraft.client.Minecraft;
+import org.apache.logging.log4j.LogManager;
 
 public class Example implements ModInitializer {
     @Override
     public void onInitialize() {
         FabricLoader loader = FabricLoader.getInstance();
         System.out.println("main folder=" + loader.getGameDir().getFileName());
+        // Otherwise it could not use classes that mods extend it with.
+        System.out.println("log is among the mods: "
+                + (LogManager.class.getClassLoader() == Example.class.getClassLoader()));
+        // Fabric Loader's own classes, which some mods use.
+        for (ModContainer mod : loader.getAllMods()) {
+            if (mod instanceof ModContainerImpl known && known.getMetadata().getId().equals("inner")) {
+                System.out.println("inner is known by Fabric's class");
+            }
+        }
         loader.getModContainer("inner").ifPresent(inner -> System.out.println("inner "
                 + inner.getMetadata().getVersion() + " in "
                 + inner.getContainingMod().orElseThrow().getMetadata().getId() + " says "

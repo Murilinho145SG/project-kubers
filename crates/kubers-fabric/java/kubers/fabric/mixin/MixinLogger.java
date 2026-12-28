@@ -1,15 +1,17 @@
 package kubers.fabric.mixin;
 
+import kubers.fabric.GameClassLoader;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.spongepowered.asm.logging.Level;
 import org.spongepowered.asm.logging.LoggerAdapterAbstract;
 
-/** Has Mixin write to the game's own log. */
-final class MixinLogger extends LoggerAdapterAbstract {
+/** Has Mixin write to the game's own log. {@link GameClassLoader} loads it among the game's classes. */
+public final class MixinLogger extends LoggerAdapterAbstract {
     private final Logger logger;
 
-    MixinLogger(String name) {
+    /** @param name what it logs as */
+    public MixinLogger(String name) {
         super(name);
         logger = LogManager.getLogger(name);
     }
