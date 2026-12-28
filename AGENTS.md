@@ -390,7 +390,11 @@ new one with `javap`.
   `kubers,neoforge` or `kubers,fabric`, for they look for the name they know. Logs
   and crash reports still tell NeoForge's version.
 - Its ASM is the loader's, which with NeoForge is older than the one in `vendor/`.
-- Minecraft 26.4 loads textures in another way. There only the color is changed.
+- Minecraft 26.4 takes textures in another way (`registerProvider`), so there is one class
+  of ours for each way, and the overlay gets the one that it calls.
+- NeoForge's warning of a beta is left out of the title screen, and the button for the mods
+  has the cube of kubers. The list of mods behind it stays NeoForge's.
+- Mods that are there to change the loading screen, such as Puzzle, win over kubers'.
 
 `kubers-krs` makes each `.krs` file a jar that NeoForge loads, and brings a mod that
 runs their programs:
