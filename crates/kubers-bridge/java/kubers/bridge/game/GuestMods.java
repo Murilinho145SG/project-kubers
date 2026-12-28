@@ -1,14 +1,23 @@
 package kubers.bridge.game;
 
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.FileSystemAlreadyExistsException;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.impl.object.builder.FabricBlockEntityTypeImpl;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
+import net.fabricmc.loader.api.metadata.ModOrigin;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -30,6 +39,7 @@ public final class GuestMods {
     private final List<Block> blocks = new ArrayList<>();
 
     public GuestMods(IEventBus bus) {
+        openJars();
         bus.addListener(EventPriority.LOWEST, RegisterEvent.class, event -> {
             if (event.getRegistryKey().identifier().equals(lastRegistry())) {
                 Set<Block> others = new HashSet<>();
@@ -49,6 +59,32 @@ public final class GuestMods {
         // The energy that Fabric's mods share is not part of its API: one of them brings it.
         if (FabricLoader.getInstance().isModLoaded("team_reborn_energy")) {
             EnergyBridge.build(bus);
+        }
+    }
+
+    /**
+     * Opens the jars of all mods for as long as the game runs, as Fabric Loader does. Its port tells
+     * where a mod's file is, but only in a jar that is open. Mod Menu closed the game without its icons.
+     */
+    private static void openJars() {
+        FabricLoader.getInstance().getAllMods().stream()
+                .map(ModContainer::getOrigin)
+                .filter(origin -> origin.getKind() == ModOrigin.Kind.PATH)
+                .flatMap(origin -> origin.getPaths().stream())
+                .distinct()
+                .filter(Files::isRegularFile)
+                .toList()
+                .parallelStream()
+                .forEach(GuestMods::openJar);
+    }
+
+    private static void openJar(Path jar) {
+        try {
+            FileSystems.newFileSystem(URI.create("jar:" + jar.toUri()), Map.of());
+        } catch (FileSystemAlreadyExistsException error) {
+            // A mod was faster.
+        } catch (IOException error) {
+            System.err.println("kubers: cannot open " + jar.getFileName() + " for its mod: " + error);
         }
     }
 
