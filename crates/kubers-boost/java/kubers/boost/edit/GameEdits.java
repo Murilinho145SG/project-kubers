@@ -44,6 +44,7 @@ public final class GameEdits implements ClassFileTransformer {
     private static final Map<String, Edit> EDITS = Map.of(
             MODULE_RESOLVER, GameEdits::finishModulesOnce,
             PACK, GameEdits::listZipsOnce,
+            StitchingEdit.REGION, (outline, loader) -> StitchingEdit.fits(outline) ? StitchingEdit::new : null,
             "net/neoforged/neoforge/registries/NeoForgeRegistryCallbacks$BlockCallbacks",
                     GameEdits::prepareBlocksOnWorkers,
             "net/neoforged/fml/common/asm/AccessTransformerService", GameEdits::askForOneClass,

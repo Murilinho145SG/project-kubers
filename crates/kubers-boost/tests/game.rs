@@ -123,6 +123,19 @@ fn the_same_files_are_found_by_looking_at_fewer() {
 }
 
 #[test]
+fn textures_get_the_same_places_for_less_looking() {
+    let [plain, boosted] = Game::build().run(&["stitch"]);
+    let (places, looked) = plain.split_once("looked=").unwrap();
+    let (boosted_places, boosted_looked) = boosted.split_once("looked=").unwrap();
+    // Some find no room, which has to be so with kubers too.
+    assert!(!places.starts_with("refused=0 "));
+    assert_eq!(places, boosted_places);
+    let [looked, boosted_looked] =
+        [looked, boosted_looked].map(|looked| looked.trim().parse::<u64>().unwrap());
+    assert!(boosted_looked * 5 < looked, "{boosted_looked} of {looked}");
+}
+
+#[test]
 fn mods_share_the_work_but_none_runs_alongside_itself() {
     let [plain, boosted] = Game::build().run(&["minecraft", "one", "two"]);
     assert_eq!(plain, "ready=true\nclashes=[] false\nalone=true\n");
