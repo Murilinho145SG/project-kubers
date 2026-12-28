@@ -276,6 +276,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-library`  | feature | Keeps the launcher's instances and their mods' files.       |
 | `kubers-market`   | feature | Finds mods and their files on Modrinth and CurseForge.      |
 | `kubers-minecraft` | feature | Gets Minecraft and Java from Mojang, and tells how to start them. |
+| `kubers-pack`     | feature | Reads a modpack: its version, its loader and its files.      |
 | `kubers-resolve`  | feature | Decides whether mods can run together and finds root causes. |
 | `kubers-screen`   | feature | Shows kubers' screen while the game loads, and its name.      |
 | `kubers-setup`    | feature | The window that turns kubers on in a launcher's instances.  |

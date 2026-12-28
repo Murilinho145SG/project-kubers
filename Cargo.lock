@@ -1924,6 +1924,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "kubers-pack"
+version = "0.1.0"
+dependencies = [
+ "kubers-core",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
+ "zip",
+]
+
+[[package]]
 name = "kubers-report"
 version = "0.1.0"
 dependencies = [
