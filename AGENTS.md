@@ -136,8 +136,9 @@ What loading Fabric mods teaches:
 - Mixin learns its ASM's version from the jar's manifest, and refuses newer
   Java without it.
 - Mods for several loaders tell Fabric by the name of its Mixin service, `Knot/Fabric`.
-- Mods look for `FabricLoaderImpl` and `VersionPredicateParser` by name, though
-  neither is public API.
+- Mods look for `FabricLoaderImpl`, `ModContainerImpl` and `VersionPredicateParser` by
+  name, though none is public API.
+- Mods extend Log4j with classes that they bring, so it has to be loaded among them.
 
 What loading NeoForge mods teaches:
 

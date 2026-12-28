@@ -13,9 +13,10 @@ import java.util.List;
 import java.util.Optional;
 import net.fabricmc.loader.api.ModContainer;
 import net.fabricmc.loader.api.metadata.ModOrigin;
+import net.fabricmc.loader.impl.ModContainerImpl;
 
 /** A mod as others see it. The game, Java and the loader itself pass for mods too. */
-public final class LoadedMod implements ModContainer {
+public final class LoadedMod extends ModContainerImpl {
     private final Manifest manifest;
     private final List<Path> roots;
     private final ModOrigin origin;
