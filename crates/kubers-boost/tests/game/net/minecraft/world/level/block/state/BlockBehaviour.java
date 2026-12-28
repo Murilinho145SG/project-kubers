@@ -5,6 +5,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import malte0811.ferritecore.impl.BlockStateCacheImpl;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SupportType;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 public class BlockBehaviour {
     /** The mods at work right now, and those caught working twice at once. */
@@ -18,6 +20,25 @@ public class BlockBehaviour {
 
         public BlockStateBase(Block block) {
             this.block = block;
+        }
+
+        public VoxelShape getBlockSupportShape(Object level, Object pos) {
+            return block.getBlockSupportShape(this, level, pos);
+        }
+
+        /** What the game keeps about a state. */
+        public static class Cache {
+            public int supporting;
+
+            public Cache(BlockStateBase state) {
+                for (int side = 0; side < 6; side++) {
+                    for (SupportType type : SupportType.values()) {
+                        if (type.isSupporting(state, "nowhere", "zero", side)) {
+                            supporting++;
+                        }
+                    }
+                }
+            }
         }
 
         public void initCache() {

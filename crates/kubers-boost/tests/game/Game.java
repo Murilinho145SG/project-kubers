@@ -27,6 +27,8 @@ public class Game {
             access();
         } else if (arguments[0].equals("listen")) {
             listen();
+        } else if (arguments[0].equals("support")) {
+            support();
         } else if (arguments[0].equals("stitch")) {
             stitch();
         } else if (arguments[0].equals("modules")) {
@@ -50,6 +52,17 @@ public class Game {
             }
             System.out.println("looked=" + looked);
         }
+    }
+
+    private static void support() {
+        Block block = new Block("mod");
+        BlockBehaviour.BlockStateBase state = new BlockBehaviour.BlockStateBase(block);
+        System.out.println("supporting=" + new BlockBehaviour.BlockStateBase.Cache(state).supporting);
+        System.out.println("asked=" + block.shapes);
+        // Whoever asks later may get another shape, even for the same state.
+        block.shapes = 100;
+        System.out.println(state.getBlockSupportShape("nowhere", "zero"));
+        System.out.println(state.getBlockSupportShape("nowhere", "zero"));
     }
 
     /** Textures of several sizes, sorted as the game does, into a sheet that has no room for all. */
