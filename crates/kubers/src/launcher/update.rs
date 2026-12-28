@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use kubers_launcher::{Answer, Failure, Job, Newer, Way};
-use kubers_update::{Next, Release, Updates};
+use kubers_update::{DOWNLOADS, Next, Release, Updates};
 
 use super::fail;
 use crate::game::mention;
@@ -34,7 +34,7 @@ impl Update {
         let newer = self.updates.newer().map_err(fail)?;
         let told = newer.as_ref().map(|release| Newer {
             version: release.version.to_string(),
-            page: release.page.clone(),
+            page: DOWNLOADS.to_owned(),
             way: if !self.updates.can_install(release) {
                 Way::ByHand
             } else if self.updates.was_tried(release) {

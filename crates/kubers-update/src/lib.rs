@@ -19,6 +19,9 @@ use thiserror::Error;
 use crate::install::Install;
 pub use crate::release::Release;
 
+/// Where the newest version is to be had by hand.
+pub const DOWNLOADS: &str = "https://kubersmc.github.io/#start";
+
 /// Has the version that was installed last.
 const TRIED: &str = "tried";
 
