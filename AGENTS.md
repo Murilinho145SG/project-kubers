@@ -142,6 +142,8 @@ What loading NeoForge mods teaches:
 
 - NeoForge is a changed Minecraft, which may not be passed around: every player's
   has to be made from their own copy, with NeoForge's own tool.
+- Betas of NeoForge take things away between two of the same Minecraft: 26.4.1.4 changed its
+  permissions, and Xaero's Minimap closed the world.
 - FML finds the changed game and NeoForge through the `libraryDirectory` property,
   and leaves the plain game on the class path alone.
 - Mods bring their own tests: AE2 with `-Dappeng.tests=true`, those on
@@ -350,6 +352,8 @@ new one with `javap`.
 
 - The releases it uses are fixed in `releases.rs`, with their checksums. What the
   installer lists is checked against the checksums it gives.
+- A Minecraft may have several releases. The oldest that all mods accept is taken, for mods
+  are built with what was there.
 - It installs into `.kubers/neoforge/<version>`, under another name until done.
 - Its agent takes the main class's place, for the same reason as Fabric's.
 - Mods from elsewhere than the mods folder, which `kubers-bridge` and `kubers-krs`
