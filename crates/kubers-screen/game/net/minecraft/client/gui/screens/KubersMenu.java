@@ -77,14 +77,14 @@ final class KubersMenu {
     }
 
     private static boolean isNeoForges(Button button) {
-        return !isAModsOwn(button) && button.getMessage().equals(Component.translatable("fml.menu.mods"));
+        return !isAModsOwn(button) && button.getMessage().equals(Component.translatable(KubersButton.KEY));
     }
 
     /** Such as Mod Menu's, by its class or by what is written on it. */
     private static boolean isAModsOwn(AbstractWidget widget) {
         String type = widget.getClass().getName();
         boolean isNeoForges = type.startsWith("net.neoforged.")
-                || widget.getMessage().equals(Component.translatable("fml.menu.mods"));
+                || widget.getMessage().equals(Component.translatable(KubersButton.KEY));
         return type.contains(".modmenu.")
                 || !isNeoForges && widget.getMessage().getString().toLowerCase(Locale.ROOT).matches("mods\\b.*");
     }

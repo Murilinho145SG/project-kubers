@@ -432,6 +432,10 @@ new one with `javap`.
 - The list of mods is kubers' own (`KubersMods`), with either loader. `KubersMenu` puts its
   button in the place of NeoForge's on the title and the pause screen. When a mod such as Mod
   Menu has a button of its own, only that one stays.
+- That button is called by NeoForge's key, `fml.menu.mods`. FancyMenu tells buttons by their
+  keys, and modpacks that lay out the title with it would leave one that it does not know
+  in the middle of theirs. They also give it pictures and words of their own, so the game writes
+  its name, and our logo is there only while that is still ours.
 - That list is made of the game's own widgets and words. What draws has one form until 26.3
   and another since 26.4, so our widgets have both.
 - It leaves out what came inside other mods. `kubers-bridge` marks those of Fabric with
