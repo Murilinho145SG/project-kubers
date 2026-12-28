@@ -1,3 +1,9 @@
 package net.neoforged.neoforgespi.locating;
 
-public interface IModFile {}
+import net.neoforged.fml.jarcontents.JarContents;
+
+public interface IModFile {
+    JarContents getContents();
+
+    ModFileDiscoveryAttributes getDiscoveryAttributes();
+}

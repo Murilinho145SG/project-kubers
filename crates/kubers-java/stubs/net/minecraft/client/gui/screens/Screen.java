@@ -1,5 +1,6 @@
 package net.minecraft.client.gui.screens;
 
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -24,6 +25,18 @@ public abstract class Screen {
     }
 
     protected void init() {}
+
+    protected void setInitialFocus() {}
+
+    protected void setInitialFocus(GuiEventListener widget) {}
+
+    protected void removeWidget(GuiEventListener widget) {}
+
+    public List<? extends GuiEventListener> children() {
+        return null;
+    }
+
+    public void onClose() {}
 
     public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {}
 }
