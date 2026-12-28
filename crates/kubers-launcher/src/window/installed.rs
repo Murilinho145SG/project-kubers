@@ -24,8 +24,12 @@ struct Known {
 impl Installed {
     /// Tells whether an instance has a mod, or nothing while that is not known.
     pub(super) fn has(&self, folder: &Path, site: Site, id: &str) -> Option<bool> {
-        let known = self.0.get(&(folder.to_owned(), site))?;
-        Some(known.ids.as_ref()?.contains(id))
+        Some(self.of(folder, site)?.contains(id))
+    }
+
+    /// All the mods that an instance has, once that is known.
+    pub(super) fn of(&self, folder: &Path, site: Site) -> Option<&HashSet<String>> {
+        self.0.get(&(folder.to_owned(), site))?.ids.as_ref()
     }
 
     /// Keeps what is known up to date, while it is on the screen.

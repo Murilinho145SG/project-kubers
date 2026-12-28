@@ -3,7 +3,7 @@
 mod english;
 mod portuguese;
 
-use kubers_core::{Help, Language};
+use kubers_core::{Help, Language, Order, Topic};
 
 use crate::{Failure, Stage};
 
@@ -56,6 +56,14 @@ pub(crate) struct Labels {
     pub(crate) remove_instance: &'static str,
     pub(crate) search: &'static str,
     pub(crate) search_hint: &'static str,
+    pub(crate) packs: &'static str,
+    pub(crate) pack_hint: &'static str,
+    pub(crate) find_packs: &'static str,
+    pub(crate) no_pack_found: &'static str,
+    pub(crate) any_version: &'static str,
+    pub(crate) any_topic: &'static str,
+    pub(crate) any_loader: &'static str,
+    pub(crate) hide_installed: &'static str,
     pub(crate) install_in: &'static str,
     pub(crate) install: &'static str,
     pub(crate) installed: &'static str,
@@ -72,6 +80,7 @@ pub(crate) struct Labels {
     pub(crate) nothing_found: &'static str,
     pub(crate) by_hand: &'static str,
     pub(crate) by_hand_about: &'static str,
+    pub(crate) its_folder: &'static str,
     pub(crate) new_account: &'static str,
     pub(crate) new_account_about: &'static str,
     pub(crate) name_rules: &'static str,
@@ -112,6 +121,8 @@ pub(crate) trait Words: Sync {
     fn kinds(&self, help: Help) -> &'static str;
     /// Tells about how many there are, in few letters.
     fn count(&self, count: u64) -> String;
+    fn topic(&self, topic: Topic) -> &'static str;
+    fn order(&self, order: Order) -> &'static str;
     fn played(&self, minutes: u64) -> String;
     fn has_problems(&self) -> &'static str;
     fn stage(&self, stage: Stage) -> &'static str;
@@ -122,6 +133,8 @@ pub(crate) trait Words: Sync {
     /// Tells that an instance is being played.
     fn is_open(&self, name: &str) -> String;
     fn installed(&self, name: &str) -> String;
+    /// Tells that a modpack became an instance.
+    fn pack_is_ready(&self, name: &str) -> String;
     fn failure(&self, failure: &Failure) -> String;
 }
 

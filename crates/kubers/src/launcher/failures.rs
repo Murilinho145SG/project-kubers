@@ -30,7 +30,7 @@ fn known(cause: &(dyn Error + 'static)) -> Option<Failure> {
             MarketError::KeyRefused => Some(Failure::KeyRefused),
             MarketError::NoFile(name) => Some(Failure::NoFile(name.clone())),
             MarketError::Net(error) => net(error),
-            MarketError::BadFile(_) => None,
+            MarketError::BadFile(_) | MarketError::Gone(_) => None,
         };
     }
     if let Some(kubers_minecraft::MinecraftError::Net(error)) = cause.downcast_ref() {

@@ -1666,6 +1666,7 @@ dependencies = [
  "kubers-minecraft",
  "kubers-neoforge",
  "kubers-net",
+ "kubers-pack",
  "kubers-report",
  "kubers-resolve",
  "kubers-screen",

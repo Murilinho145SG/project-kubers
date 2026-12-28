@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{Align, Layout, ScrollArea, Ui, UiBuilder, vec2};
-use kubers_core::Loader;
+use kubers_core::{Kind, Loader};
 use kubers_look::icon::Icon;
 use kubers_look::{show, style};
 
@@ -276,7 +276,13 @@ impl Window {
             let shown = &versions[..versions.len().min(VERSIONS)];
             Some(shown.join(", ") + more)
         });
-        let instance = page.folder.as_deref().filter(|_| page.file.is_none());
+        // A modpack becomes an instance of its own.
+        let is_mod = page
+            .found
+            .as_ref()
+            .is_some_and(|found| found.kind == Kind::Mod);
+        let instance = page.folder.as_deref();
+        let instance = instance.filter(|_| page.file.is_none() && is_mod);
         let instance = instance.and_then(|folder| self.name_of(folder));
         let facts = [
             (
@@ -299,7 +305,9 @@ impl Window {
             (
                 Icon::Download,
                 labels.downloads,
-                about.map(|about| self.words.count(about.downloads)),
+                page.found
+                    .as_ref()
+                    .map(|found| self.words.count(found.downloads)),
             ),
             (
                 Icon::Report,

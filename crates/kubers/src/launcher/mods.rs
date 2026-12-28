@@ -123,6 +123,7 @@ impl Desk {
                 None => by_hand.push(ByHand {
                     name: file.name,
                     page: file.page,
+                    folder: mods.clone(),
                 }),
             }
         }

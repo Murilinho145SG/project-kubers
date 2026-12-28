@@ -42,8 +42,8 @@ finds the root cause and says what to do about it.
    and new versions taken over while it runs, on Minecraft 26.1.2). A `.krs` file holds a
    WebAssembly program, written in Rust. Next comes help in the editor for what
    rust-analyzer cannot know, such as the names of the game's blocks.
-8. **Be the launcher** (started: offline accounts, instances, mods from Modrinth and
-   CurseForge, playing). Next come modpacks and Microsoft accounts.
+8. **Be the launcher** (started: offline accounts, instances, mods and modpacks from
+   Modrinth and CurseForge, playing). Next come Microsoft accounts.
 
 Do not build for a later stage before its turn.
 
@@ -225,7 +225,8 @@ What launching the game teaches:
   and without that saying the same there is none.
 - Before 1.13 the arguments are one line of text, and before 1.19 the code for each
   system has to be unpacked from its jar.
-- CurseForge allows searching apart from the rest, and a new key gets it later.
+- CurseForge allows searching apart from the rest, and a new key gets it later. Of a list
+  of game versions it takes four at most, and passes over a longer one without a word.
 - Fabric mods ask both sites for Fabric's own API. Where NeoForge runs the game, its port
   has to come instead.
 
@@ -274,7 +275,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-launch`   | feature | Runs the game, stays beside it and gathers what it leaves.  |
 | `kubers-launcher` | feature | The window of kubers' own launcher.                         |
 | `kubers-library`  | feature | Keeps the launcher's instances and their mods' files.       |
-| `kubers-market`   | feature | Finds mods and their files on Modrinth and CurseForge.      |
+| `kubers-market`   | feature | Finds mods, modpacks and their files on Modrinth and CurseForge. |
 | `kubers-minecraft` | feature | Gets Minecraft and Java from Mojang, and tells how to start them. |
 | `kubers-pack`     | feature | Reads a modpack: its version, its loader and its files.      |
 | `kubers-resolve`  | feature | Decides whether mods can run together and finds root causes. |
@@ -479,6 +480,11 @@ click. So players download one file:
   space on CurseForge. What neither site knows shows what its jar says.
 - What an instance has already is found out the same way for all its files at once
   (`installed.rs`), and again whenever they may have changed.
+- A modpack becomes an instance of its own, with nothing left behind if it cannot be had
+  whole. Its files may only go inside the game's folder, and come only from the sites that
+  Modrinth allows. What it calls optional is there, but off (`packs.rs`).
+- What an author has only on the site is listed after installing, each with its page and
+  the folder it goes to.
 - What authors write is HTML that may hold anything. `prose.rs` takes words, pictures and links
   out of it; only addresses on the internet are ever opened.
 - The splash plays only when kubers starts, takes no longer than its 1.5 s, and ends at a
@@ -610,8 +616,8 @@ means the file holds more than one concern: split it by responsibility.
 - After changing `kubers-screen`, watch a game with NeoForge's mods and one with
   Fabric's alone open, from the first window to the title.
 - After changing `kubers-launcher` or what is behind it, open it with `XDG_DATA_HOME` set
-  to an empty folder: add an account, make an instance, install a mod from each site, and
-  play and close the game. Close the window too, and use every line of the icon's menu,
+  to an empty folder: add an account, make an instance, install a mod and a modpack from
+  each site, and play and close the game. Close the window too, and use every line of the icon's menu,
   on Wayland and on X11.
 - After changing `kubers-setup`, open the window with `XDG_DATA_HOME` set to a folder
   with copies of a launcher's settings, never on a player's own, and look at the files.

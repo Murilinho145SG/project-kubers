@@ -15,7 +15,7 @@ mod words;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use kubers_core::{Help, Language, Loader, Site};
+use kubers_core::{Help, Kind, Language, Loader, Query, Site};
 use kubers_net::Progress;
 use thiserror::Error;
 
@@ -35,6 +35,10 @@ pub enum Failure {
     KeyRefused,
     /// A mod has no file for the instance's game.
     NoFile(String),
+    /// A modpack has no version that kubers can run.
+    NoPack(String),
+    /// The author of a modpack only lets people get it from the site.
+    OnlyOnSite(String),
     /// The game does not take this name for a player.
     BadName,
     /// There is an account of this name.
@@ -140,11 +144,53 @@ pub struct Told {
     pub minecraft: Option<String>,
 }
 
-/// A mod that was found.
+/// Where to look.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Within {
+    /// Among the mods for an instance, given its folder.
+    Instance(PathBuf),
+    /// Among the modpacks for a version of Minecraft, or for all that kubers
+    /// can run.
+    Version(Option<String>),
+}
+
+impl Default for Within {
+    fn default() -> Self {
+        Self::Version(None)
+    }
+}
+
+/// What to look for, and where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Search {
+    /// The site.
+    pub site: Site,
+    /// What it has to go with.
+    pub within: Within,
+    /// The loader that it has to be for, if only one will do.
+    pub loader: Option<Loader>,
+    /// What the player wants.
+    pub query: Query,
+}
+
+impl Default for Search {
+    fn default() -> Self {
+        Self {
+            site: Site::Modrinth,
+            within: Within::default(),
+            loader: None,
+            query: Query::default(),
+        }
+    }
+}
+
+/// A mod or modpack that was found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     /// Where.
     pub site: Site,
+    /// What it is.
+    pub kind: Kind,
     /// What it is known by there.
     pub id: String,
     /// Its name.
@@ -159,6 +205,8 @@ pub struct Found {
     pub icon: Option<String>,
     /// The loaders that it has files for.
     pub loaders: Vec<Loader>,
+    /// How often it was downloaded.
+    pub downloads: u64,
 }
 
 /// All that a mod's page tells of it.
@@ -168,8 +216,6 @@ pub struct About {
     pub found: Found,
     /// The versions of Minecraft that it has files for, the newest first.
     pub minecraft: Vec<String>,
-    /// How often it was downloaded.
-    pub downloads: u64,
     /// What its author writes about it, in HTML.
     pub text: String,
 }
@@ -181,6 +227,8 @@ pub struct ByHand {
     pub name: String,
     /// The page to get it from.
     pub page: String,
+    /// The folder to put it in.
+    pub folder: PathBuf,
 }
 
 /// A picture to show.
@@ -272,7 +320,8 @@ pub trait Backend: Send + Sync {
 
     /// Finds what most players have, for the version to offer first.
     fn popular(&self) -> Answer<Vec<Found>>;
-    fn search(&self, folder: &Path, site: Site, text: &str, skip: usize) -> Answer<Vec<Found>>;
+    /// Finds mods or modpacks, leaving out the first ones.
+    fn search(&self, search: &Search, skip: usize) -> Answer<Vec<Found>>;
     /// Tells which of a site's mods an instance has, by what they are known by
     /// there.
     fn installed(&self, folder: &Path, site: Site) -> Answer<Vec<String>>;
@@ -283,6 +332,14 @@ pub trait Backend: Send + Sync {
     /// Installs a mod and those that it needs. Gives the ones that have to be
     /// downloaded by hand.
     fn install(&self, folder: &Path, site: Site, id: &str, job: &Job) -> Answer<Vec<ByHand>>;
+    /// Makes an instance out of a modpack, for this version of Minecraft if one
+    /// is given. Gives its folder, and what has to be downloaded by hand.
+    fn install_pack(
+        &self,
+        pack: &Found,
+        minecraft: Option<&str>,
+        job: &Job,
+    ) -> Answer<(PathBuf, Vec<ByHand>)>;
     /// Gives a picture's file, if there is one.
     fn picture(&self, picture: &Picture) -> Option<Vec<u8>>;
 }
