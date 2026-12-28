@@ -46,6 +46,7 @@ public final class Agent {
         try (InputStream stream = Agent.class.getResourceAsStream("client-main")) {
             main = stream.readAllBytes();
         }
+        instrumentation.addTransformer(new OldMods());
         instrumentation.addTransformer(new ClassFileTransformer() {
             @Override
             public byte[] transform(

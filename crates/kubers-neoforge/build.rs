@@ -15,8 +15,8 @@ fn main() -> Result<()> {
     let classes = classes_folder(&out, "classes")?;
     let compiler = Compiler {
         release: "21",
-        // The game brings it.
-        class_path: &[vendored("gson-2.14.0.jar")],
+        // The game brings the first, NeoForge the others.
+        class_path: &["gson-2.14.0.jar", "asm-9.11.jar", "asm-tree-9.11.jar"].map(vendored),
         strict: true,
     };
     compiler.compile(&files_under(Path::new("java"), "java")?, &classes)?;

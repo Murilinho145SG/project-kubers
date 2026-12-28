@@ -13,8 +13,8 @@ mod selection;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use kubers_core::{
-    Demand, Dependency, DependencyKind, Diagnosis, Environment, ForeignJar, Loader, Mod, ModFolder,
-    ModId, ModRef, Platform, Problem, Remedy, Waiver, Warning,
+    Demand, Dependency, DependencyKind, Diagnosis, Environment, ForeignJar, Mod, ModFolder, ModId,
+    ModRef, Platform, Problem, Remedy, Waiver, Warning,
 };
 use kubers_version::{Placement, VersionRange};
 
@@ -30,20 +30,6 @@ struct Ask<'a> {
 #[must_use]
 pub fn select(mods: Vec<Mod>, environment: &Environment) -> Vec<Mod> {
     Selection::new(mods, environment).0.into_mods()
-}
-
-/// Whether no mod asks for another version of the loader that it is made for.
-#[must_use]
-pub fn accept(mods: &[Mod], loader: Loader, version: &str) -> bool {
-    let own = mods.iter().filter(|each| each.loader == loader);
-    let mut asks = own.flat_map(|each| &each.dependencies).filter(|asked| {
-        let is_needed = matches!(
-            asked.kind,
-            DependencyKind::Required | DependencyKind::Optional
-        );
-        is_needed && platform::named(&asked.id, loader) == Some(Platform::Loader(loader))
-    });
-    asks.all(|asked| asked.range.contains(version))
 }
 
 /// Checks the mods of a folder against each other and the game.

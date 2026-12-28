@@ -40,7 +40,7 @@ fn describe(folder: &Path) -> Option<Game> {
 pub(crate) fn help(minecraft: &str) -> Help {
     if kubers_bridge::supports(minecraft) && kubers_krs::supports(minecraft) {
         Help::LoadsAll
-    } else if kubers_neoforge::versions_for(minecraft).next().is_some() {
+    } else if kubers_neoforge::version_for(minecraft).is_some() {
         Help::LoadsEither
     } else if kubers_fabric::supports(minecraft) {
         Help::LoadsFabric
