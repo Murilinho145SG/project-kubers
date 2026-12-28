@@ -315,6 +315,14 @@ fn is_plain(name: &str) -> bool {
     !matches!(name, "" | "." | "..") && !name.contains(['/', '\\', ':', '\0'])
 }
 
+/// What Fabric's API is on Modrinth. For a game that `NeoForge` runs,
+/// [`Market::files`] gives its port.
+#[must_use]
+pub fn fabric_api() -> (Site, &'static str) {
+    let [(site, id, _), _] = FABRIC_API;
+    (site, id)
+}
+
 /// `NeoForge` cannot run Fabric's own API, which most of its mods ask for.
 fn right_api(site: Site, id: String, target: &Target) -> String {
     let has_neoforge = target.loaders.contains(&Loader::NeoForge);
