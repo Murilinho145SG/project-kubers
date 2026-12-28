@@ -2,11 +2,13 @@
 //! landscapes for instances that have none yet.
 
 use std::collections::HashMap;
+use std::io::Cursor;
 use std::sync::Arc;
 
 use eframe::egui::{
     ColorImage, Context, CornerRadius, Image, Rect, TextureHandle, TextureOptions, Ui, Vec2, pos2,
 };
+use image::{ImageReader, Limits};
 use kubers_look::style;
 
 use crate::jobs::{Asked, Wake};
@@ -16,6 +18,8 @@ use crate::{Backend, Picture};
 /// As large as a player's picture is ever shown, and that of a mod.
 const LARGEST: u32 = 1200;
 const LARGEST_ICON: u32 = 128;
+/// The most memory that opening one may take, for some come from anywhere.
+const MEMORY: u64 = 256 << 20;
 /// How many are kept. Lists of mods go on without an end.
 const MOST: usize = 240;
 /// How many are read at once, however fast the player scrolls.
@@ -23,6 +27,14 @@ const AT_ONCE: usize = 12;
 
 #[derive(Default)]
 pub(crate) struct Pictures(HashMap<Picture, Kept>);
+
+/// What has become of a picture that was asked for.
+pub(crate) enum Look<'a> {
+    Waiting,
+    /// There is none, or it cannot be shown.
+    Missing,
+    There(&'a TextureHandle),
+}
 
 struct Kept {
     asked: Asked<Option<TextureHandle>>,
@@ -37,6 +49,19 @@ impl Pictures {
         backend: &Arc<dyn Backend>,
         picture: Picture,
     ) -> Option<&TextureHandle> {
+        match self.look(ctx, backend, picture) {
+            Look::There(picture) => Some(picture),
+            Look::Waiting | Look::Missing => None,
+        }
+    }
+
+    /// Gives a picture once it is there, or tells that there is none.
+    pub(crate) fn look(
+        &mut self,
+        ctx: &Context,
+        backend: &Arc<dyn Backend>,
+        picture: Picture,
+    ) -> Look<'_> {
         let now = ctx.cumulative_pass_nr();
         if !self.0.contains_key(&picture) {
             let waiting = self
@@ -48,7 +73,7 @@ impl Pictures {
                 });
             if waiting.count() >= AT_ONCE {
                 // One that is done has the window look again.
-                return None;
+                return Look::Waiting;
             }
             self.make_room(now);
         }
@@ -58,7 +83,7 @@ impl Pictures {
             let wake = Wake::default();
             wake.set(Some(ctx.clone()));
             let largest = match picture {
-                Picture::Taken(_) => LARGEST,
+                Picture::Taken(_) | Picture::Large(_) => LARGEST,
                 Picture::Online(_) | Picture::Mod(_) => LARGEST_ICON,
             };
             let asked = Asked::new(&wake, move || {
@@ -68,7 +93,11 @@ impl Pictures {
             Kept { asked, seen: now }
         });
         kept.seen = now;
-        kept.asked.get()?.as_ref()
+        match kept.asked.get() {
+            None => Look::Waiting,
+            Some(None) => Look::Missing,
+            Some(Some(picture)) => Look::There(picture),
+        }
     }
 
     /// Lets go of the one that was out of sight for longest, if there are many.
@@ -86,7 +115,7 @@ impl Pictures {
     /// Forgets what players may have changed, so that it is read again.
     pub(crate) fn refresh(&mut self) {
         self.0
-            .retain(|picture, _| matches!(picture, Picture::Online(_)));
+            .retain(|picture, _| matches!(picture, Picture::Online(_) | Picture::Large(_)));
     }
 
     /// Paints a mod's picture, or its first letter.
@@ -129,7 +158,13 @@ impl Pictures {
 }
 
 fn read(bytes: &[u8], largest: u32) -> Option<ColorImage> {
-    let image = image::load_from_memory(bytes).ok()?;
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(MEMORY);
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    reader.limits(limits);
+    let image = reader.decode().ok()?;
     let image = if image.width().max(image.height()) > largest {
         image.thumbnail(largest, largest)
     } else {

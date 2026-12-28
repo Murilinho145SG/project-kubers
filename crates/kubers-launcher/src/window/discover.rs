@@ -4,15 +4,16 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{
-    Button, ComboBox, Context, FontId, Key, ProgressBar, Rect, ScrollArea, Sides, TextEdit, Ui,
-    vec2,
+    Align, ComboBox, Context, FontId, Key, Layout, ProgressBar, Rect, ScrollArea, Sense, Sides,
+    TextEdit, Ui, vec2,
 };
 use kubers_core::{Help, Site};
 use kubers_look::icon::Icon;
-use kubers_look::{show, style};
+use kubers_look::style;
 
+use super::mod_page::named;
 use super::tiles::{Tiles, card, inside};
-use super::{Notice, Screen, Window, label, new, nothing, soft};
+use super::{Notice, Screen, Window, label, mod_page, new, nothing, soft};
 use crate::jobs::Asked;
 use crate::{Answer, ByHand, Found, Job, Picture};
 
@@ -74,13 +75,6 @@ impl Page {
     /// Installs in this instance from now on.
     pub(super) fn choose(&mut self, folder: &Path) {
         self.folder = Some(folder.to_owned());
-    }
-
-    /// Searches for this mod when the screen is shown.
-    pub(super) fn look_for(&mut self, name: &str) {
-        name.clone_into(&mut self.text);
-        self.site = Site::Modrinth;
-        self.is_for = None;
     }
 
     fn clear(&mut self) {
@@ -183,7 +177,9 @@ impl Window {
                         ui.selectable_value(&mut folder, one.folder.clone(), &one.name);
                     }
                 });
-                ui.label(soft(format!("Minecraft {}", chosen.minecraft)));
+                let loaders = self.loaders(chosen);
+                let game = format!("Minecraft {}  ·  {loaders}", chosen.minecraft);
+                ui.label(soft(game));
             });
         });
         ui.add_space(6.0);
@@ -264,14 +260,20 @@ impl Window {
         if std::mem::take(&mut self.discover.is_new) {
             area = area.vertical_scroll_offset(0.0);
         }
+        let mut opened = None;
         let shown = tiles.scroll(ui, area, found.len() + to_come, |ui, rect, at| {
-            card(ui, rect, None);
-            let rect = rect.shrink2(vec2(14.0, 12.0));
+            let within = rect.shrink2(vec2(14.0, 12.0));
             let Some(found) = found.get(at) else {
-                place(ui, rect);
+                card(ui, rect, None);
+                place(ui, within);
                 return;
             };
-            inside(ui, rect, |ui| {
+            let response = ui.interact(rect, ui.scope_id().with(&found.id), Sense::click());
+            card(ui, rect, Some(&response));
+            if response.clicked() {
+                opened = Some(found.clone());
+            }
+            inside(ui, within, |ui| {
                 ui.push_id(&found.id, |ui| self.found(ui, folder, found));
             });
         });
@@ -280,66 +282,81 @@ impl Window {
         if is_near && self.discover.has_more && !is_waiting {
             self.search(folder);
         }
+        if let Some(found) = opened {
+            self.open_found(Screen::Discover, found);
+        }
     }
 
     fn found(&mut self, ui: &mut Ui, folder: &Path, found: &Found) {
+        // Installing comes first, for the rest takes what room it leaves.
+        let layout = Layout::right_to_left(Align::Center);
+        ui.with_layout(layout, |ui| {
+            self.install_button(ui, Some(folder), found);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let icon = found.icon.clone().map(Picture::Online);
+                self.pictures
+                    .icon(ui, &self.backend, icon, &found.name, 58.0);
+                ui.add_space(4.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.add(label(style::heading(&found.name, 16.0)));
+                    let by = [found.author.clone(), named(&found.loaders)];
+                    let by: Vec<_> = by.into_iter().filter(|text| !text.is_empty()).collect();
+                    ui.add(label(soft(by.join("  ·  "))));
+                    ui.add(label(found.about.as_str().into()));
+                });
+            });
+        });
+    }
+
+    /// The button that installs a mod, or how far that is. Without an
+    /// instance to install in, it leads to making one.
+    pub(super) fn install_button(&mut self, ui: &mut Ui, folder: Option<&Path>, found: &Found) {
         let labels = self.labels;
+        let install = style::main_action(Icon::Download, labels.install);
+        let Some(folder) = folder else {
+            if ui.add(install).clicked() {
+                self.screen = Screen::New(new::Page::default());
+            }
+            return;
+        };
         let what: What = (folder.to_owned(), found.site, found.id.clone());
-        let installing = self.discover.installs.iter();
-        let installing = installing.clone().find(|install| install.what == what);
-        let part = installing.map(|install| install.job.progress.part());
-        let is_installed = self.discover.installed.contains(&what);
-        let mut wants_it = false;
-        {
-            Sides::new().shrink_left().height(62.0).show(
-                ui,
-                |ui| {
-                    let icon = found.icon.clone().map(Picture::Online);
-                    self.pictures
-                        .icon(ui, &self.backend, icon, &found.name, 58.0);
-                    ui.add_space(4.0);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.add(label(style::heading(&found.name, 16.0)));
-                        ui.add(label(soft(&found.author)));
-                        ui.add(label(found.about.as_str().into()));
-                    });
-                },
-                |ui| {
-                    if let Some(part) = part {
-                        ui.add(
-                            ProgressBar::new(part)
-                                .desired_width(110.0)
-                                .fill(style::KUBERS),
-                        );
-                    } else if is_installed {
-                        ui.label(style::heading(labels.installed, 14.0).color(style::KUBERS));
-                    } else {
-                        wants_it = ui
-                            .add(style::main_action(Icon::Download, labels.install))
-                            .clicked();
-                    }
-                    let page = Button::image(Icon::Page.image(17.0, style::SOFT));
-                    if ui.add(page).on_hover_text(labels.page).clicked() {
-                        show(&found.page);
-                    }
-                },
-            );
+        let mut installs = self.discover.installs.iter();
+        if let Some(install) = installs.find(|install| install.what == what) {
+            let bar = ProgressBar::new(install.job.progress.part());
+            ui.add(bar.desired_width(110.0).fill(style::KUBERS));
+            return;
         }
-        if wants_it {
-            let job = Job::default();
-            let (backend, own, asked) = (self.backend.clone(), job.clone(), what.clone());
-            let answer = Asked::new(&self.wake, move || {
-                let (folder, site, id) = asked;
-                backend.install(&folder, site, &id, &own)
-            });
-            self.discover.installs.push(Install {
-                what,
-                name: found.name.clone(),
-                job,
-                answer,
-            });
+        if self.discover.installed.contains(&what) {
+            ui.label(style::heading(labels.installed, 14.0).color(style::KUBERS));
+            return;
         }
+        if !ui.add(install).clicked() {
+            return;
+        }
+        let job = Job::default();
+        let (backend, own, asked) = (self.backend.clone(), job.clone(), what.clone());
+        let answer = Asked::new(&self.wake, move || {
+            let (folder, site, id) = asked;
+            backend.install(&folder, site, &id, &own)
+        });
+        self.discover.installs.push(Install {
+            what,
+            name: found.name.clone(),
+            job,
+            answer,
+        });
+    }
+
+    /// Opens the page of a mod that was found, to install in the instance
+    /// that is chosen.
+    pub(super) fn open_found(&mut self, from: Screen, found: Found) {
+        let mut fitting = self.instances.iter().flatten();
+        let mut fitting = fitting.by_ref().filter(|one| one.help != Help::Nothing);
+        let first = fitting.next().map(|one| one.folder.clone());
+        let chosen = self.discover.folder.clone().filter(|_| first.is_some());
+        let page = mod_page::Page::of_found(from, chosen.or(first), found);
+        self.screen = Screen::Mod(Box::new(page));
     }
 }
 
@@ -358,19 +375,27 @@ fn place(ui: &Ui, rect: Rect) {
 /// Has a mod described in letters that the window has.
 pub(super) fn readable(ctx: &Context, found: Found) -> Found {
     Found {
-        name: drawable(ctx, &found.name),
-        about: drawable(ctx, &found.about),
+        name: title(ctx, &found.name),
+        about: title(ctx, &found.about),
         ..found
     }
 }
 
 /// Leaves out what the letters of the window do not have, such as pictures.
-fn drawable(ctx: &Context, text: &str) -> String {
+pub(super) fn drawable(ctx: &Context, text: &str) -> String {
     let font = FontId::default();
-    let has = |letter: &char| ctx.fonts_mut(|fonts| fonts.has_glyph(&font, *letter));
-    let drawable: String = text.chars().filter(has).collect();
+    let has = |letter: &char| {
+        let is_there = ctx.fonts_mut(|fonts| fonts.has_glyph(&font, *letter));
+        is_there || letter.is_whitespace()
+    };
+    text.chars().filter(has).collect()
+}
+
+/// As [`drawable`], but something for a text that would have nothing left:
+/// boxes tell a little more than nothing.
+fn title(ctx: &Context, text: &str) -> String {
+    let drawable = drawable(ctx, text);
     let drawable = drawable.trim();
-    // Boxes tell a little more than nothing.
     let shown = if drawable.is_empty() { text } else { drawable };
     shown.to_owned()
 }
@@ -388,6 +413,7 @@ mod tests {
             about: String::new(),
             page: String::new(),
             icon: None,
+            loaders: Vec::new(),
         });
         found.collect()
     }

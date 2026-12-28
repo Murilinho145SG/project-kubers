@@ -40,6 +40,7 @@ impl Window {
         style::round_off(ui.painter(), rect, 14, style::BACKGROUND);
 
         let labels = self.labels;
+        let loaders = self.loaders(instance);
         let mut goes = false;
         if shown == Shown::OwnPage {
             let corner = Rect::from_min_size(rect.min + vec2(16.0, 14.0), vec2(200.0, 34.0));
@@ -61,7 +62,12 @@ impl Window {
                         ui.add(label(style::heading(&instance.name, 34.0)));
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
-                            style::chip(ui, Icon::Game, &instance.minecraft);
+                            style::chip(
+                                ui,
+                                Icon::Game,
+                                &format!("Minecraft {}", instance.minecraft),
+                            );
+                            style::chip(ui, Icon::Loader, &loaders);
                             style::chip(ui, Icon::Mods, &self.words.mods(instance.mods));
                             if rect.width() > NARROW {
                                 let played = self.words.played(instance.played);
@@ -85,6 +91,17 @@ impl Window {
             );
         });
         goes
+    }
+}
+
+impl Window {
+    /// Names what loads the mods of an instance, or could.
+    pub(super) fn loaders(&self, instance: &Instance) -> String {
+        if instance.loaders.is_empty() {
+            self.words.kinds(instance.help).to_owned()
+        } else {
+            instance.loaders.join(" + ")
+        }
     }
 }
 

@@ -3,14 +3,15 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use eframe::egui::{Button, ScrollArea, Sides, Slider, TextEdit, Ui, vec2};
+use eframe::egui::{Button, ScrollArea, Sense, Sides, Slider, TextEdit, Ui, vec2};
 use kubers_look::icon::Icon;
 use kubers_look::{show, style};
 
 use super::hero::Shown;
+use super::mod_page::named;
 use super::notice::report_text;
 use super::tiles::{Tiles, card, inside};
-use super::{Screen, Window, label, nothing, soft};
+use super::{Screen, Window, label, mod_page, nothing, soft};
 use crate::jobs::{Asked, finished};
 use crate::pictures::Pictures;
 use crate::{Answer, Backend, Instance, ModFile, Picture};
@@ -45,6 +46,8 @@ pub(super) struct Page {
     contents: Option<Contents>,
     reading: Vec<((), Asked<Contents>)>,
     changes: Vec<((), Asked<Answer<()>>)>,
+    /// The mod whose page the player wants to see.
+    opened: Option<ModFile>,
 }
 
 impl Page {
@@ -58,7 +61,15 @@ impl Page {
             contents: None,
             reading: Vec::new(),
             changes: Vec::new(),
+            opened: None,
         }
+    }
+}
+
+impl Page {
+    /// Has the mods read again, for they were changed elsewhere.
+    pub(super) fn forget(&mut self) {
+        self.contents = None;
     }
 }
 
@@ -109,12 +120,19 @@ impl Window {
                         ui.set_width(ui.available_width());
                         ui.add(label(self.words.has_problems().into()));
                     });
-                    let notice = notice.response.interact(eframe::egui::Sense::click());
+                    let notice = notice.response.interact(Sense::click());
                     if notice.clicked() {
                         page.tab = Tab::Problems;
                     }
                 }
                 goes_back |= self.mods(ui, &mut page, &instance);
+                if let Some(file) = page.opened.take() {
+                    let folder = page.folder.clone();
+                    let from = Screen::Instance(Box::new(page));
+                    self.screen =
+                        Screen::Mod(Box::new(mod_page::Page::of_file(from, folder, file)));
+                    return;
+                }
             }
             Tab::Problems => match &page.contents {
                 None => {
@@ -135,7 +153,7 @@ impl Window {
         }
         // Something on the page may have led elsewhere already.
         if !goes_back && matches!(self.screen, Screen::Library) {
-            self.screen = Screen::Instance(page);
+            self.screen = Screen::Instance(Box::new(page));
         }
     }
 
@@ -195,13 +213,18 @@ impl Window {
             nothing(ui, Icon::Mods, labels.no_mods, labels.no_mods_about);
         }
         let mut change: Option<(String, Change)> = None;
+        let mut opened = None;
         // Until it is done, a second one could be about a file that is gone.
         let can_change = page.changes.is_empty();
         let (pictures, backend) = (&mut self.pictures, &self.backend);
         let tiles = Tiles::new(ui, 460.0, MOD);
         tiles.scroll(ui, ScrollArea::vertical(), mods.len(), |ui, rect, at| {
             let each = &mods[at];
-            card(ui, rect, None);
+            let response = ui.interact(rect, ui.scope_id().with(&each.file), Sense::click());
+            card(ui, rect, Some(&response));
+            if response.clicked() {
+                opened = Some(each.clone());
+            }
             let row = |ui: &mut Ui| {
                 ui.push_id(&each.file, |ui| {
                     ui.add_enabled_ui(can_change, |ui| {
@@ -215,6 +238,7 @@ impl Window {
                 change = Some((each.file.clone(), what));
             }
         });
+        page.opened = opened;
         if let Some((file, what)) = change {
             let (backend, folder) = (self.backend.clone(), page.folder.clone());
             let asked = Asked::new(&self.wake, move || match what {
@@ -288,8 +312,18 @@ fn mod_row(
     remove: &str,
 ) -> Option<Change> {
     let (name, about) = match &each.about {
-        Some((name, version)) => (name.as_str(), version.as_str()),
-        None => (each.file.as_str(), each.file.as_str()),
+        Some(told) => {
+            let minecraft = told.minecraft.as_ref();
+            let minecraft = minecraft.map(|versions| format!("Minecraft {versions}"));
+            let about = [
+                Some(told.version.clone()),
+                Some(named(&told.loaders)),
+                minecraft,
+            ];
+            let about: Vec<_> = about.into_iter().flatten().collect();
+            (told.name.as_str(), about.join("  ·  "))
+        }
+        None => (each.file.as_str(), String::new()),
     };
     let left = |ui: &mut Ui| {
         let picture = Some(Picture::Mod(each.path.clone()));

@@ -5,6 +5,7 @@
 mod door;
 mod jobs;
 mod pictures;
+mod prose;
 mod scenery;
 mod stay;
 mod tray;
@@ -14,7 +15,7 @@ mod words;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use kubers_core::{Help, Language, Site};
+use kubers_core::{Help, Language, Loader, Site};
 use kubers_net::Progress;
 use thiserror::Error;
 
@@ -75,6 +76,8 @@ pub struct Instance {
     pub help: Help,
     /// How many files its mods folder has in use.
     pub mods: usize,
+    /// The names of the loaders that these need, the most needed first.
+    pub loaders: Vec<String>,
     /// How much memory the game may take, in megabytes.
     pub memory: u32,
     /// For how many minutes it was played.
@@ -114,10 +117,27 @@ pub struct ModFile {
     pub file: String,
     /// Where it is now.
     pub path: PathBuf,
-    /// The mod's name and version, when they could be read.
-    pub about: Option<(String, String)>,
+    /// What it says of itself, when that could be read.
+    pub about: Option<Told>,
     /// Whether the game loads it.
     pub is_on: bool,
+}
+
+/// What a mod's file says of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Told {
+    /// Its name.
+    pub name: String,
+    /// Its version.
+    pub version: String,
+    /// Who made it.
+    pub author: String,
+    /// What it does.
+    pub text: String,
+    /// The loaders that it is made for.
+    pub loaders: Vec<Loader>,
+    /// The versions of Minecraft that it asks for, in words.
+    pub minecraft: Option<String>,
 }
 
 /// A mod that was found.
@@ -137,6 +157,21 @@ pub struct Found {
     pub page: String,
     /// Where its picture is.
     pub icon: Option<String>,
+    /// The loaders that it has files for.
+    pub loaders: Vec<Loader>,
+}
+
+/// All that a mod's page tells of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct About {
+    /// The mod.
+    pub found: Found,
+    /// The versions of Minecraft that it has files for, the newest first.
+    pub minecraft: Vec<String>,
+    /// How often it was downloaded.
+    pub downloads: u64,
+    /// What its author writes about it, in HTML.
+    pub text: String,
 }
 
 /// A file that its author only lets people get from the site.
@@ -156,8 +191,10 @@ pub enum Picture {
     Taken(PathBuf),
     /// The one that a mod brings, given its file.
     Mod(PathBuf),
-    /// One from the internet.
+    /// A small one from the internet.
     Online(String),
+    /// One from the internet, to look at.
+    Large(String),
 }
 
 /// What is being done.
@@ -236,6 +273,10 @@ pub trait Backend: Send + Sync {
     /// Finds what most players have, for the version to offer first.
     fn popular(&self) -> Answer<Vec<Found>>;
     fn search(&self, folder: &Path, site: Site, text: &str, skip: usize) -> Answer<Vec<Found>>;
+    /// Reads the page of a mod.
+    fn about(&self, site: Site, id: &str) -> Answer<About>;
+    /// Reads the page of the mod that a file is of, if a site has it.
+    fn about_file(&self, file: &Path) -> Answer<Option<About>>;
     /// Installs a mod and those that it needs. Gives the ones that have to be
     /// downloaded by hand.
     fn install(&self, folder: &Path, site: Site, id: &str, job: &Job) -> Answer<Vec<ByHand>>;

@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use kubers_core::{Help, Loader, ModFolder, Side, Site};
-use kubers_launcher::{Answer, ByHand, Failure, Job, ModFile, Stage};
+use kubers_launcher::{Answer, ByHand, Failure, Job, ModFile, Stage, Told};
 use kubers_market::Target;
 use kubers_net::Download;
 
@@ -24,21 +24,22 @@ impl Desk {
     pub(super) fn list_mods(&self, folder: &Path) -> Answer<Vec<ModFile>> {
         let instance = self.library.open(folder).map_err(fail)?;
         let files = instance.mods().map_err(fail)?;
-        let mods = instance.game().join("mods");
-        let read = if mods.is_dir() {
-            read(&mods)?.mods
-        } else {
-            Vec::new()
-        };
-        let mut about = HashMap::new();
-        for each in read.into_iter().filter(|each| !each.source.is_bundled()) {
-            // A jar with several mods is known by its first.
-            about
-                .entry(each.source.file)
-                .or_insert((each.name, each.version));
-        }
-        let files = files.into_iter().map(|file| ModFile {
-            about: about.remove(&file.name).filter(|_| file.is_on),
+        let paths: Vec<_> = files.iter().map(|file| file.path.clone()).collect();
+        let about = kubers_jars::about(&paths).into_iter();
+        let told = about.map(|about| {
+            about.map(|about| Told {
+                name: about.name,
+                version: about.version,
+                author: about.author,
+                text: about.text,
+                loaders: about.loaders,
+                minecraft: about
+                    .minecraft
+                    .map(|range| kubers_report::versions(&range, self.language)),
+            })
+        });
+        let files = files.into_iter().zip(told).map(|(file, about)| ModFile {
+            about,
             file: file.name,
             path: file.path,
             is_on: file.is_on,

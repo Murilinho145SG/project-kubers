@@ -49,7 +49,16 @@ const LABELS: Labels = Labels {
     install_in: "Install in",
     install: "Install",
     installed: "Installed",
-    page: "See page",
+    page: "See on the site",
+    enabled: "In use",
+    loader: "Loader",
+    author: "Author",
+    file: "File",
+    downloads: "Downloads",
+    installed_version: "Installed version",
+    unknown_mod: "This file is not on Modrinth or CurseForge. All that kubers knows is what the \
+                  mod says of itself.",
+    nothing_written: "The author wrote nothing about this mod.",
     again: "Try again",
     nothing_found: "No mod found for this instance",
     by_hand: "Download these from the site",
@@ -101,6 +110,24 @@ impl Words for English {
             0 => "no mods".into(),
             1 => "1 mod".into(),
             _ => format!("{count} mods"),
+        }
+    }
+
+    fn kinds(&self, help: Help) -> &'static str {
+        match help {
+            Help::LoadsAll => "Fabric, NeoForge or kubers",
+            Help::LoadsEither => "Fabric or NeoForge",
+            Help::Assists(Loader::NeoForge) => "NeoForge",
+            Help::LoadsFabric | Help::Assists(_) => "Fabric",
+            Help::Nothing => "Without mods",
+        }
+    }
+
+    fn count(&self, count: u64) -> String {
+        match count {
+            0..1_000 => count.to_string(),
+            1_000..1_000_000 => format!("{}K", count / 1_000),
+            _ => format!("{}M", count / 1_000_000),
         }
     }
 

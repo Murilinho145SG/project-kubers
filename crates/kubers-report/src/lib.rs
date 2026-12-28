@@ -87,6 +87,12 @@ pub fn render(diagnosis: &Diagnosis, environment: &Environment, language: Langua
     report.text
 }
 
+/// Puts the versions that a mod accepts in words, such as "6.0 or newer".
+#[must_use]
+pub fn versions(range: &VersionRange, language: Language) -> String {
+    phrases::versions(phrases(language), range)
+}
+
 struct Report {
     text: String,
     phrases: &'static dyn Phrases,

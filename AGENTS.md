@@ -459,12 +459,18 @@ click. So players download one file:
   `frame.rs` forgets the button then, or nothing would be hovered until the next click.
 - A second launcher calls the first by `launcher.sock` and ends (`door.rs`).
 - What has no picture is painted by `scenery.rs`: a landscape for an instance and a face
-  for an account, always the same for a name. Mods show the picture in their jar.
+  for an account, always the same for a name. Mods show the icon in their jar (`iconFile` with NeoForge),
+  then the one of their site, and only then their `logoFile`, which is often a banner.
 - Icons are SVG files in `kubers-look/icons`, one for each `Icon`. Every screen has to look
   right from 860 by 560 up to a whole big screen: `tiles.rs` makes as many columns as fit.
 - Lists that may be long go through `Tiles::scroll`, which makes only what is in sight. The
   search asks for the next mods before the player gets to the end, and `pictures.rs` lets go
   of those out of sight for longest.
+- Mods have a page inside kubers (`mod_page.rs`), found on a site or installed. An installed
+  one is looked up by its file's checksum: SHA-1 on Modrinth, `MurmurHash2` without white
+  space on CurseForge. What neither site knows shows what its jar says.
+- What authors write is HTML that may hold anything. `prose.rs` takes words, pictures and links
+  out of it; only addresses on the internet are ever opened.
 - The splash plays only when kubers starts, takes no longer than its 1.5 s, and ends at a
   click or a key.
 - `CurseForge`'s key is in `kubers/curseforge.key` among the user's settings, or built in

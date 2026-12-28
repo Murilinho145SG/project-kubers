@@ -340,16 +340,63 @@ fn mods_of_two_loaders_are_read_side_by_side() {
 #[test]
 fn pictures_are_found_where_the_manifest_says() {
     let folder = TempDir::new().unwrap();
-    let picture_of = |files: &[(&str, &[u8])]| {
+    let pictures_of = |files: &[(&str, &[u8])]| {
         let path = folder.path().join("a.jar");
         fs::write(&path, jar(files)).unwrap();
-        picture(&path)
+        (icon(&path), logo(&path))
     };
-    let neoforge = b"[[mods]]\nmodId = \"a\"\nlogoFile = \"a.png\"";
-    let found = picture_of(&[(neoforge::PATH, neoforge), ("a.png", b"one")]);
-    assert_eq!(found.as_deref(), Some(&b"one"[..]));
+    let neoforge = b"[[mods]]\nmodId = \"a\"\nlogoFile = \"a.png\"\niconFile = \"i.png\"";
+    let found = pictures_of(&[(neoforge::PATH, neoforge), ("a.png", b"a"), ("i.png", b"i")]);
+    assert_eq!(found, (Some(b"i".to_vec()), Some(b"a".to_vec())));
     let fabric = br#"{"icon": {"16": "s.png", "128": "./l.png"}}"#;
-    let found = picture_of(&[(fabric::PATH, fabric), ("s.png", b"s"), ("l.png", b"l")]);
-    assert_eq!(found.as_deref(), Some(&b"l"[..]));
-    assert_eq!(picture_of(&[(neoforge::PATH, b"[[mods]]")]), None);
+    let found = pictures_of(&[(fabric::PATH, fabric), ("s.png", b"s"), ("l.png", b"l")]);
+    assert_eq!(found, (Some(b"l".to_vec()), None));
+    let none = pictures_of(&[(neoforge::PATH, b"[[mods]]")]);
+    assert_eq!(none, (None, None));
+}
+
+#[test]
+fn jars_tell_players_of_their_mods() {
+    let folder = TempDir::new().unwrap();
+    let neoforge = br#"
+        authors = "Ana"
+        [[mods]]
+        modId = "a"
+        displayName = "Mod A"
+        version = "2.0"
+        description = " Adds things. "
+        [[dependencies.a]]
+        modId = "minecraft"
+        versionRange = "[26.4,)"
+    "#;
+    let fabric = br#"{"schemaVersion": 1, "id": "b", "version": "1.0", "authors": ["Ana", {"name": "Bia"}]}"#;
+    let files: [(&str, Vec<u8>); 3] = [
+        // One that is turned off tells as much.
+        ("a.jar.disabled", jar(&[(neoforge::PATH, neoforge)])),
+        ("b.jar", jar(&[(fabric::PATH, fabric)])),
+        ("c.jar", b"broken".to_vec()),
+    ];
+    let paths: Vec<_> = files
+        .into_iter()
+        .map(|(name, bytes)| {
+            let path = folder.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            path
+        })
+        .collect();
+    let told = about(&paths);
+    let [Some(a), Some(b), None] = &told[..] else {
+        panic!("{told:?}");
+    };
+    assert_eq!((&*a.name, &*a.version, &*a.author), ("Mod A", "2.0", "Ana"));
+    assert_eq!(
+        (&*a.text, &a.loaders[..]),
+        ("Adds things.", &[Loader::NeoForge][..])
+    );
+    assert!(a.minecraft.as_ref().unwrap().contains("26.4.1"));
+    assert_eq!((&*b.name, &*b.author), ("b", "Ana, Bia"));
+    assert_eq!(
+        (&b.loaders[..], &b.minecraft),
+        (&[Loader::Fabric][..], &None)
+    );
 }
