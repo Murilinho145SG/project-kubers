@@ -451,6 +451,8 @@ click. So players download one file:
   is one. On Wayland no program can hide its window or bring it to the front, so `stay.rs`
   closes it and shows the same `Window` in another. It comes back by itself when a game
   crashed. Elsewhere there is no icon yet, and closing the window ends the launcher.
+- Once the system moves or resizes a window, it does not tell that the button was let go.
+  `frame.rs` forgets the button then, or nothing would be hovered until the next click.
 - A second launcher calls the first by `launcher.sock` and ends (`door.rs`).
 - What has no picture is painted by `scenery.rs`: a landscape for an instance and a face
   for an account, always the same for a name. Mods show the picture in their jar.

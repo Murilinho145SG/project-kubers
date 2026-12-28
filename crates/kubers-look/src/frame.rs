@@ -3,8 +3,9 @@
 //! it, or not at all. macOS keeps its own, which players look for on the left.
 
 use eframe::egui::{
-    Area, Context, CornerRadius, CursorIcon, Id, Order, Painter, Pos2, Rect, ResizeDirection,
-    Response, Sense, Stroke, StrokeKind, Ui, ViewportBuilder, ViewportCommand, pos2, vec2,
+    Area, Context, CornerRadius, CursorIcon, Id, Order, Painter, PointerState, Pos2, Rect,
+    ResizeDirection, Response, Sense, Stroke, StrokeKind, Ui, ViewportBuilder, ViewportCommand,
+    pos2, vec2,
 };
 
 use crate::style;
@@ -84,8 +85,17 @@ fn move_by(ctx: &Context, bar: &Response) {
     if bar.double_clicked() {
         ctx.send_viewport_cmd(ViewportCommand::Maximized(!is_maximized(ctx)));
     } else if bar.drag_started() {
-        ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+        hand_over(ctx, ViewportCommand::StartDrag);
     }
+}
+
+/// Lets the system go on with what the pointer has begun. It keeps to itself
+/// that the button is let go, and a pointer that still seems to hold the bar
+/// would hover over nothing else until the next click.
+fn hand_over(ctx: &Context, command: ViewportCommand) {
+    ctx.send_viewport_cmd(command);
+    ctx.input_mut(|input| input.pointer = PointerState::default());
+    ctx.stop_dragging();
 }
 
 /// Draws what is on a button.
@@ -168,7 +178,7 @@ fn resize(ctx: &Context, window: Rect) -> bool {
     };
     ctx.set_cursor_icon(cursor);
     if is_pressed {
-        ctx.send_viewport_cmd(ViewportCommand::BeginResize(direction));
+        hand_over(ctx, ViewportCommand::BeginResize(direction));
     }
     true
 }
@@ -214,7 +224,49 @@ fn point_out(ctx: &Context) {
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui::{Event, Modifiers, PointerButton, RawInput};
+
     use super::*;
+
+    /// Presses at a place and moves a little, and never tells of letting go.
+    /// Gives what was asked of the system, and whether the button seems down.
+    #[cfg(not(target_os = "macos"))]
+    fn drag_from(at: Pos2) -> (Vec<ViewportCommand>, bool) {
+        let ctx = Context::default();
+        let press = Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers: Modifiers::NONE,
+        };
+        let moved = |x| Event::PointerMoved(at + vec2(x, 0.0));
+        let mut asked = Vec::new();
+        for events in [vec![moved(0.0)], vec![press], vec![moved(20.0)], vec![]] {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
+                events,
+                ..RawInput::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| show(ui, |_| {}));
+            output.textures_delta.clear();
+            for window in output.viewport_output.values_mut() {
+                asked.append(&mut window.commands);
+            }
+        }
+        (asked, ctx.input(|input| input.pointer.any_down()))
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn the_pointer_is_free_once_the_system_moves_the_window() {
+        let (asked, is_down) = drag_from(pos2(300.0, 20.0));
+        assert!(asked.contains(&ViewportCommand::StartDrag));
+        assert!(!is_down);
+        let (asked, is_down) = drag_from(pos2(798.0, 300.0));
+        let east = ViewportCommand::BeginResize(ResizeDirection::East);
+        assert!(asked.contains(&east));
+        assert!(!is_down);
+    }
 
     #[test]
     fn edges_are_found_where_the_pointer_is() {
