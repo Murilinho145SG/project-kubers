@@ -1,5 +1,5 @@
-# Builds kubers for Linux, Windows and macOS when a version's tag is pushed, and
-# leaves the packages with their checksums in a draft of a release:
+# Builds kubers for Linux and Windows when a version's tag is pushed, and leaves
+# the packages with their checksums in a draft of a release:
 #
 #   git tag v0.1.0 && git push origin v0.1.0
 #   packaging/sign-release.sh v0.1.0
@@ -166,7 +166,10 @@ jobs:
           name: windows-${{ matrix.arch }}
           path: dist/*
 
+  # Not part of releases yet: GitHub often has no Mac with Apple's processor
+  # free, and kubers has never run on one. A pull request still tries.
   macos:
+    if: github.event_name != 'push'
     needs: version
     strategy:
       fail-fast: false
@@ -199,7 +202,7 @@ jobs:
           path: dist/*
 
   draft:
-    needs: [version, linux, windows, macos]
+    needs: [version, linux, windows]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:

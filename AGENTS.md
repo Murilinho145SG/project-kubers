@@ -601,6 +601,7 @@ Mojang. The window has to say so.
   the launcher does not restart while it has a game open. An `AppImage` is started by its own path
   each time (`kubers_update::program`), for its files are gone once its first process ends.
 - `kubersw` is there for Windows only, where `kubers.exe` always has a console.
+- Releases have nothing for macOS yet. What makes it is there, and only pull requests run it.
 - To release: raise the version in `Cargo.toml`, push the tag `v<version>`, wait for the workflow
   `release.yml` to leave a draft, and have the holder of the key run
   `packaging/sign-release.sh v<version>`, which publishes it. A pull request that changes the
