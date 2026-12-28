@@ -37,9 +37,48 @@ pub fn data_folder() -> Option<PathBuf> {
     }
 }
 
+/// The folder where browsers put what the player downloads, if there is one.
+#[must_use]
+pub fn downloads_folder() -> Option<PathBuf> {
+    let home = env::home_dir()?;
+    let set = env::var_os("XDG_CONFIG_HOME").filter(|path| !path.is_empty());
+    let settings = set.map_or_else(|| home.join(".config"), PathBuf::from);
+    // Linux has it in the player's language. Elsewhere there is no such file.
+    let named = fs::read_to_string(settings.join("user-dirs.dirs"));
+    let named = named.ok().and_then(|text| named_downloads(&text, &home));
+    let folder = named.unwrap_or_else(|| home.join("Downloads"));
+    folder.is_dir().then_some(folder)
+}
+
+fn named_downloads(settings: &str, home: &Path) -> Option<PathBuf> {
+    let mut lines = settings.lines();
+    let path = lines.find_map(|line| line.trim().strip_prefix("XDG_DOWNLOAD_DIR="))?;
+    let path = path.trim_matches('"');
+    Some(match path.strip_prefix("$HOME/") {
+        Some(inside) => home.join(inside),
+        None => path.into(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_folder_for_downloads_is_the_one_that_the_system_names() {
+        let named = |settings| named_downloads(settings, Path::new("/home/ana"));
+        assert_eq!(
+            named(
+                "# x\nXDG_DESKTOP_DIR=\"$HOME/Mesa\"\nXDG_DOWNLOAD_DIR=\"$HOME/Transferências\"\n"
+            ),
+            Some("/home/ana/Transferências".into())
+        );
+        assert_eq!(
+            named("XDG_DOWNLOAD_DIR=\"/data/new\""),
+            Some("/data/new".into())
+        );
+        assert_eq!(named(""), None);
+    }
 
     #[test]
     fn files_are_replaced_only_when_they_differ() {

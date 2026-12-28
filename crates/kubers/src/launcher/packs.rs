@@ -148,9 +148,7 @@ impl Desk {
             made.save().map_err(fail)?;
         }
         for file in &mut by_hand {
-            file.folder = made.game().join(&file.folder);
-            // It may be the first file there.
-            fs::create_dir_all(&file.folder).map_err(fail)?;
+            file.path = made.game().join(&file.path);
         }
         Ok((made.folder, by_hand))
     }
@@ -188,17 +186,20 @@ impl Desk {
                 page,
                 ..
             } = each.file;
+            let path = place(&Path::new(each.folder).join(file), optional);
             match url {
                 Some(url) => downloads.push(Download {
                     url,
-                    path: place(&Path::new(each.folder).join(file), optional),
+                    path,
                     sha1,
                     size: Some(size),
                 }),
                 None => by_hand.push(ByHand {
                     name,
                     page,
-                    folder: each.folder.into(),
+                    path,
+                    sha1,
+                    size,
                 }),
             }
         }

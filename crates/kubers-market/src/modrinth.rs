@@ -222,6 +222,17 @@ pub(crate) fn recognize(
     Ok(known.into_values().map(|owned| owned.project_id).collect())
 }
 
+/// Finds where to download files, by their checksums. Those that are not there
+/// are left out.
+pub(crate) fn downloads(net: &Net, sums: &[&str]) -> Result<HashMap<String, String>, MarketError> {
+    let question = json!({ "hashes": sums, "algorithm": "sha1" });
+    let known: HashMap<String, Version> =
+        net.ask(&format!("{API}/version_files"), &[], &question)?;
+    // A version may have several files.
+    let files = known.into_values().flat_map(|version| version.files);
+    Ok(files.map(|file| (file.hashes.sha1, file.url)).collect())
+}
+
 /// Finds the mod that a file is of.
 pub(crate) fn identify(net: &Net, file: &[u8]) -> Result<Option<String>, MarketError> {
     let url = format!("{API}/version_file/{}?algorithm=sha1", sha1(file));
