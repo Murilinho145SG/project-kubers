@@ -10,6 +10,11 @@ const LABELS: Labels = Labels {
     library: "Biblioteca",
     discover: "Descobrir",
     accounts: "Contas",
+    update: "Reiniciar para atualizar",
+    get_update: "Baixar a versão nova",
+    fetching_update: "Baixando a versão nova",
+    installing_update: "Instalando a versão nova",
+    update_later: "Feche o jogo primeiro, e espere o que está instalando",
     skins: "Skins",
     usual_skin: "Sem skin escolhida: o jogo mostra uma das dele.",
     slim_arms: "Braços finos",
@@ -271,6 +276,14 @@ impl Words for Portuguese {
         format!("{name} está na sua biblioteca, pronto para jogar.")
     }
 
+    fn update_is_ready(&self, version: &str) -> String {
+        format!("O kubers {version} chegou. Reinicie para usar.")
+    }
+
+    fn update_is_out(&self, version: &str) -> String {
+        format!("Saiu o kubers {version}.")
+    }
+
     fn failure(&self, failure: &Failure) -> String {
         match failure {
             Failure::NoInternet => {
@@ -301,6 +314,7 @@ impl Words for Portuguese {
                 "Esse arquivo não é uma skin. Ela é uma imagem PNG de 64 por 64 pixels.".into()
             }
             Failure::NoPlayer(name) => format!("Não achei uma skin de {name}. Confira o nome."),
+            Failure::NotUpdated => "Não deu para instalar a versão nova. Esta continua funcionando, e a nova pode ser baixada na página dela.".into(),
             Failure::Cancelled => "Cancelado.".into(),
             Failure::Other(reason) => format!("Não deu certo: {reason}"),
         }

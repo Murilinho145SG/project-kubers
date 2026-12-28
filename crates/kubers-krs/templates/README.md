@@ -1,6 +1,6 @@
 # {name}
 
-A Minecraft mod for [kubers](https://github.com/Murilinho145SG/project-kubers).
+A Minecraft mod for [kubers](https://github.com/kubersmc/project-kubers).
 
 - `src/lib.rs` is the whole mod: what it adds, and what that does. It starts at the
   function with `#[kubers_mod::main]`.
@@ -8,7 +8,7 @@ A Minecraft mod for [kubers](https://github.com/Murilinho145SG/project-kubers).
 - `Cargo.toml` has the mod's version and what it is about.
 
 All that mods can do is in
-[kubers' guide](https://github.com/Murilinho145SG/project-kubers/blob/main/docs/making-mods.md).
+[kubers' guide](https://github.com/kubersmc/project-kubers/blob/main/docs/making-mods.md).
 
 ```sh
 cargo test                             # tries the mod without the game

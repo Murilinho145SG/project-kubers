@@ -3,6 +3,7 @@
 
 use std::env;
 use std::error::Error;
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -55,13 +56,18 @@ impl Compiler<'_> {
         } else {
             &["-Xlint:none", "-nowarn"]
         };
+        // Windows takes no command as long as the names of all sources are.
+        let list = classes.with_extension("sources");
+        fs::write(&list, argument_file(sources))?;
+        let mut from_list = OsString::from("@");
+        from_list.push(&list);
         let status = Command::new(javac)
             .args(lints)
             .args(["-encoding", "UTF-8", "--release", self.release, "-d"])
             .arg(classes)
             .arg("-cp")
             .arg(env::join_paths(class_path)?)
-            .args(sources)
+            .arg(from_list)
             .status()
             .map_err(|error| format!("building kubers needs a JDK, 21 or newer: {error}"))?;
         if !status.success() {
@@ -69,6 +75,15 @@ impl Compiler<'_> {
         }
         Ok(())
     }
+}
+
+/// Lists files the way that Java's tools read arguments from a file.
+fn argument_file(files: &[PathBuf]) -> String {
+    let quoted = files.iter().map(|file| {
+        let file = file.to_string_lossy().replace('\\', "\\\\");
+        format!("\"{file}\"\n")
+    });
+    quoted.collect()
 }
 
 /// Compiles the outlines of the game, of `NeoForge` and of Fabric's API into a

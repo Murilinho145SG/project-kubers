@@ -22,6 +22,7 @@ mod splash;
 mod text;
 mod tiles;
 mod trail;
+mod update;
 mod ways;
 
 use std::path::{Path, PathBuf};
@@ -112,6 +113,7 @@ pub(crate) struct Window {
     notice: Option<Notice>,
     news: news::Told,
     entrance: motion::Entrance,
+    update: update::Update,
 }
 
 type Lists = (
@@ -191,8 +193,10 @@ impl Window {
             notice: None,
             news: news::Told::default(),
             entrance: motion::Entrance::default(),
+            update: update::Update::default(),
         };
         window.read();
+        window.look_for_update();
         window
     }
 
@@ -289,7 +293,7 @@ impl Window {
         }
         let is_installing = self.collect_installs();
         let is_waiting = self.collect_by_hand();
-        is_installing || is_waiting || !self.running.is_empty()
+        self.collect_update() || is_installing || is_waiting || !self.running.is_empty()
     }
 
     /// Gets ready for a window that is about to open.
@@ -329,7 +333,7 @@ impl Window {
     }
 
     pub(crate) fn play(&mut self, folder: &Path) {
-        if self.is_running(folder) {
+        if self.is_running(folder) || self.is_updating() {
             return;
         }
         self.news.clear();

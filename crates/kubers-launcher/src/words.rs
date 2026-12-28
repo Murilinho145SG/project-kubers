@@ -21,6 +21,11 @@ pub(crate) struct Labels {
     pub(crate) library: &'static str,
     pub(crate) discover: &'static str,
     pub(crate) accounts: &'static str,
+    pub(crate) update: &'static str,
+    pub(crate) get_update: &'static str,
+    pub(crate) fetching_update: &'static str,
+    pub(crate) installing_update: &'static str,
+    pub(crate) update_later: &'static str,
     pub(crate) skins: &'static str,
     pub(crate) usual_skin: &'static str,
     pub(crate) slim_arms: &'static str,
@@ -172,6 +177,10 @@ pub(crate) trait Words: Sync {
     fn installed(&self, name: &str) -> String;
     /// Tells that a modpack became an instance.
     fn pack_is_ready(&self, name: &str) -> String;
+    /// Tells that a newer version of kubers is ready to take over.
+    fn update_is_ready(&self, version: &str) -> String;
+    /// Tells that there is one to be had by hand.
+    fn update_is_out(&self, version: &str) -> String;
     fn failure(&self, failure: &Failure) -> String;
 }
 

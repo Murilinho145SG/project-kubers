@@ -1071,4 +1071,4 @@ errors of all mods are too, with more about them than the chat tells.
   for them, in `data/`, work as in a datapack.
 
 Dedicated servers have not been tried. If something else is missing, tell us in an
-[issue](https://github.com/Murilinho145SG/project-kubers/issues).
+[issue](https://github.com/kubersmc/project-kubers/issues).

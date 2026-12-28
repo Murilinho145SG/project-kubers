@@ -90,14 +90,17 @@ impl Window {
             });
             for instance in &recent {
                 // A low window has no room for all.
-                if ui.available_height() < ACCOUNT + 50.0 {
+                if ui.available_height() < self.update_height() + ACCOUNT + 50.0 {
                     break;
                 }
                 marked = self.recent_line(ui, instance).or(marked);
             }
         }
         mark(ui, ground, marked);
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| self.account_line(ui));
+        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+            self.account_line(ui);
+            self.update_line(ui);
+        });
     }
 
     /// Gives its place if it is the one that is open.

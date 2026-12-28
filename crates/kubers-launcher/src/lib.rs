@@ -55,12 +55,36 @@ pub enum Failure {
     NoSkin,
     /// No player of this name has a skin.
     NoPlayer(String),
+    /// The new version of kubers could not be installed.
+    NotUpdated,
     /// Anything else, for those who can use it.
     Other(String),
 }
 
 /// What came of something that the player asked for.
 pub type Answer<T> = Result<T, Failure>;
+
+/// A version of kubers that is newer than this one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Newer {
+    /// Its name.
+    pub version: String,
+    /// The page to get it from by hand.
+    pub page: String,
+    /// How it is installed.
+    pub way: Way,
+}
+
+/// How a new version of kubers comes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// By itself, when kubers is opened.
+    Alone,
+    /// When the player asks for it, for it did not work by itself.
+    Asked,
+    /// Only by hand, since kubers did not install this copy.
+    ByHand,
+}
 
 /// An account to play with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -324,6 +348,13 @@ pub trait Backend: Send + Sync {
     fn add_account(&self, name: &str) -> Answer<()>;
     fn use_account(&self, id: &str) -> Answer<()>;
     fn remove_account(&self, id: &str) -> Answer<()>;
+
+    /// Looks for a newer version of kubers.
+    fn newer(&self) -> Answer<Option<Newer>>;
+    /// Downloads the one that was found last.
+    fn fetch_newer(&self, job: &Job) -> Answer<()>;
+    /// Installs it. The launcher ends after, for it to take over.
+    fn install_newer(&self) -> Answer<()>;
 
     /// Lists the player's skins, the newest first.
     fn skins(&self) -> Answer<Vec<Skin>>;

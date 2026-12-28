@@ -7,6 +7,7 @@ mod mods;
 mod packs;
 mod play;
 mod skins;
+mod update;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -17,15 +18,17 @@ use kubers_accounts::Accounts;
 use kubers_core::{Help, Language, Loader, Site};
 use kubers_files::data_folder;
 use kubers_launcher::{
-    About, Account, Answer, Backend, ByHand, Found, Instance, Job, ModFile, Other, Picture, Search,
-    Skin, Version,
+    About, Account, Answer, Backend, ByHand, Found, Instance, Job, ModFile, Newer, Other, Picture,
+    Search, Skin, Version,
 };
 use kubers_library::Library;
 use kubers_market::{Market, Project};
 use kubers_minecraft::Minecraft;
 use kubers_net::Net;
+use kubers_update::Updates;
 
 use self::failures::fail;
+use self::update::Update;
 use crate::setup::help;
 
 /// Where `CurseForge`'s key is, below the folder for settings. Copies of
@@ -47,16 +50,20 @@ struct Desk {
     net: Net,
     /// What Mojang said, for looking for modpacks asks for it again and again.
     versions: OnceLock<Vec<Version>>,
+    update: Update,
 }
 
 pub(crate) fn open(language: Language) -> anyhow::Result<()> {
     let folder = data_folder().context("the system does not say where to keep things")?;
     let folder = folder.join("kubers");
     let net = Net::default();
-    let desk = Desk {
+    let running = env::current_exe().context("cannot find kubers' own program")?;
+    let updates = Updates::new(net.clone(), &running, folder.join("updates"));
+    let desk = Arc::new(Desk {
         language,
         folder: folder.clone(),
-        kubers: env::current_exe().context("cannot find kubers' own program")?,
+        // Looked up only now, for a new version may take the file's place.
+        kubers: kubers_update::program(running),
         accounts: Mutex::new(folder.join("accounts.json")),
         skins: Mutex::new(folder.join("skins")),
         library: Library::new(folder.join("instances")),
@@ -64,8 +71,13 @@ pub(crate) fn open(language: Language) -> anyhow::Result<()> {
         market: Market::new(net.clone(), curseforge_key()),
         net,
         versions: OnceLock::new(),
-    };
-    Ok(kubers_launcher::open(language, &folder, Arc::new(desk))?)
+        update: Update::new(updates),
+    });
+    kubers_launcher::open(language, &folder, desk.clone())?;
+    if let Some(next) = desk.update.next() {
+        next.take_over().context("cannot start the new version")?;
+    }
+    Ok(())
 }
 
 fn curseforge_key() -> Option<String> {
@@ -77,6 +89,7 @@ fn curseforge_key() -> Option<String> {
     let own = own.map(|key| key.trim().to_owned());
     own.filter(|key| !key.is_empty())
         .or_else(|| option_env!("KUBERS_CURSEFORGE_KEY").map(str::to_owned))
+        .filter(|key| !key.is_empty())
 }
 
 impl Desk {
@@ -126,6 +139,18 @@ impl Backend for Desk {
             }
             Ok(accounts)
         })
+    }
+
+    fn newer(&self) -> Answer<Option<Newer>> {
+        self.update.newer()
+    }
+
+    fn fetch_newer(&self, job: &Job) -> Answer<()> {
+        self.update.fetch(job)
+    }
+
+    fn install_newer(&self) -> Answer<()> {
+        self.update.install()
     }
 
     fn skins(&self) -> Answer<Vec<Skin>> {

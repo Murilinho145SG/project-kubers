@@ -331,6 +331,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-screen`   | feature | Shows kubers' screen while the game loads, and its name.      |
 | `kubers-setup`    | feature | The window that turns kubers on in a launcher's instances.  |
 | `kubers-skins`   | feature | Keeps the player's skins and has the game show them.        |
+| `kubers-update`   | feature | Finds, checks and installs new versions of kubers itself.   |
 | `kubers-neoforge` | feature | Gets NeoForge and starts the game with it.                  |
 | `kubers-report`   | feature | Puts a diagnosis in the player's language.                 |
 | `kubers-core`     | shared  | Common types: mods, environment, diagnosis, crash.         |
@@ -583,6 +584,29 @@ Mojang. The window has to say so.
   when they are added.
 - `body.rs` in `kubers-launcher` paints players by the boxes and places of the game's own model.
 
+`kubers-update` brings kubers itself up to date, and `packaging/` makes what it installs:
+
+- Whoever can change a release can change its checksums too. So `SHA256SUMS` is signed with a
+  key that is not on GitHub, for one version (`kubers <version>`), and nothing is installed
+  without that. The public half is `release.pub`, and `packaging/linux/install.sh` has it too.
+- Each package has a file `install-kind`, by which kubers knows what a new version has to come
+  as. A copy without one, as built by `cargo`, is only told of new versions. Files of a release
+  are found by the ends of their names, so those must never change.
+- While kubers opens, a new version is installed at once, and the splash shows it. Later on it is
+  only downloaded, and the player restarts when they like. One that did not take is not tried
+  by itself again, or kubers would never open. What fails its check is never offered either.
+- On Linux and macOS the launcher turns into the new version (`exec`), for a second one would
+  find the first open and end. On Windows an installer waits for it to end.
+- Games run in kubers too. Files are replaced by renaming, so that those that are open go on, and
+  the launcher does not restart while it has a game open. An `AppImage` is started by its own path
+  each time (`kubers_update::program`), for its files are gone once its first process ends.
+- `kubersw` is there for Windows only, where `kubers.exe` always has a console.
+- Releases have nothing for macOS yet. What makes it is there, and only pull requests run it.
+- To release: raise the version in `Cargo.toml`, push the tag `v<version>`, wait for the workflow
+  `release.yml` to leave a draft, and have the holder of the key run
+  `packaging/sign-release.sh v<version>`, which publishes it. A pull request that changes the
+  packaging builds all of it and publishes nothing.
+
 `kubers-setup` is what `kubers setup` opens, for those who stay with another launcher:
 
 - It copies the program to `kubers/` in the launcher's own folder, for a launcher in
@@ -709,6 +733,8 @@ means the file holds more than one concern: split it by responsibility.
   to an empty folder: add an account, make an instance, install a mod and a modpack from
   each site, and play and close the game. Close the window too, and use every line of the icon's menu,
   on Wayland and on X11.
+- After changing `kubers-update` or `packaging/`, have a copy with a key of your own update itself from
+  a release on your computer: while it opens, while it is open, and with a file that was changed.
 - After changing `kubers-skins`, wear a skin with slim arms and enter a world with F5, with
   Fabric's mods, with NeoForge's and without any, on the oldest and newest version there is.
 - After changing `kubers-setup`, open the window with `XDG_DATA_HOME` set to a folder
