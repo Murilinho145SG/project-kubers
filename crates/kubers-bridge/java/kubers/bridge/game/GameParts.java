@@ -1,9 +1,11 @@
 package kubers.bridge.game;
 
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.PreparableReloadListener;
 import net.neoforged.neoforge.common.ModConfigSpec;
@@ -50,5 +52,27 @@ public final class GameParts {
     /** Whether a mod's settings still have to be read, so that nothing can be said about them. */
     public static boolean isUnread(ModConfigSpec settings) {
         return settings != null && !settings.isLoaded();
+    }
+
+    /** Notes which point of interest a block is, and gives the other one that it was before. */
+    public static Object notePoint(Map<Object, Object> points, Object block, Object point) {
+        Object before = points.put(block, point);
+        return point.equals(before) ? null : before;
+    }
+
+    /**
+     * Whether a packet may be sent: when the other side knows it, or none of NeoForge's mods does.
+     *
+     * @param registered the packets of NeoForge's mods by name, for each state of a connection
+     */
+    public static boolean maySend(Object name, boolean known, Map<?, ? extends Map<?, ?>> registered) {
+        return known || registered.values().stream().noneMatch(packets -> packets.containsKey(name));
+    }
+
+    /** The places that packs come from, with one more, whether or not they can be added to. */
+    public static Set<Object> withSource(Set<Object> sources, Object source) {
+        Set<Object> more = new LinkedHashSet<>(sources);
+        more.add(source);
+        return more;
     }
 }

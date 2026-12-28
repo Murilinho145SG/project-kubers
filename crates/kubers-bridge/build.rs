@@ -10,7 +10,7 @@ use kubers_java::{
 };
 
 /// The classes that `NeoForge` is to have edit others.
-const EDITORS: &str = "kubers.bridge.ClassTweaks\nkubers.bridge.GameEdits\nkubers.bridge.MixinRefit\nkubers.bridge.LostInjections\n";
+const EDITORS: &str = "kubers.bridge.ClassTweaks\nkubers.bridge.GameEdits\nkubers.bridge.GuardedFields\nkubers.bridge.MixinRefit\nkubers.bridge.LostInjections\n";
 
 fn main() -> Result<()> {
     println!("cargo::rerun-if-changed=java");

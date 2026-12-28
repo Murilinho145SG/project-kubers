@@ -386,7 +386,16 @@ fn fabric_mods_beside_neoforges_need_the_port_of_their_api() {
 
     let api = module("fabric_api", "0.155", &[]);
     let part = module("fabric_transfer_api_v1", "8", &[]);
-    assert_eq!(check([mods, vec![api, part]].concat()).len(), 0);
+    let own = vec![fabric(api.clone()), fabric(part.clone())];
+    let with_own = [mods, own].concat();
+    let problems = check(with_own.clone());
+    assert!(
+        matches!(&problems[..], [Problem::Missing { id, .. }] if id.as_str() == "fabric_api"),
+        "{problems:?}"
+    );
+    assert_eq!(select(with_own.clone(), &mixed()).len(), 4);
+
+    assert_eq!(check([with_own, vec![api, part]].concat()).len(), 0);
 }
 
 #[test]

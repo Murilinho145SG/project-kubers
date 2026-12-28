@@ -1,5 +1,6 @@
 package kubers.bridge;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -10,12 +11,16 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LabelNode;
+import org.objectweb.asm.tree.LookupSwitchInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.TryCatchBlockNode;
+import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
 /** What has to change in the game and in NeoForge for Fabric's mods to feel at home. */
@@ -33,16 +38,29 @@ public final class GameEdits implements ClassProcessor {
 
     private static final String SETTING = "net/neoforged/neoforge/common/ModConfigSpec$ConfigValue";
 
-    private static final Map<String, Consumer<ClassNode>> EDITS = Map.of(
-            GAME, GameEdits::startClients,
-            TAB, GameEdits::restoreTab,
-            INTERFACE, GameEdits::restoreRenderers,
-            SETTING, GameEdits::answerEarly,
-            CREATIVE, GameEdits::numberPages,
-            "net/neoforged/neoforge/common/CommonHooks", GameEdits::allowEquality,
-            "net/neoforged/neoforge/registries/RegisterEvent", GameEdits::openConstructor,
-            "net/neoforged/neoforge/event/AddServerReloadListenersEvent", GameEdits::nameListeners,
-            "net/neoforged/neoforge/client/event/AddClientReloadListenersEvent", GameEdits::nameListeners);
+    /** Changes the game's files as they are read, which mods bring along for that. */
+    private static final String MIXSON = "net/ramixin/mixson/Mixson";
+
+    private static final String NETWORK = "net/neoforged/neoforge/network/registration/NetworkRegistry";
+
+    private static final Map<String, Consumer<ClassNode>> EDITS = Map.ofEntries(
+            Map.entry(GAME, GameEdits::startClients),
+            Map.entry(TAB, GameEdits::restoreTab),
+            Map.entry(INTERFACE, GameEdits::restoreRenderers),
+            Map.entry(SETTING, GameEdits::answerEarly),
+            Map.entry(CREATIVE, GameEdits::numberPages),
+            Map.entry("net/neoforged/neoforge/common/CommonHooks", GameEdits::allowEquality),
+            Map.entry("net/neoforged/neoforge/registries/RegisterEvent", GameEdits::openConstructor),
+            Map.entry("net/neoforged/neoforge/event/AddServerReloadListenersEvent", GameEdits::nameListeners),
+            Map.entry("net/neoforged/neoforge/client/event/AddClientReloadListenersEvent", GameEdits::nameListeners),
+            Map.entry("net/neoforged/neoforge/registries/RegistryManager", GameEdits::allowLateRegistries),
+            Map.entry(NETWORK, GameEdits::allowUnknownPackets),
+            Map.entry("net/minecraft/server/players/PlayerList", GameEdits::sendRecipesFirst),
+            Map.entry("net/neoforged/neoforge/common/extensions/IEntityExtension", GameEdits::allowOwnParts),
+            Map.entry("net/minecraft/server/packs/repository/PackRepository", GameEdits::allowMoreSources),
+            Map.entry(MIXSON, GameEdits::allowFailure),
+            Map.entry(MIXSON + "Runtime", GameEdits::noteFailure),
+            Map.entry("net/minecraft/world/entity/ai/village/poi/PoiTypes", GameEdits::allowSamePoint));
 
     @Override
     public ProcessorName name() {
@@ -63,22 +81,22 @@ public final class GameEdits implements ClassProcessor {
     @Override
     public ComputeFlags processClass(TransformationContext context) {
         EDITS.get(context.node().name).accept(context.node());
-        // The only edit that adds a branch.
-        return context.node().name.equals(SETTING) ? ComputeFlags.COMPUTE_FRAMES : ComputeFlags.COMPUTE_MAXS;
+        // These add a branch, or change what is caught.
+        return Set.of(SETTING, MIXSON).contains(context.node().name)
+                ? ComputeFlags.COMPUTE_FRAMES
+                : ComputeFlags.COMPUTE_MAXS;
     }
 
     /**
-     * Has the game start the client part of Fabric's mods where Fabric does: once the game can be
-     * asked for, which NeoForge's mods come too early for, and before it makes anything of its own.
+     * Has the game start the client part of Fabric's mods where Fabric does: right before it asks
+     * for its thread. By then mods can ask who plays, and the game has made little of its own.
      */
     private static void startClients(ClassNode game) {
         String folder = "gameDirectory";
         String file = "Ljava/io/File;";
         InsnList constructor = method(game, "<init>").instructions;
         for (AbstractInsnNode instruction : constructor) {
-            if (instruction instanceof FieldInsnNode field
-                    && field.getOpcode() == Opcodes.PUTFIELD
-                    && field.name.equals(folder)) {
+            if (instruction instanceof MethodInsnNode call && call.name.equals("currentThread")) {
                 InsnList start = new InsnList();
                 start.add(new VarInsnNode(Opcodes.ALOAD, 0));
                 start.add(new FieldInsnNode(Opcodes.GETFIELD, GAME, folder, file));
@@ -89,11 +107,176 @@ public final class GameEdits implements ClassProcessor {
                         "startClient",
                         "(" + file + "Ljava/lang/Object;)V",
                         false));
-                constructor.insert(field, start);
+                constructor.insertBefore(call, start);
                 return;
             }
         }
         throw new IllegalStateException("kubers does not know where this Minecraft starts Fabric's mods");
+    }
+
+    /**
+     * NeoForge wants to hear of new registries early, and only to check that they come. Fabric's
+     * mods make theirs when they start, along with what goes in them.
+     */
+    private static void allowLateRegistries(ClassNode registries) {
+        MethodNode check = method(registries, "trackModdedRegistry");
+        check.instructions.clear();
+        check.localVariables = null;
+        check.instructions.add(new InsnNode(Opcodes.RETURN));
+    }
+
+    /**
+     * NeoForge describes armor in another way than the game, and a mod that is to change it finds
+     * nothing it knows. Mixson handles that, but only when reading failed.
+     */
+    private static void allowFailure(ClassNode mixson) {
+        for (TryCatchBlockNode block : method(mixson, "handleEvent").tryCatchBlocks) {
+            if ("java/io/IOException".equals(block.type)) {
+                block.type = "java/lang/Exception";
+            }
+        }
+    }
+
+    /**
+     * Has Mixson only note what failed, also for mods that want it to stop there. The game would
+     * then do without any mod's pictures.
+     */
+    private static void noteFailure(ClassNode runtime) {
+        for (AbstractInsnNode instruction : method(runtime, "error").instructions) {
+            // By the order of its kinds of answers: nothing, a note and an end.
+            if (instruction instanceof LookupSwitchInsnNode choice && choice.keys.equals(List.of(1, 2))) {
+                choice.labels.set(1, choice.labels.get(0));
+            }
+        }
+    }
+
+    /**
+     * NeoForge has mods tell of their packets first, and stops at others. The game sends any, and
+     * some of Fabric's mods have a way of their own to do so.
+     */
+    private static void allowUnknownPackets(ClassNode network) {
+        for (MethodNode method : network.methods) {
+            if (!method.name.equals("checkPacket")) {
+                continue;
+            }
+            for (AbstractInsnNode instruction : method.instructions) {
+                if (instruction instanceof MethodInsnNode call && call.name.equals("hasChannel")) {
+                    // The name of the packet is wanted once more after the call.
+                    method.instructions.insertBefore(call, new InsnNode(Opcodes.DUP_X1));
+                    InsnList ask = new InsnList();
+                    ask.add(new FieldInsnNode(
+                            Opcodes.GETSTATIC, NETWORK, "PAYLOAD_REGISTRATIONS", "Ljava/util/Map;"));
+                    ask.add(new MethodInsnNode(
+                            Opcodes.INVOKESTATIC, PARTS, "maySend", "(Ljava/lang/Object;ZLjava/util/Map;)Z", false));
+                    method.instructions.insert(call, ask);
+                }
+            }
+        }
+    }
+
+    /**
+     * NeoForge sends the recipes of mods after the game's packet about recipes, Fabric before it.
+     * Its mods take that packet for the end of them, and JEI would show none of any mod.
+     */
+    private static void sendRecipesFirst(ClassNode players) {
+        for (MethodNode method : players.methods) {
+            AbstractInsnNode packet = null;
+            for (AbstractInsnNode instruction : method.instructions) {
+                if (!(instruction instanceof MethodInsnNode call)) {
+                    continue;
+                }
+                if (call.name.equals("<init>") && call.owner.endsWith("/ClientboundUpdateRecipesPacket")) {
+                    packet = call;
+                } else if (call.name.equals("send") && packet != null) {
+                    packet = call;
+                } else if (call.name.equals("sendRecipes") && packet != null) {
+                    moveBefore(method.instructions, call, packet);
+                    break;
+                }
+            }
+        }
+    }
+
+    /** Moves a call, with the five instructions for what it is given, before the statement of another. */
+    private static void moveBefore(InsnList instructions, AbstractInsnNode call, AbstractInsnNode other) {
+        InsnList moved = new InsnList();
+        AbstractInsnNode next = call;
+        for (int left = 6; left > 0; left--) {
+            AbstractInsnNode before = next.getPrevious();
+            if (next.getOpcode() < 0) {
+                // A label or a line, which stays where it is.
+                left++;
+            } else {
+                instructions.remove(next);
+                moved.insert(next);
+            }
+            next = before;
+        }
+        // The statement starts after the last one that kept something.
+        AbstractInsnNode kept = other;
+        while (kept.getOpcode() != Opcodes.ASTORE) {
+            kept = kept.getPrevious();
+        }
+        instructions.insert(kept, moved);
+    }
+
+    /**
+     * NeoForge asks a creature for its parts once it says that it has some. Fabric's mods say so
+     * with the same method, but keep parts of their own kind, and see to them themselves.
+     */
+    private static void allowOwnParts(ClassNode creature) {
+        MethodNode parts = method(creature, "getParts");
+        for (AbstractInsnNode instruction : parts.instructions) {
+            if (instruction.getOpcode() == Opcodes.ACONST_NULL) {
+                parts.instructions.insertBefore(instruction, new InsnNode(Opcodes.ICONST_0));
+                parts.instructions.set(
+                        instruction,
+                        new TypeInsnNode(Opcodes.ANEWARRAY, "net/neoforged/neoforge/entity/PartEntity"));
+                return;
+            }
+        }
+    }
+
+    /** Mods replace the places that packs come from by others that NeoForge cannot add its own to. */
+    private static void allowMoreSources(ClassNode packs) {
+        String sources = "sources";
+        String set = "Ljava/util/Set;";
+        for (FieldNode field : packs.fields) {
+            if (field.name.equals(sources)) {
+                field.access &= ~Opcodes.ACC_FINAL;
+            }
+        }
+        MethodNode add = method(packs, "addPackFinder");
+        add.instructions.clear();
+        add.localVariables = null;
+        add.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        add.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        add.instructions.add(new FieldInsnNode(Opcodes.GETFIELD, packs.name, sources, set));
+        add.instructions.add(new VarInsnNode(Opcodes.ALOAD, 1));
+        add.instructions.add(new MethodInsnNode(
+                Opcodes.INVOKESTATIC, PARTS, "withSource", "(" + set + "Ljava/lang/Object;)" + set, false));
+        add.instructions.add(new FieldInsnNode(Opcodes.PUTFIELD, packs.name, sources, set));
+        add.instructions.add(new InsnNode(Opcodes.RETURN));
+    }
+
+    /**
+     * NeoForge notes the blocks of a point of interest as soon as it is there. The game does so
+     * after that, and would take them for those of another.
+     */
+    private static void allowSamePoint(ClassNode points) {
+        for (MethodNode method : points.methods) {
+            if (method.name.startsWith("lambda$registerBlockStates$")) {
+                for (AbstractInsnNode instruction : method.instructions) {
+                    if (instruction instanceof MethodInsnNode call && call.name.equals("put")) {
+                        call.setOpcode(Opcodes.INVOKESTATIC);
+                        call.owner = PARTS;
+                        call.name = "notePoint";
+                        call.desc = "(Ljava/util/Map;Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;";
+                        call.itf = false;
+                    }
+                }
+            }
+        }
     }
 
     /**

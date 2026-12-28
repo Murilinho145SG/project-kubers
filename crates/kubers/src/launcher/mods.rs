@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
-use kubers_core::{Help, Loader, ModFolder, Side, Site};
+use kubers_core::{Help, Loader, ModFolder, Problem, Side, Site};
 use kubers_launcher::{Answer, ByHand, Failure, Job, ModFile, Stage, Told};
 use kubers_market::Target;
 use kubers_net::Download;
@@ -88,8 +88,7 @@ impl Desk {
         Ok(Target { minecraft, loaders })
     }
 
-    /// Installs a mod and what it needs. The mod takes the place of an older
-    /// file of its own; what it needs is only added when it is not there.
+    /// Installs a mod and what it needs, also what the others need beside it.
     pub(super) fn install_mod(
         &self,
         folder: &Path,
@@ -97,6 +96,36 @@ impl Desk {
         id: &str,
         job: &Job,
     ) -> Answer<Vec<ByHand>> {
+        let mut by_hand = self.add_mod(folder, site, id, job)?;
+        by_hand.extend(self.bring_port(folder, job)?);
+        Ok(by_hand)
+    }
+
+    /// Gets the port of Fabric's API when that is missing: as soon as one mod
+    /// is for `NeoForge`, Fabric's own does not run any more.
+    pub(super) fn bring_port(&self, folder: &Path, job: &Job) -> Answer<Vec<ByHand>> {
+        let mods = kubers_instance::mods_folder(folder);
+        // Where nothing can load the mods, the check says so.
+        let Ok(environment) = detect(&mods, Side::Client) else {
+            return Ok(Vec::new());
+        };
+        if environment.guest.is_none() {
+            return Ok(Vec::new());
+        }
+        let diagnosis = diagnose(&mods, &environment).map_err(fail)?;
+        let is_missing = diagnosis.problems.iter().any(
+            |problem| matches!(problem, Problem::Missing { id, .. } if id.as_str() == "fabric_api"),
+        );
+        if !is_missing {
+            return Ok(Vec::new());
+        }
+        let (site, id) = kubers_market::fabric_api();
+        self.add_mod(folder, site, id, job)
+    }
+
+    /// Adds a mod and what it needs. The mod takes the place of an older file
+    /// of its own; what it needs is only added when it is not there.
+    fn add_mod(&self, folder: &Path, site: Site, id: &str, job: &Job) -> Answer<Vec<ByHand>> {
         job.enter(Stage::Mods);
         let instance = self.library.open(folder).map_err(fail)?;
         let target = self.target(folder)?;

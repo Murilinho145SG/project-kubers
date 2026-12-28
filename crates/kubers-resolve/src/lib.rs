@@ -28,7 +28,8 @@ struct Ask<'a> {
 
 /// Chooses which of the mods found load: one of each, the newest.
 #[must_use]
-pub fn select(mods: Vec<Mod>, environment: &Environment) -> Vec<Mod> {
+pub fn select(mut mods: Vec<Mod>, environment: &Environment) -> Vec<Mod> {
+    fabric_api::leave_to_port(&mut mods, environment);
     Selection::new(mods, environment).0.into_mods()
 }
 
@@ -41,6 +42,7 @@ pub fn diagnose(folder: ModFolder, environment: &Environment) -> Diagnosis {
         unreadable,
         not_mods,
     } = folder;
+    fabric_api::leave_to_port(&mut mods, environment);
     fabric_api::ask_by_name(&mut mods, environment);
     let (selection, duplicates) = Selection::new(mods, environment);
     let mut waivers = rewrites::waivers(|id| selection.find(id).is_some());

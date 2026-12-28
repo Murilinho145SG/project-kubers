@@ -47,6 +47,9 @@ impl Desk {
             return Err(Failure::Cancelled);
         }
 
+        // Players also put mods in the folder themselves.
+        self.bring_port(folder, job)?;
+
         instance.note_opened().map_err(fail)?;
         let game = instance.game();
         let report = folder.join(REPORT);
