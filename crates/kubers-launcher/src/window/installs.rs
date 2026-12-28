@@ -112,7 +112,12 @@ impl Window {
             return;
         }
         // Until it is known, a click might install it twice.
-        if ui.add_enabled(has.is_some(), button).clicked() {
+        let is_locked = folder.is_some_and(|folder| self.is_locked(folder));
+        let button = ui.add_enabled(has.is_some() && !is_locked, button);
+        if is_locked {
+            button.tip(labels.locked_hint);
+        }
+        if button.clicked() {
             self.install(what, found);
         }
     }

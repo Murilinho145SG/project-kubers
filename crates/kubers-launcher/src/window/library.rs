@@ -139,6 +139,7 @@ impl Window {
     }
 
     fn card(&mut self, ui: &mut Ui, rect: Rect, instance: &Instance) {
+        let labels = self.labels;
         let id = ui.scope_id().with(&instance.folder);
         let response = ui.interact(rect, id, Sense::click());
         card(ui, rect, Some(&response));
@@ -153,7 +154,14 @@ impl Window {
         inside(ui, below.shrink2(vec2(16.0, 10.0)), |ui| {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
-                ui.add(label(style::heading(&instance.name, 16.0)));
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 7.0;
+                    if instance.is_locked {
+                        let lock = ui.add(Icon::Locked.image(14.0, style::KUBERS));
+                        lock.tip(labels.locked);
+                    }
+                    ui.add(label(style::heading(&instance.name, 16.0)));
+                });
                 let mods = self.words.mods(instance.mods);
                 let loaders = self.loaders(instance);
                 let about = format!("Minecraft {} · {loaders} · {mods}", instance.minecraft);

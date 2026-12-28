@@ -48,6 +48,8 @@ pub enum Failure {
     NoAccount,
     /// The player called it off.
     Cancelled,
+    /// The instance's mods are to stay as they are.
+    Locked,
     /// Anything else, for those who can use it.
     Other(String),
 }
@@ -87,6 +89,8 @@ pub struct Instance {
     pub memory: u32,
     /// For how many minutes it was played.
     pub played: u64,
+    /// Whether its mods are to stay as they are.
+    pub is_locked: bool,
 }
 
 /// A version of Minecraft.
@@ -310,6 +314,8 @@ pub trait Backend: Send + Sync {
     /// Copies an instance of another launcher. That one stays as it is.
     fn bring(&self, other: &Other) -> Answer<()>;
     fn change(&self, folder: &Path, name: &str, memory: u32) -> Answer<()>;
+    /// Keeps the mods of an instance from being changed, or lets them be.
+    fn lock(&self, folder: &Path, is_locked: bool) -> Answer<()>;
     /// Makes another instance just like one, worlds and all.
     fn duplicate(&self, folder: &Path, name: &str) -> Answer<()>;
     /// Removes an instance, with its worlds.
@@ -340,7 +346,7 @@ pub trait Backend: Send + Sync {
     /// downloaded by hand.
     fn install(&self, folder: &Path, site: Site, id: &str, job: &Job) -> Answer<Vec<ByHand>>;
     /// Makes an instance out of a modpack, for this version of Minecraft if one
-    /// is given. Gives its folder, and what has to be downloaded by hand.
+    /// is given. Its mods are locked. Gives its folder, and what has to be downloaded by hand.
     fn install_pack(
         &self,
         pack: &Found,

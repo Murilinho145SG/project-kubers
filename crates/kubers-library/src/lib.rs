@@ -45,6 +45,10 @@ pub struct About {
     /// When it was last opened, in seconds since 1970.
     #[serde(default)]
     pub opened: u64,
+    /// Whether its mods are to stay as they are, as those of a modpack that
+    /// belong together.
+    #[serde(default)]
+    pub is_locked: bool,
 }
 
 /// An instance and where it is.
@@ -228,6 +232,7 @@ impl Library {
                 memory: MEMORY,
                 played: 0,
                 opened: 0,
+                is_locked: false,
             },
         };
         instance.save()?;
@@ -300,6 +305,13 @@ mod tests {
 
         library.remove(&first.folder).unwrap();
         assert_eq!(library.list().unwrap(), [second]);
+    }
+
+    #[test]
+    fn instances_from_before_there_were_locks_are_open() {
+        let about = r#"{"name":"Old","minecraft":"26.1.2","memory":4096}"#;
+        let about: About = serde_json::from_str(about).unwrap();
+        assert!(!about.is_locked);
     }
 
     #[test]

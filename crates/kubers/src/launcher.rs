@@ -191,6 +191,12 @@ impl Backend for Desk {
         instance.save().map_err(fail)
     }
 
+    fn lock(&self, folder: &Path, is_locked: bool) -> Answer<()> {
+        let mut instance = self.library.open(folder).map_err(fail)?;
+        instance.about.is_locked = is_locked;
+        instance.save().map_err(fail)
+    }
+
     fn duplicate(&self, folder: &Path, name: &str) -> Answer<()> {
         let instance = self.library.open(folder).map_err(fail)?;
         self.library.duplicate(&instance, name).map_err(fail)?;
@@ -206,12 +212,12 @@ impl Backend for Desk {
     }
 
     fn switch_mod(&self, folder: &Path, file: &str, is_on: bool) -> Answer<()> {
-        let instance = self.library.open(folder).map_err(fail)?;
+        let instance = self.unlocked(folder)?;
         instance.switch_mod(file, is_on).map_err(fail)
     }
 
     fn remove_mod(&self, folder: &Path, file: &str) -> Answer<()> {
-        let instance = self.library.open(folder).map_err(fail)?;
+        let instance = self.unlocked(folder)?;
         instance.remove_mod(file).map_err(fail)
     }
 
@@ -323,6 +329,7 @@ fn describe(instance: kubers_library::Instance) -> Instance {
         name: about.name,
         memory: about.memory,
         played: about.played / 60,
+        is_locked: about.is_locked,
         folder: instance.folder,
     }
 }

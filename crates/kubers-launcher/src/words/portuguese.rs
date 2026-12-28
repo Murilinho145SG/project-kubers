@@ -23,6 +23,14 @@ const LABELS: Labels = Labels {
                   para fazer com cada coisa.",
     details: "Ver detalhes",
     copy_link: "Copiar link",
+    locked: "Protegida",
+    lock: "Proteger mods",
+    lock_about: "Ninguém adiciona, desliga nem remove mods por engano. Modpacks já vêm assim.",
+    locked_hint: "Os mods desta instância estão protegidos",
+    remove_about: "Remover da instância",
+    unlock: "Desbloquear mods",
+    locked_about: "Os mods desta instância estão protegidos, para continuarem funcionando \
+                   juntos. Você pode desbloquear quando quiser.",
     duplicate: "Duplicar",
     turn_on: "Ligar",
     turn_off: "Desligar",
@@ -273,6 +281,9 @@ impl Words for Portuguese {
             Failure::BadName => LABELS.name_rules.into(),
             Failure::NameTaken => "Você já tem uma conta com este nome.".into(),
             Failure::NoAccount => "Crie uma conta para jogar. Só precisa de um nome.".into(),
+            Failure::Locked => {
+                "Os mods desta instância estão protegidos. Desbloqueie para mudar.".into()
+            }
             Failure::Cancelled => "Cancelado.".into(),
             Failure::Other(reason) => format!("Não deu certo: {reason}"),
         }

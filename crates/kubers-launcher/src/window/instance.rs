@@ -192,6 +192,14 @@ impl Window {
             );
             ui.label(soft(labels.memory_about));
             ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if style::switch(ui, instance.is_locked).clicked() {
+                    self.lock(&page.folder, !instance.is_locked);
+                }
+                ui.label(labels.lock);
+            });
+            ui.label(soft(labels.lock_about));
+            ui.add_space(10.0);
             let name = page.name.trim().to_owned();
             let memory = page.gigabytes * 1024;
             let is_new = name != instance.name || memory != instance.memory;

@@ -23,6 +23,14 @@ const LABELS: Labels = Labels {
                   shows what can be done with each thing.",
     details: "See details",
     copy_link: "Copy link",
+    locked: "Protected",
+    lock: "Protect mods",
+    lock_about: "Nobody adds, turns off or removes mods by mistake. Modpacks come like this.",
+    locked_hint: "The mods of this instance are protected",
+    remove_about: "Remove from the instance",
+    unlock: "Unlock mods",
+    locked_about: "The mods of this instance are protected, so that they go on working \
+                   together. You can unlock them whenever you want.",
     duplicate: "Duplicate",
     turn_on: "Turn on",
     turn_off: "Turn off",
@@ -270,6 +278,9 @@ impl Words for English {
             Failure::BadName => LABELS.name_rules.into(),
             Failure::NameTaken => "You already have an account with this name.".into(),
             Failure::NoAccount => "Create an account to play. All it needs is a name.".into(),
+            Failure::Locked => {
+                "The mods of this instance are protected. Unlock them to change any.".into()
+            }
             Failure::Cancelled => "Cancelled.".into(),
             Failure::Other(reason) => format!("That did not work: {reason}"),
         }

@@ -51,6 +51,9 @@ impl Filter {
 impl Window {
     pub(super) fn mods(&mut self, ui: &mut Ui, page: &mut Page, instance: &Instance) {
         let labels = self.labels;
+        if instance.is_locked {
+            self.locked_notice(ui, instance);
+        }
         self.mods_head(ui, page, instance);
         ui.add_space(6.0);
         let mods = match &page.contents {
@@ -78,7 +81,7 @@ impl Window {
         let mut change: Option<(String, Change)> = None;
         let mut opened = None;
         // Until it is done, a second one could be about a file that is gone.
-        let can_change = page.changes.is_empty();
+        let can_change = page.changes.is_empty() && !instance.is_locked;
         let (pictures, backend) = (&mut self.pictures, &self.backend);
         let tiles = Tiles::new(ui, 460.0, MOD);
         tiles.scroll(ui, ScrollArea::vertical(), shown.len(), |ui, rect, at| {
@@ -88,10 +91,7 @@ impl Window {
             let mut is_opened = response.clicked();
             let row = |ui: &mut Ui| {
                 ui.push_id(&each.file, |ui| {
-                    ui.add_enabled_ui(can_change, |ui| {
-                        mod_row(ui, pictures, backend, each, labels)
-                    })
-                    .inner
+                    mod_row(ui, pictures, backend, each, labels, can_change)
                 })
                 .inner
             };
@@ -140,7 +140,7 @@ impl Window {
         let labels = self.labels;
         let has_mods = matches!(&page.contents, Some((Ok(mods), _)) if !mods.is_empty());
         let left = |ui: &mut Ui| {
-            let can_add = instance.help != Help::Nothing;
+            let can_add = instance.help != Help::Nothing && !instance.is_locked;
             let add = ui.add_enabled(can_add, style::main_action(Icon::Add, labels.add_mods));
             if add.clicked() {
                 self.discover.choose(&instance.folder);
@@ -176,6 +176,7 @@ fn mod_row(
     backend: &Arc<dyn Backend>,
     each: &ModFile,
     labels: &Labels,
+    can_change: bool,
 ) -> Option<Change> {
     let (name, about) = match &each.about {
         Some(told) => {
@@ -203,12 +204,18 @@ fn mod_row(
         });
     };
     let right = |ui: &mut Ui| {
-        let switched = style::switch(ui, each.is_on).tip(labels.enabled).clicked();
-        let icon = Button::image(Icon::Remove.image(17.0, style::SOFT));
-        let is_removed = ui.add(icon).tip(labels.remove).clicked();
-        is_removed
-            .then_some(Change::Remove)
-            .or(switched.then_some(Change::Switch(!each.is_on)))
+        ui.add_enabled_ui(can_change, |ui| {
+            let switched = style::switch(ui, each.is_on);
+            let icon = Button::image(Icon::Remove.image(17.0, style::SOFT));
+            let removed = ui.add(icon);
+            if can_change {
+                switched.tip(labels.enabled);
+                removed.tip(labels.remove);
+            }
+            let is_removed = removed.clicked().then_some(Change::Remove);
+            is_removed.or(switched.clicked().then_some(Change::Switch(!each.is_on)))
+        })
+        .inner
     };
     let sides = Sides::new().shrink_left().height(44.0);
     sides.show(ui, left, right).1

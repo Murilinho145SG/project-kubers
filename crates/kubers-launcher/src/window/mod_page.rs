@@ -227,12 +227,15 @@ impl Window {
             return;
         };
         let labels = self.labels;
-        let can_change = page.change.is_none();
+        let is_locked = self.is_locked(folder);
+        let can_change = page.change.is_none() && !is_locked;
+        let tip = |usual| if is_locked { labels.locked_hint } else { usual };
         let is_on = file.is_on;
         let remove = style::action(Icon::Remove, labels.remove);
-        let is_removed = ui.add_enabled(can_change, remove).clicked();
+        let remove = ui.add_enabled(can_change, remove);
+        let is_removed = remove.tip(tip(labels.remove_about)).clicked();
         let switch = ui.add_enabled_ui(can_change, |ui| style::switch(ui, is_on));
-        let is_switched = switch.inner.tip(labels.enabled).clicked();
+        let is_switched = switch.inner.tip(tip(labels.enabled)).clicked();
         if !is_removed && !is_switched {
             return;
         }

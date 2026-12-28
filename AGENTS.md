@@ -552,6 +552,8 @@ click. So players download one file:
 - A modpack becomes an instance of its own, with nothing left behind if it cannot be had
   whole. Its files may only go inside the game's folder, and come only from the sites that
   Modrinth allows. What it calls optional is there, but off (`packs.rs`).
+- An instance made from a modpack is locked: `Desk::unlocked` refuses to change its mods until the
+  player unlocks it. Fabric's port still comes, for the pack would not run without it.
 - What an author allows only on `CurseForge`'s site comes from Modrinth, where the very same
   file is there. For the rest the browser is opened, and `by_hand.rs` takes each file from
   the player's downloads by its checksum. Never work out an address that the site withholds.

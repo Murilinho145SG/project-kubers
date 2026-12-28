@@ -79,7 +79,9 @@ impl Window {
         let fitting: Vec<_> = fitting.collect();
         let folder = self.discover.folder.as_ref();
         let chosen = fitting.iter().find(|one| Some(&one.folder) == folder);
-        let chosen = chosen.or(fitting.first()).copied();
+        // Rather one that takes mods right away.
+        let first = fitting.iter().find(|one| !one.is_locked);
+        let chosen = chosen.or(first).or(fitting.first()).copied();
         let is_mods = self.discover.filters.kind == Kind::Mod;
         if is_mods && chosen.is_none() {
             self.no_instance(ui);
@@ -103,6 +105,9 @@ impl Window {
             self.installed.refresh();
         }
         let folder = folder.filter(|_| is_mods);
+        if let Some(instance) = chosen.filter(|one| is_mods && one.is_locked) {
+            self.locked_notice(ui, &instance);
+        }
         if let Some(folder) = &folder {
             self.installed
                 .follow(folder, site, &self.backend, &self.wake);
