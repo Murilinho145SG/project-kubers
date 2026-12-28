@@ -23,8 +23,6 @@ const KEY: &str = include_str!("../release.pub");
 pub struct Release {
     /// Its version.
     pub version: Version,
-    /// Its page, for getting it by hand.
-    pub page: String,
     files: Vec<File>,
     sums: String,
 }
@@ -33,7 +31,6 @@ pub struct Release {
 #[derive(Debug, Deserialize)]
 struct Listed {
     tag_name: String,
-    html_url: String,
     assets: Vec<File>,
 }
 
@@ -80,7 +77,6 @@ impl Release {
         }
         Ok(Self {
             version,
-            page: listed.html_url,
             files: listed.assets,
             sums,
         })
@@ -154,7 +150,6 @@ mod tests {
     fn believe(tag: &str, sums: &str, key: &str) -> Result<Release, UpdateError> {
         let listed = Listed {
             tag_name: tag.into(),
-            html_url: "https://example.org".into(),
             assets: Vec::new(),
         };
         Release::believe(listed, sums.into(), SIGNED, key)

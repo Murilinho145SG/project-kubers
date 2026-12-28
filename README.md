@@ -55,7 +55,8 @@ This is a real crash, and what kubers says about it:
 
 ## Getting started
 
-Get kubers from its [newest release](https://github.com/kubersmc/project-kubers/releases/latest).
+Get kubers from [its site](https://kubersmc.github.io/#start), or a file of your choice from the
+[newest release](https://github.com/kubersmc/project-kubers/releases/latest).
 Files with `arm64` or `aarch64` in their names are for ARM processors. Most other computers need `x86_64` or `amd64`.
 
 | System                | File                                                             |
