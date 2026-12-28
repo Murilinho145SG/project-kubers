@@ -3,6 +3,7 @@
 
 mod command;
 mod java;
+mod skin;
 mod version;
 
 use std::collections::HashMap;
@@ -15,6 +16,7 @@ use serde::Deserialize;
 use thiserror::Error;
 
 pub use command::{Player, Start};
+pub use skin::Skin;
 
 use crate::version::{File, Listed, Manifest, Version};
 
@@ -102,6 +104,13 @@ impl Minecraft {
     #[must_use]
     pub fn new(folder: PathBuf, net: Net) -> Self {
         Self { folder, net }
+    }
+
+    /// The folder with the sounds and pictures of all versions, in which the
+    /// game also keeps the skins that it has seen.
+    #[must_use]
+    pub fn assets_folder(&self) -> PathBuf {
+        self.folder.join("assets")
     }
 
     /// Lists the versions, the newest first.
@@ -194,7 +203,7 @@ impl Minecraft {
         }
 
         step(Step::Assets);
-        let assets = self.folder.join("assets");
+        let assets = self.assets_folder();
         self.assets(&version.asset_index, &assets, progress)?;
         Ok(Start {
             java,

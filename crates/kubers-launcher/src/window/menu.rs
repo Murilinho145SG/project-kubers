@@ -10,7 +10,6 @@ use super::tiles::inside;
 use super::{Screen, Window, label, soft};
 use crate::Instance;
 use crate::keys::Act;
-use crate::scenery::face;
 
 /// How many instances the menu has.
 const RECENT: usize = 5;
@@ -36,12 +35,14 @@ impl Window {
         let chosen = match root.unwrap_or(&self.screen) {
             Screen::Library => Some(0),
             Screen::Discover => Some(1),
-            Screen::Accounts => Some(2),
+            Screen::Skins => Some(2),
+            Screen::Accounts => Some(3),
             Screen::Instance(_) | Screen::Mod(_) | Screen::New(_) => None,
         };
         let entries = [
             (Icon::Library, labels.library, Act::Library),
             (Icon::Discover, labels.discover, Act::Discover),
+            (Icon::Skin, labels.skins, Act::Skins),
             (Icon::Accounts, labels.accounts, Act::Accounts),
         ];
         for (at, (icon, text, act)) in entries.into_iter().enumerate() {
@@ -59,7 +60,8 @@ impl Window {
             if response.clicked() {
                 self.go(match at {
                     1 => Screen::Discover,
-                    2 => Screen::Accounts,
+                    2 => Screen::Skins,
+                    3 => Screen::Accounts,
                     _ => Screen::Library,
                 });
             }
@@ -123,16 +125,19 @@ impl Window {
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
         super::tiles::card(ui, rect, Some(&response));
         let account = self.accounts.iter().find(|account| account.is_used);
+        let account = account.cloned();
         inside(ui, rect.shrink2(vec2(12.0, 10.0)), |ui| {
-            if let Some(account) = account {
+            if let Some(account) = &account {
                 let (place, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
-                face(ui.painter(), place, &account.name);
+                self.face(ui.painter(), place, account);
             } else {
                 super::library::badge(ui, Icon::AddAccount, 36.0, style::KUBERS);
             }
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                let name = account.map_or(labels.no_account, |account| &account.name);
+                let name = account
+                    .as_ref()
+                    .map_or(labels.no_account, |account| &account.name);
                 ui.add(label(style::heading(name, 14.0)));
                 ui.add(label(soft(labels.offline_account)));
             });

@@ -32,6 +32,7 @@ kubers-report.workspace = true
 kubers-resolve.workspace = true
 kubers-screen.workspace = true
 kubers-setup.workspace = true
+kubers-skins.workspace = true
 sys-locale.workspace = true
 tempfile.workspace = true
 

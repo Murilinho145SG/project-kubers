@@ -10,6 +10,18 @@ const LABELS: Labels = Labels {
     library: "Biblioteca",
     discover: "Descobrir",
     accounts: "Contas",
+    skins: "Skins",
+    usual_skin: "Sem skin escolhida: o jogo mostra uma das dele.",
+    slim_arms: "Braços finos",
+    widen_arms: "Braços largos",
+    wear: "Usar esta skin",
+    take_off: "Tirar a skin",
+    add_skin: "Adicionar arquivo",
+    player_name: "Nome de um jogador",
+    copy_skin: "Baixar a skin que esse jogador usa agora",
+    skins_about: "No jogo, a partir do Minecraft 1.20.2. Como a conta é offline, só você vê a sua skin.",
+    no_skins: "Sua galeria está vazia",
+    no_skins_about: "Adicione uma imagem de skin, ou copie a de um jogador pelo nome.",
     no_account: "Criar conta",
     offline_account: "Conta offline",
     play: "Jogar",
@@ -210,6 +222,7 @@ impl Words for Portuguese {
             Act::Forward => "Avançar",
             Act::Library => "Ir para a biblioteca",
             Act::Discover => "Ir para Descobrir",
+            Act::Skins => "Ir para as skins",
             Act::Accounts => "Ir para as contas",
             Act::Search => "Buscar",
             Act::New => "Criar uma instância",
@@ -284,6 +297,10 @@ impl Words for Portuguese {
             Failure::Locked => {
                 "Os mods desta instância estão protegidos. Desbloqueie para mudar.".into()
             }
+            Failure::NoSkin => {
+                "Esse arquivo não é uma skin. Ela é uma imagem PNG de 64 por 64 pixels.".into()
+            }
+            Failure::NoPlayer(name) => format!("Não achei uma skin de {name}. Confira o nome."),
             Failure::Cancelled => "Cancelado.".into(),
             Failure::Other(reason) => format!("Não deu certo: {reason}"),
         }

@@ -2,6 +2,7 @@
 //! mods. What it does to them is done by a [`Backend`], since the features
 //! behind it do not know each other.
 
+mod body;
 mod door;
 mod jobs;
 mod keys;
@@ -50,6 +51,10 @@ pub enum Failure {
     Cancelled,
     /// The instance's mods are to stay as they are.
     Locked,
+    /// The file is no skin.
+    NoSkin,
+    /// No player of this name has a skin.
+    NoPlayer(String),
     /// Anything else, for those who can use it.
     Other(String),
 }
@@ -66,6 +71,21 @@ pub struct Account {
     pub name: String,
     /// Whether it is the one in use.
     pub is_used: bool,
+    /// What the skin is known by that it wears.
+    pub skin: Option<String>,
+}
+
+/// What a player can look like.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skin {
+    /// What it is known by.
+    pub id: String,
+    /// The name that the player gave it.
+    pub name: String,
+    /// Whether its arms are three pixels wide, not four.
+    pub is_slim: bool,
+    /// Its 64 by 64 pixels, with four bytes for each.
+    pub pixels: Arc<[u8]>,
 }
 
 /// An instance, as the player sees it.
@@ -304,6 +324,17 @@ pub trait Backend: Send + Sync {
     fn add_account(&self, name: &str) -> Answer<()>;
     fn use_account(&self, id: &str) -> Answer<()>;
     fn remove_account(&self, id: &str) -> Answer<()>;
+
+    /// Lists the player's skins, the newest first.
+    fn skins(&self) -> Answer<Vec<Skin>>;
+    /// Adds skins from files. The account in use wears the last one.
+    fn add_skins(&self, files: &[PathBuf]) -> Answer<()>;
+    /// Adds the skin of the player with a name, for the account in use to wear.
+    fn add_skin_of(&self, player: &str) -> Answer<()>;
+    fn change_skin(&self, id: &str, name: &str, is_slim: bool) -> Answer<()>;
+    fn remove_skin(&self, id: &str) -> Answer<()>;
+    /// Has the account in use wear a skin, or none.
+    fn wear(&self, id: Option<&str>) -> Answer<()>;
 
     /// Lists the instances, the last played first.
     fn instances(&self) -> Answer<Vec<Instance>>;

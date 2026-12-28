@@ -24,7 +24,7 @@ that load the mods made for those two, **even in the same game**. It also has mo
 of its own: `.krs` files, [written in Rust](#making-mods-for-kubers).
 
 - **Needs no other loader installed:** put the mods in the folder and play.
-- **Is a launcher too:** instances, offline accounts, mods from Modrinth and
+- **Is a launcher too:** instances, offline accounts with skins, mods from Modrinth and
   CurseForge along with what they need, and whole modpacks.
 - **Finds problems before the game opens:** what is missing, outdated or in
   conflict, all at once, and what to download.

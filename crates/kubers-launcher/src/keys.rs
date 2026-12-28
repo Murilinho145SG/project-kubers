@@ -10,6 +10,7 @@ pub(crate) enum Act {
     Forward,
     Library,
     Discover,
+    Skins,
     Accounts,
     Search,
     New,
@@ -22,10 +23,11 @@ const fn with(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(modifiers, key)
 }
 
-const KEYS: [(Act, KeyboardShortcut); 10] = [
+const KEYS: [(Act, KeyboardShortcut); 11] = [
     (Act::Library, with(Modifiers::COMMAND, Key::Num1)),
     (Act::Discover, with(Modifiers::COMMAND, Key::Num2)),
-    (Act::Accounts, with(Modifiers::COMMAND, Key::Num3)),
+    (Act::Skins, with(Modifiers::COMMAND, Key::Num3)),
+    (Act::Accounts, with(Modifiers::COMMAND, Key::Num4)),
     (Act::Search, with(Modifiers::COMMAND, Key::F)),
     (Act::New, with(Modifiers::COMMAND, Key::N)),
     (Act::Play, with(Modifiers::COMMAND, Key::Enter)),

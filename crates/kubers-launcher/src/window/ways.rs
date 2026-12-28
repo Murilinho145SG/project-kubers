@@ -52,6 +52,7 @@ impl Window {
             Act::Forward => self.go_forward(),
             Act::Library => self.go(Screen::Library),
             Act::Discover => self.go(Screen::Discover),
+            Act::Skins => self.go(Screen::Skins),
             Act::Accounts => self.go(Screen::Accounts),
             Act::New => self.go(Screen::New(new::Page::default())),
             Act::Search => {

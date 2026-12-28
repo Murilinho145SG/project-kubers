@@ -15,6 +15,7 @@ mod mod_page;
 mod mods;
 mod new;
 mod notice;
+mod skins;
 mod splash;
 mod text;
 mod tiles;
@@ -34,7 +35,7 @@ use crate::jobs::{Asked, Wake, finished};
 use crate::pictures::Pictures;
 use crate::tray::Recent;
 use crate::words::{Labels, Words, words};
-use crate::{Account, Answer, Backend, Failure, Instance, Job};
+use crate::{Account, Answer, Backend, Failure, Instance, Job, Skin};
 
 /// How many instances the icon in the system's bar offers to play.
 const RECENT: usize = 3;
@@ -46,6 +47,7 @@ enum Screen {
     Instance(Box<instance::Page>),
     Mod(Box<mod_page::Page>),
     Discover,
+    Skins,
     Accounts,
     New(new::Page),
 }
@@ -57,6 +59,7 @@ impl Screen {
             (Self::Instance(one), Self::Instance(other)) => one.folder == other.folder,
             (Self::Library, Self::Library)
             | (Self::Discover, Self::Discover)
+            | (Self::Skins, Self::Skins)
             | (Self::Accounts, Self::Accounts)
             | (Self::New(_), Self::New(_)) => true,
             _ => false,
@@ -94,6 +97,9 @@ pub(crate) struct Window {
     installed: installed::Installed,
     installs: Vec<installs::Install>,
     accounts_page: accounts::Page,
+    skins_page: skins::Page,
+    textures: skins::Textures,
+    skins: Vec<Skin>,
     accounts: Vec<Account>,
     instances: Option<Vec<Instance>>,
     reading: Vec<((), Asked<Lists>)>,
@@ -106,7 +112,11 @@ pub(crate) struct Window {
     news: Option<(String, bool)>,
 }
 
-type Lists = (Answer<Vec<Account>>, Answer<Vec<Instance>>);
+type Lists = (
+    Answer<Vec<Account>>,
+    Answer<Vec<Skin>>,
+    Answer<Vec<Instance>>,
+);
 
 impl Window {
     pub(crate) fn content(&mut self, ui: &mut Ui) {
@@ -142,6 +152,7 @@ impl Window {
             match &mut screen {
                 Screen::Library => self.library(ui),
                 Screen::Discover => self.discover(ui),
+                Screen::Skins => self.skins(ui),
                 Screen::Accounts => self.accounts(ui),
                 Screen::Instance(page) => self.instance(ui, page),
                 Screen::Mod(page) => self.mod_page(ui, page),
@@ -170,6 +181,9 @@ impl Window {
             installed: installed::Installed::default(),
             installs: Vec::new(),
             accounts_page: accounts::Page::default(),
+            skins_page: skins::Page::default(),
+            textures: skins::Textures::default(),
+            skins: Vec::new(),
             accounts: Vec::new(),
             instances: None,
             reading: Vec::new(),
@@ -182,7 +196,7 @@ impl Window {
         window
     }
 
-    /// Reads accounts and instances again.
+    /// Reads accounts, skins and instances again.
     fn read(&mut self) {
         self.installed.refresh();
         let all = self.trail.others().chain([&mut self.screen]);
@@ -193,7 +207,7 @@ impl Window {
         }
         let backend = self.backend.clone();
         let asked = Asked::new(&self.wake, move || {
-            (backend.accounts(), backend.instances())
+            (backend.accounts(), backend.skins(), backend.instances())
         });
         self.reading.push(((), asked));
     }
@@ -224,9 +238,13 @@ impl Window {
     /// Takes in what has been done meanwhile. Tells whether something goes on
     /// that should be looked at again soon.
     pub(crate) fn collect(&mut self) -> bool {
-        for ((), (accounts, instances)) in finished(&mut self.reading) {
+        for ((), (accounts, skins, instances)) in finished(&mut self.reading) {
             match accounts {
                 Ok(accounts) => self.accounts = accounts,
+                Err(failure) => self.fail(&failure),
+            }
+            match skins {
+                Ok(skins) => self.skins = skins,
                 Err(failure) => self.fail(&failure),
             }
             match instances {
@@ -279,6 +297,7 @@ impl Window {
         self.wake.set(Some(ctx.clone()));
         // The ones there are belong to the window before.
         self.pictures = Pictures::default();
+        self.textures = skins::Textures::default();
     }
 
     /// Forgets what the player has seen, now that the window is closed.

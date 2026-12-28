@@ -10,6 +10,18 @@ const LABELS: Labels = Labels {
     library: "Library",
     discover: "Discover",
     accounts: "Accounts",
+    skins: "Skins",
+    usual_skin: "No skin chosen: the game shows one of its own.",
+    slim_arms: "Slim arms",
+    widen_arms: "Wide arms",
+    wear: "Wear this skin",
+    take_off: "Take the skin off",
+    add_skin: "Add a file",
+    player_name: "Name of a player",
+    copy_skin: "Get the skin that this player wears now",
+    skins_about: "In the game from Minecraft 1.20.2 on. As the account is offline, only you see your skin.",
+    no_skins: "Your collection is empty",
+    no_skins_about: "Add a picture of a skin, or copy that of a player by name.",
     no_account: "Create account",
     offline_account: "Offline account",
     play: "Play",
@@ -211,6 +223,7 @@ impl Words for English {
             Act::Forward => "Go forward",
             Act::Library => "Go to the library",
             Act::Discover => "Go to Discover",
+            Act::Skins => "Go to the skins",
             Act::Accounts => "Go to the accounts",
             Act::Search => "Search",
             Act::New => "Create an instance",
@@ -281,6 +294,10 @@ impl Words for English {
             Failure::Locked => {
                 "The mods of this instance are protected. Unlock them to change any.".into()
             }
+            Failure::NoSkin => {
+                "This file is no skin. One is a PNG picture of 64 by 64 pixels.".into()
+            }
+            Failure::NoPlayer(name) => format!("There is no skin of {name}. Check the name."),
             Failure::Cancelled => "Cancelled.".into(),
             Failure::Other(reason) => format!("That did not work: {reason}"),
         }

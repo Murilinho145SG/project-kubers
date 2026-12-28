@@ -5,13 +5,20 @@ use kubers_look::icon::Icon;
 use kubers_look::style;
 
 use super::tiles::{Tiles, card, inside, outline};
-use super::{Window, label, soft};
+use super::{Screen, Window, label, soft};
 use crate::Account;
 use crate::scenery::face;
 
 #[derive(Default)]
 pub(super) struct Page {
     name: String,
+}
+
+/// What the player wants with an account.
+enum Wish {
+    Use,
+    Dress,
+    Remove,
 }
 
 impl Window {
@@ -49,7 +56,7 @@ impl Window {
                 .hint_text(labels.name)
                 .char_limit(16)
                 .margin(vec2(10.0, 7.0))
-                .desired_width(260.0);
+                .desired_width((ui.available_width() - 190.0).min(260.0));
             let field = ui.add(field);
             let is_entered = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
             let name = self.accounts_page.name.trim().to_owned();
@@ -72,7 +79,7 @@ impl Window {
         }
         let left = |ui: &mut Ui| {
             let (place, _) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::hover());
-            face(ui.painter(), place, &account.name);
+            self.face(ui.painter(), place, account);
             style::round_off(ui.painter(), place, 8, style::PANEL);
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -81,25 +88,32 @@ impl Window {
             });
         };
         let right = |ui: &mut Ui| {
-            let id = account.id.clone();
+            let mut wish = None;
             if ui.add(style::action(Icon::Remove, labels.remove)).clicked() {
-                let id = id.clone();
-                self.change(move |backend| backend.remove_account(&id));
+                wish = Some(Wish::Remove);
             }
-            if account.is_used {
-                ui.label(style::heading(labels.in_use, 14.0).color(style::KUBERS));
-                ui.add(Icon::Good.image(17.0, style::KUBERS));
-            } else if ui.button(labels.use_it).clicked() {
-                self.change(move |backend| backend.use_account(&id));
+            if !account.is_used {
+                let use_it = ui.button(labels.use_it).clicked();
+                return wish.or(use_it.then_some(Wish::Use));
             }
+            if ui.add(style::action(Icon::Skin, labels.skins)).clicked() {
+                wish = Some(Wish::Dress);
+            }
+            ui.label(style::heading(labels.in_use, 14.0).color(style::KUBERS));
+            ui.add(Icon::Good.image(17.0, style::KUBERS));
+            wish
         };
-        inside(ui, rect.shrink2(vec2(16.0, 13.0)), |ui| {
-            ui.push_id(&account.id, |ui| {
-                Sides::new()
-                    .shrink_left()
-                    .height(46.0)
-                    .show(ui, left, right);
-            });
+        let sides = Sides::new().shrink_left().height(46.0);
+        let wish = inside(ui, rect.shrink2(vec2(16.0, 13.0)), |ui| {
+            ui.push_id(&account.id, |ui| sides.show(ui, left, right).1)
+                .inner
         });
+        let id = account.id.clone();
+        match wish {
+            Some(Wish::Use) => self.change(move |backend| backend.use_account(&id)),
+            Some(Wish::Dress) => self.go(Screen::Skins),
+            Some(Wish::Remove) => self.change(move |backend| backend.remove_account(&id)),
+            None => {}
+        }
     }
 }
