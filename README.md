@@ -57,11 +57,12 @@ This is a real crash, and what kubers says about it:
 
 Get kubers from [its site](https://kubersmc.github.io/#start), or a file of your choice from the
 [newest release](https://github.com/kubersmc/project-kubers/releases/latest).
-Files with `arm64` or `aarch64` in their names are for ARM processors. Most other computers need `x86_64` or `amd64`.
+Files with `arm64` or `aarch64` in their names are for ARM processors, as in Macs since 2020. Most other computers need `x86_64` or `amd64`.
 
 | System                | File                                                             |
 | --------------------- | ---------------------------------------------------------------- |
 | Windows               | `-setup.exe`, or `.msi` to install it for all users               |
+| macOS                 | `.pkg`, or `.dmg` to drag it to the applications                  |
 | Debian, Ubuntu, Mint  | `.deb`                                                           |
 | Fedora, openSUSE      | `.rpm`                                                           |
 | Arch, Manjaro         | `.pkg.tar.zst`                                                   |
@@ -73,9 +74,9 @@ On any Linux, this installs it for you alone, without an administrator:
 curl -fsSL https://raw.githubusercontent.com/kubersmc/project-kubers/main/packaging/linux/install.sh | sh
 ```
 
-Windows warns about programs whose author has not paid for a certificate, and kubers has none.
-Press *More info*, then *Run anyway*. There are no releases for macOS yet, but it can be
-[built](#building-it) there.
+Windows and macOS warn about programs whose author has not paid for a certificate, and kubers
+has none. On Windows, press *More info*, then *Run anyway*. On macOS, allow it in *System
+Settings*, *Privacy & Security*.
 
 kubers keeps itself up to date: it looks for a new version when it opens, and installs only
 what was signed with its release key.
