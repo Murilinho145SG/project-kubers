@@ -159,7 +159,7 @@ impl File {
             url: self.download_url.filter(|url| !url.is_empty()),
             sha1: sha1.map(|hash| hash.value.to_lowercase()),
             size: self.size,
-            page: format!("{}/files/{}", project.links.website_url, self.id),
+            page: format!("{}/download/{}", project.links.website_url, self.id),
             needs: needs.map(|need| need.mod_id.to_string()).collect(),
         }
     }

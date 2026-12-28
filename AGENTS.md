@@ -483,15 +483,15 @@ click. So players download one file:
 - A modpack becomes an instance of its own, with nothing left behind if it cannot be had
   whole. Its files may only go inside the game's folder, and come only from the sites that
   Modrinth allows. What it calls optional is there, but off (`packs.rs`).
-- What an author has only on the site is listed after installing, each with its page and
-  the folder it goes to.
+- What an author allows only on `CurseForge`'s site comes from Modrinth, where the very same
+  file is there. For the rest the browser is opened, and `by_hand.rs` takes each file from
+  the player's downloads by its checksum. Never work out an address that the site withholds.
 - What authors write is HTML that may hold anything. `prose.rs` takes words, pictures and links
   out of it; only addresses on the internet are ever opened.
 - The splash plays only when kubers starts, takes no longer than its 1.5 s, and ends at a
   click or a key.
 - `CurseForge`'s key is in `kubers/curseforge.key` among the user's settings, or built in
   through `KUBERS_CURSEFORGE_KEY`. It never goes into the repository, a log or an error.
-- Where an author allows downloads only on the site, the player is sent there.
 
 `kubers-setup` is what `kubers setup` opens, for those who stay with another launcher:
 
