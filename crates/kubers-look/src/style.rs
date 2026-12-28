@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use eframe::egui::{
     Button, Color32, Context, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Frame,
-    Label, Margin, Mesh, Painter, Rect, Response, RichText, Sense, Stroke, StrokeKind, TextStyle,
-    Ui, Vec2, Visuals, vec2,
+    Label, Margin, Mesh, Painter, Rect, Response, RichText, Sense, Shadow, Stroke, StrokeKind,
+    TextStyle, Ui, Vec2, Visuals, vec2,
 };
 
 use crate::icon::Icon;
@@ -72,6 +72,16 @@ pub fn apply(ctx: &Context) {
             widget.corner_radius = CornerRadius::same(8);
             widget.expansion = 0.0;
         }
+        // What opens over the rest: lists, menus and tips.
+        style.visuals.menu_corner_radius = CornerRadius::same(10);
+        style.visuals.popup_shadow = Shadow {
+            offset: [0, 6],
+            blur: 18,
+            spread: 0,
+            color: Color32::from_black_alpha(110),
+        };
+        style.spacing.menu_margin = Margin::same(6);
+        style.interaction.tooltip_delay = 0.35;
         style.spacing.button_padding = vec2(14.0, 7.0);
         style.spacing.item_spacing = vec2(10.0, 8.0);
         for text in [TextStyle::Body, TextStyle::Button] {
