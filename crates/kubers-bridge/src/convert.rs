@@ -13,10 +13,11 @@ use zip::{ZipArchive, ZipWriter};
 
 use crate::manifest::Manifest;
 
+const PACK: &str = "pack.mcmeta";
 const NEOFORGE_MANIFEST: &str = "META-INF/neoforge.mods.toml";
 
 /// Goes up whenever the same jar would be converted another way.
-const REVISION: u32 = 4;
+const REVISION: u32 = 5;
 
 /// A mod could not be made into one that `NeoForge` loads.
 #[derive(Debug, Error)]
@@ -65,6 +66,8 @@ pub(crate) fn convert(
         }
     }
 
+    let pack = pack_for_fabric(&mut archive);
+
     let checksum = checksum(&mut archive)?;
     let converted = folder.join(format!("{}-{checksum:08x}-{REVISION}.jar", each.id));
     if !converted.exists() {
@@ -72,7 +75,12 @@ pub(crate) fn convert(
         fs::create_dir_all(folder)?;
         // Never leaves half a jar under the name that says it is whole.
         let unfinished = converted.with_extension("new");
-        write(&mut archive, &toml, &configs, &unfinished)?;
+        let mut changed: Vec<_> = configs
+            .iter()
+            .map(|(name, config)| (*name, tolerant(config.clone())))
+            .collect();
+        changed.extend(pack.map(|pack| (PACK, pack)));
+        write(&mut archive, &toml, &changed, &unfinished)?;
         fs::rename(unfinished, &converted)?;
     }
     Ok(Converted {
@@ -108,20 +116,20 @@ fn checksum(archive: &mut ZipArchive<BufReader<File>>) -> Result<u32, ZipError> 
 fn write(
     archive: &mut ZipArchive<BufReader<File>>,
     toml: &str,
-    configs: &[(&str, Json)],
+    changed: &[(&str, Json)],
     to: &Path,
 ) -> Result<(), ConvertError> {
     let mut jar = ZipWriter::new(BufWriter::new(File::create(to)?));
     for index in 0..archive.len() {
         let file = archive.by_index_raw(index)?;
         let name = file.name()?;
-        if !file.is_dir() && stays(&name) && !configs.iter().any(|(config, _)| *config == name) {
+        if !file.is_dir() && stays(&name) && !changed.iter().any(|(other, _)| *other == name) {
             jar.raw_copy_file(file)?;
         }
     }
-    for (name, config) in configs {
+    for (name, json) in changed {
         jar.start_file(*name, SimpleFileOptions::default())?;
-        jar.write_all(&serde_json::to_vec(&tolerant(config.clone()))?)?;
+        jar.write_all(&serde_json::to_vec(json)?)?;
     }
     jar.start_file(NEOFORGE_MANIFEST, SimpleFileOptions::default())?;
     jar.write_all(toml.as_bytes())?;
@@ -129,11 +137,24 @@ fn write(
     Ok(())
 }
 
+/// What a mod's resources say about themselves, without what is meant for
+/// `NeoForge` alone. Mods for both put that in the jars of both, but the code it
+/// counts on only in one. Gives nothing when there is no need for a change.
+fn pack_for_fabric(archive: &mut ZipArchive<BufReader<File>>) -> Option<Json> {
+    let mut text = String::new();
+    archive.by_name(PACK).ok()?.read_to_string(&mut text).ok()?;
+    let mut pack: Json = kubers_manifest::parse(&text).ok()?;
+    pack.as_object_mut()?.remove("neoforge:overlays")?;
+    Some(pack)
+}
+
 /// Has the mixins of a config do without the places in the game that `NeoForge`
 /// has changed. Mixin would stop the game, most often for some small thing.
-/// `LostInjections` says in the log which ones came to nothing.
+/// `LostInjections` says in the log which ones came to nothing, and Mixin which
+/// it could not apply at all.
 fn tolerant(mut config: Json) -> Json {
     if let Some(config) = config.as_object_mut() {
+        config.insert("required".into(), false.into());
         let injectors = config.entry("injectors").or_insert_with(|| json!({}));
         if let Some(injectors) = injectors.as_object_mut() {
             injectors.insert("defaultRequire".into(), 0.into());

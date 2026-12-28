@@ -168,11 +168,28 @@ What loading both kinds in one game teaches:
 - NeoForge drops few of the game's own members, but moves code to overloads and
   lambdas. Mixins that no longer find their place are moved along where that is
   certain, and are otherwise left out and named in the log.
+- It also calls methods with more at the end, puts a longer constructor behind the game's
+  (`BakedQuad`), numbers lambdas anew and adds variables. `MixinRefit` follows all of that by
+  comparing with the plain game, which is still on the system's class path.
+- A mixin that insists on its place (`require`, `FAILHARD`) closes the game even when the
+  config of its mod says that it may be missing.
+- NeoForge's coremods stop at fields that a class tweaker opened. They are opened after them
+  (`GuardedFields`).
+- Of the methods that a class tweaker opens, only the `extendable` ones may be replaced by a
+  subclass. The game has to call those as it calls any other, or trees of Biomes O' Plenty
+  close the world.
+- Fabric's own API beside NeoForge's mods ends in a `ResolutionException` that names any mod
+  but the API. Its port has to take its place, also when both are there.
+- A jar for both loaders has `neoforge:overlays` in `pack.mcmeta`, whose conditions are read
+  by Fabric's half and fail. `convert.rs` leaves them out.
 - Mixin's `behaviorVersion` may be neither older than 0.17.1 nor newer than the
   Mixin that FML has. Identifiers may have no dashes in NeoForge.
 - NeoForge has rules that only it knows, and stops when they are broken: enums it
   extends itself, listeners without a name, components that can be compared,
-  settings read too early, overriding methods that a class tweaker opened.
+  settings read too early, registries that come late, packets nobody told it of, and parts
+  of creatures that are not its own.
+- A world that was made with Fabric alone meets what a new one does not, such as creatures
+  that are there already. Test with both.
 - A block's container is open to all with Fabric. With NeoForge a mod has to offer
   it, so kubers does that for the blocks of Fabric's mods, and for no others.
 - One unit of Fabric's energy is one of NeoForge's. Each side asks the other for

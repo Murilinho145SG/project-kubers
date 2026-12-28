@@ -7,4 +7,8 @@ public class GameData {
     public static Set<Identifier> getRegistrationOrder() {
         return null;
     }
+
+    public static void unfreezeData() {}
+
+    public static void freezeData() {}
 }
