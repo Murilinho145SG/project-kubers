@@ -240,6 +240,7 @@ change to a feature should land in its crate and nowhere else.
 | Crate             | Kind    | Role                                                       |
 | ----------------- | ------- | ---------------------------------------------------------- |
 | `kubers`          | binary  | The command line; wires the feature crates together.       |
+| `kubers-accounts` | feature | Keeps the accounts to play with.                           |
 | `kubers-boost`    | feature | Makes the game load faster, from inside the game.           |
 | `kubers-bridge`   | feature | Loads Fabric mods beside NeoForge's and connects the two.   |
 | `kubers-crash`    | feature | Works out from a crash report which mod is behind it.       |

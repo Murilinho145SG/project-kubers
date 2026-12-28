@@ -16,6 +16,7 @@ clap = { version = "4.6", features = ["derive"] }
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 # Draws the icons of windows, which are SVG.
 egui_extras = { version = "0.38", default-features = false, features = ["svg"] }
+md-5 = "0.10"
 proc-macro2 = "1"
 quote = "1"
 rustix = { version = "1", features = ["process"] }
