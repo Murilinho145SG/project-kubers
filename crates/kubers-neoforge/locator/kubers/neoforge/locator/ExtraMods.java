@@ -4,6 +4,9 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import kubers.neoforge.Agent;
 import net.neoforged.neoforgespi.ILaunchContext;
 import net.neoforged.neoforgespi.locating.IDiscoveryPipeline;
@@ -28,14 +31,43 @@ public final class ExtraMods implements IModFileCandidateLocator {
                 String value = line.substring(space + 1);
                 switch (line.substring(0, space)) {
                     case "hide" -> context.addLocated(mods.resolve(value));
-                    case "load" -> pipeline.addPath(
-                            Path.of(value), ModFileDiscoveryAttributes.DEFAULT, IncompatibleFileReporting.ERROR);
+                    case "load" -> {
+                        Path jar = Path.of(value);
+                        if (!isThereAlready(jar)) {
+                            pipeline.addPath(
+                                    jar, ModFileDiscoveryAttributes.DEFAULT, IncompatibleFileReporting.ERROR);
+                        }
+                    }
                     default -> throw new IOException("unknown instruction: " + line);
                 }
             }
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
+    }
+
+    /**
+     * Whether a jar is a library that the game or NeoForge itself runs on. Mods bring their own
+     * copies, and Java does not go on when the same class comes from two places.
+     */
+    private static boolean isThereAlready(Path jar) throws IOException {
+        try (ZipFile file = new ZipFile(jar.toFile())) {
+            List<String> classes = file.stream()
+                    .map(ZipEntry::getName)
+                    .filter(name -> name.endsWith(".class")
+                            && !name.startsWith("META-INF/")
+                            && !name.endsWith("-info.class"))
+                    .toList();
+            // Most are told apart by a single one. A mod may hold some of a library, though, and
+            // another version of a library a few more classes.
+            return !classes.isEmpty()
+                    && isThere(classes.get(0))
+                    && classes.stream().filter(ExtraMods::isThere).count() * 2 > classes.size();
+        }
+    }
+
+    private static boolean isThere(String name) {
+        return ClassLoader.getSystemResource(name) != null;
     }
 
     @Override
