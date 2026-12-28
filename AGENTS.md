@@ -258,6 +258,11 @@ What launching the game teaches:
   seconds. The game answers in the thread that opens worlds, 55 s with FTB Evolution. So its
   window says that it cannot be asked: until 26.1 by `KubersWindow`, since then by a setting of
   SDL that `kubers-launch` gives. Wayland's own windows cannot say so.
+- In full screen GLFW, which opens the window until 26.1, minimizes it when another gets the
+  focus, and GNOME's Alt+Tab lists minimized windows last. `KubersWindow` turns that off on X11.
+  SDL does not do it under Wayland's X11.
+- `gnome-shell --headless --virtual-monitor` in a `dbus-run-session` with folders of its own shows
+  how windows behave, away from the player's desktop.
 - Before 1.13 the arguments are one line of text, and before 1.19 the code for each
   system has to be unpacked from its jar.
 - CurseForge allows searching apart from the rest, and a new key gets it later. Of a list
