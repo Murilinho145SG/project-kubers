@@ -23,6 +23,12 @@ pub use unix::become_game;
 use crate::evidence::Evidence;
 use crate::output::Relay;
 
+/// Whether SDL, which opens the game's window since 26.3, says of it that the
+/// desktop may ask it for signs of life. The game answers in the thread that
+/// opens worlds. With many mods that takes a minute, and after five seconds
+/// GNOME offers to end the game.
+const ANSWERS: &str = "SDL_VIDEO_X11_NET_WM_PING";
+
 /// The game could not be run.
 #[derive(Debug, Error)]
 pub enum LaunchError {
@@ -91,7 +97,11 @@ pub fn run(command: &[OsString], wrapper: &[OsString]) -> Result<Outcome, Launch
 
     #[cfg(unix)]
     let signals = unix::Signals::hold()?;
-    let mut game = Command::new(program)
+    let mut game = Command::new(program);
+    if std::env::var_os(ANSWERS).is_none() {
+        game.env(ANSWERS, "0");
+    }
+    let mut game = game
         .args(whole)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -159,6 +169,12 @@ mod tests {
     fn what_the_game_printed_is_kept() {
         let outcome = sh("echo out; echo err >&2; exit 1").unwrap();
         assert!(outcome.output.contains("out\n") && outcome.output.contains("err\n"));
+    }
+
+    #[test]
+    fn the_desktop_does_not_ask_a_busy_game() {
+        let outcome = sh(&format!("echo \"asks: ${ANSWERS}\"")).unwrap();
+        assert!(outcome.output.contains("asks: 0\n"));
     }
 
     #[test]
