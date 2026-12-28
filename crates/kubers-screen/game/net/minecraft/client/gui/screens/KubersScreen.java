@@ -50,6 +50,9 @@ final class KubersScreen {
 
     /** Reads a picture of the window before the game, which is there before any resource pack. */
     static TextureContents read(Identifier picture) throws IOException {
+        if (picture.getPath().startsWith(KubersIcons.PREFIX)) {
+            return KubersIcons.contents(picture);
+        }
         String file = FOLDER + picture.getPath().substring(PREFIX.length()) + ".png";
         try (InputStream stream = ClassLoader.getSystemResourceAsStream(file)) {
             if (stream == null) {

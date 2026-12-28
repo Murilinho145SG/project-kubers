@@ -80,7 +80,16 @@ impl Manifest {
     /// What only Fabric knows of goes in the mod's properties, where the port
     /// of Fabric's API looks for it. Dependencies are left out: they have been
     /// checked by now.
-    pub(crate) fn to_neoforge(&self, id: &ModId, side: Side, mixin: &str) -> String {
+    ///
+    /// `is_bundled` tells whether it came inside another mod, which can no
+    /// longer be seen from where its jar is.
+    pub(crate) fn to_neoforge(
+        &self,
+        id: &ModId,
+        side: Side,
+        mixin: &str,
+        is_bundled: bool,
+    ) -> String {
         let mut described = Table::new();
         let mut describe = |key: &str, text: Option<String>| {
             if let Some(text) = text.filter(|text| !text.is_empty()) {
@@ -111,6 +120,9 @@ impl Manifest {
             none if none.is_empty() => "Unknown".to_owned(),
             license => license,
         };
+        let mut properties = self.properties();
+        // The list of mods leaves these out.
+        properties.insert("kubers:bundled".into(), is_bundled.into());
         table([
             ("modLoader", "javafml".into()),
             ("loaderVersion", "*".into()),
@@ -119,7 +131,7 @@ impl Manifest {
             ("mixins", mixins.collect::<Vec<_>>().into()),
             (
                 "modproperties",
-                table([(id.as_str(), self.properties().into())]).into(),
+                table([(id.as_str(), properties.into())]).into(),
             ),
         ])
         .to_string()
@@ -220,7 +232,7 @@ mod tests {
     fn convert(json: &str, side: Side) -> Table {
         let manifest: Manifest = kubers_manifest::parse(json).unwrap();
         manifest
-            .to_neoforge(&ModId::new("big_drawers"), side, "0.17.4")
+            .to_neoforge(&ModId::new("big_drawers"), side, "0.17.4", true)
             .parse()
             .unwrap()
     }
@@ -268,6 +280,7 @@ mod tests {
         );
         assert_eq!(toml["license"].as_str(), Some("Unknown"));
         let properties = &toml["modproperties"]["big_drawers"];
+        assert_eq!(properties["kubers:bundled"].as_bool(), Some(true));
         let known_as = properties["fabric:provides"].as_array().unwrap();
         assert_eq!(known_as[0].as_str(), Some("big-drawers"));
         assert_eq!(known_as[1].as_str(), Some("drawers"));

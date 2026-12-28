@@ -16,6 +16,10 @@ final class KubersPictures extends TextureProvider2d {
         }
     }
 
+    static void register(TextureManager textures, Identifier id) {
+        textures.registerProvider(id, new KubersPictures());
+    }
+
     @Override
     public TextureContents prepareState(ResourceManager resources, Identifier id) throws IOException {
         return KubersScreen.read(id);
