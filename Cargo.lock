@@ -1976,6 +1976,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "kubers-skins"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "image",
+ "kubers-files",
+ "kubers-java",
+ "serde",
+ "serde_json",
+ "sha1",
+ "tempfile",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "kubers-version"
 version = "0.1.0"
 dependencies = [
