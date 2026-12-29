@@ -11,7 +11,7 @@ use crate::entry::{Guest, read_view};
 use crate::frame::{Incoming, frame, packet};
 use crate::hands::Eating;
 use crate::outbox::Outbox;
-use crate::players::{Moment, Player};
+use crate::players::{Moment, Newcomer, Player};
 use crate::server::Shared;
 use crate::show::{self, OWN_ID};
 use crate::view::View;
@@ -73,9 +73,22 @@ pub(crate) async fn play<R: AsyncRead + Unpin>(
     welcome(&outbox, shared);
     let mut moments = shared.moments();
     let Guest { name, uuid, view } = guest;
-    let (player, old) = shared
-        .players
-        .join(name, uuid, outbox, shared.spawn, numbers);
+    let known = shared.know(uuid, &name);
+    let is_kept = known.is_some();
+    let known = known.unwrap_or_default();
+    let spot = known.spot.unwrap_or(shared.spawn);
+    let carried = show::items(&known.items, numbers);
+    let (player, old) = shared.players.join(
+        Newcomer {
+            name,
+            uuid,
+            spot,
+            items: known.items,
+            is_kept,
+        },
+        outbox,
+        numbers,
+    );
     if let Some(old) = old {
         old.outbox
             .send(shared.goodbye("You came in from somewhere else"));
@@ -84,7 +97,8 @@ pub(crate) async fn play<R: AsyncRead + Unpin>(
     shared
         .players
         .tell_all(&shared.say(&format!("{} joined the game", player.name)));
-    player.outbox.send(show::arrive(&shared.spawn, 0, numbers));
+    player.outbox.send(show::arrive(&spot, 0, numbers));
+    player.outbox.send(carried);
     shared.mods.joined(&player, shared.settings.note);
 
     let mut session = Session {
@@ -122,6 +136,8 @@ pub(crate) async fn play<R: AsyncRead + Unpin>(
     };
 
     session.view.close(session.player.id, shared);
+    // While still in, so that coming back at once finds it.
+    tokio::task::block_in_place(|| shared.keep(&session.player));
     if shared.players.leave(&session.player, numbers) {
         let news = shared.say(&format!("{} left the game", session.player.name));
         shared.players.tell_all(&news);

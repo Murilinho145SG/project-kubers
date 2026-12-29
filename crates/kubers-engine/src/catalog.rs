@@ -128,7 +128,7 @@ pub struct Catalog {
     pub(crate) items: Vec<String>,
     /// What each item puts in the world, by the item's number.
     placed: Vec<Option<State>>,
-    /// How many of each item fit in one slot, when there are mods to ask for that.
+    /// How many of each item fit in one slot.
     stacks: Vec<u8>,
     /// The numbers of all else, such as sounds.
     names: Names,
@@ -226,11 +226,7 @@ impl Catalog {
         for it in mods {
             items.extend(it.items.iter().map(|item| format!("{}:{}", it.id, item.id)));
         }
-        let stacks = if mods.is_empty() {
-            Vec::new()
-        } else {
-            stacks(&sources.reports, &items, mods)
-        };
+        let stacks = stacks(&sources.reports, &items, mods);
         for registry in ["block", "item"] {
             names.remove(registry);
         }
@@ -272,6 +268,13 @@ impl Catalog {
     pub(crate) fn known(&self, registry: &str, name: &str) -> Option<i32> {
         let entries = self.names.get(registry)?;
         entries.get(&with_origin(name)).copied()
+    }
+
+    /// The name of what has a number in one of the game's registries.
+    pub(crate) fn name(&self, registry: &str, number: i32) -> Option<&str> {
+        let mut entries = self.names.get(registry)?.iter();
+        let (name, _) = entries.find(|(_, entry)| **entry == number)?;
+        Some(name)
     }
 
     pub(crate) fn item(&self, number: i32) -> Option<&str> {

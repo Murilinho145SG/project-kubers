@@ -4,6 +4,7 @@
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 mod game;
+mod kept;
 mod mods;
 
 use std::net::{Ipv4Addr, SocketAddr};

@@ -88,6 +88,19 @@ pub(crate) struct Player {
     pub(crate) outbox: Outbox,
     now: Mutex<Now>,
     items: Mutex<Items>,
+    /// Whether the world is to remember them, which it is not when what it has of
+    /// them cannot be read.
+    pub(crate) is_kept: bool,
+}
+
+/// Someone who comes in.
+#[derive(Debug)]
+pub(crate) struct Newcomer {
+    pub(crate) name: String,
+    pub(crate) uuid: u128,
+    pub(crate) spot: Spot,
+    pub(crate) items: Items,
+    pub(crate) is_kept: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -157,7 +170,7 @@ impl Player {
         let mut items = self.items();
         let done = does(&mut items);
         for (slot, stack) in items.news() {
-            self.outbox.send(show::slot(slot, &stack, numbers));
+            self.outbox.send(show::slot(slot, stack.as_ref(), numbers));
         }
         done
     }
@@ -179,12 +192,17 @@ impl Players {
     /// already is given back, and is out.
     pub(crate) fn join(
         &self,
-        name: String,
-        uuid: u128,
+        newcomer: Newcomer,
         outbox: Outbox,
-        spot: Spot,
         numbers: &Numbers,
     ) -> (Arc<Player>, Option<Arc<Player>>) {
+        let Newcomer {
+            name,
+            uuid,
+            spot,
+            items,
+            is_kept,
+        } = newcomer;
         let player = Arc::new(Player {
             id: self.last_id.fetch_add(1, Ordering::Relaxed) + 1,
             uuid,
@@ -198,7 +216,8 @@ impl Players {
                 is_sneaking: false,
                 swung: None,
             }),
-            items: Mutex::default(),
+            items: Mutex::new(items),
+            is_kept,
         });
         let mut all = lock(&self.all);
         let old = all.values().find(|other| other.uuid == uuid).cloned();

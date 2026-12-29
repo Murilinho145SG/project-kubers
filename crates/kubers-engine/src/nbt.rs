@@ -13,6 +13,10 @@ const LIST: u8 = 9;
 const COMPOUND: u8 = 10;
 const INTS: u8 = 11;
 const LONG: u8 = 4;
+const SHORT: u8 = 2;
+const FLOAT: u8 = 5;
+const DOUBLE: u8 = 6;
+const BYTES: u8 = 7;
 const LONGS: u8 = 12;
 /// How deep trees may go, which is the game's own limit.
 const DEEPEST: usize = 512;
@@ -42,6 +46,39 @@ impl Tag {
 
     pub(crate) fn long(value: i64) -> Self {
         Self::Leaf(LONG, value.to_be_bytes().into())
+    }
+
+    pub(crate) fn bytes(values: &[u8]) -> Self {
+        let mut bytes = Vec::with_capacity(4 + values.len());
+        bytes.int(i32::try_from(values.len()).unwrap_or(i32::MAX));
+        bytes.raw(values);
+        Self::Leaf(BYTES, bytes.into())
+    }
+
+    pub(crate) fn ints(values: &[i32]) -> Self {
+        let mut bytes = Vec::with_capacity(4 + values.len() * 4);
+        bytes.int(i32::try_from(values.len()).unwrap_or(i32::MAX));
+        for &value in values {
+            bytes.int(value);
+        }
+        Self::Leaf(INTS, bytes.into())
+    }
+
+    pub(crate) fn floats(values: &[f32]) -> Self {
+        let leaf = |value: &f32| Self::Leaf(FLOAT, value.to_be_bytes().into());
+        Self::List(FLOAT, values.iter().map(leaf).collect())
+    }
+
+    pub(crate) fn doubles(values: &[f64]) -> Self {
+        let leaf = |value: &f64| Self::Leaf(DOUBLE, value.to_be_bytes().into());
+        Self::List(DOUBLE, values.iter().map(leaf).collect())
+    }
+
+    /// Values as one list, which may only have those of one kind.
+    pub(crate) fn list(values: Vec<Self>) -> Option<Self> {
+        let kind = values.first().map_or(END, Self::kind);
+        let is_one = values.iter().all(|value| value.kind() == kind);
+        is_one.then_some(Self::List(kind, values))
     }
 
     /// Text without anything that Java writes in its own way, as names are.
@@ -74,8 +111,34 @@ impl Tag {
             Self::Leaf(INT, bytes) => Some(i32::from_be_bytes(bytes.as_ref().try_into().ok()?)),
             // The game writes some whole numbers as small as they fit.
             Self::Leaf(BYTE, bytes) => bytes.first().map(|&byte| byte.cast_signed().into()),
+            Self::Leaf(SHORT, bytes) => Some(i16::from_be_bytes(bytes[..].try_into().ok()?).into()),
             _ => None,
         }
+    }
+
+    pub(crate) fn as_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Self::Leaf(BYTES, bytes) => bytes.get(4..),
+            _ => None,
+        }
+    }
+
+    fn as_double(&self) -> Option<f64> {
+        match self {
+            Self::Leaf(DOUBLE, bytes) => Some(f64::from_be_bytes(bytes[..].try_into().ok()?)),
+            Self::Leaf(FLOAT, bytes) => Some(f32::from_be_bytes(bytes[..].try_into().ok()?).into()),
+            _ => None,
+        }
+    }
+
+    /// So many numbers with a point, each of which is one.
+    pub(crate) fn as_doubles<const N: usize>(&self) -> Option<[f64; N]> {
+        let values: Option<Vec<_>> = self.as_list()?.iter().map(Self::as_double).collect();
+        let values: [f64; N] = values?.try_into().ok()?;
+        values
+            .iter()
+            .all(|value| value.is_finite())
+            .then_some(values)
     }
 
     pub(crate) fn as_long(&self) -> Option<i64> {
@@ -130,6 +193,18 @@ impl Tag {
         }
     }
 
+    /// Reads a value from a packet, where it says its kind and has no name.
+    pub(crate) fn take(from: &mut Take<'_>) -> Result<Self, Malformed> {
+        let kind = from.byte()?;
+        Self::read(kind, from, 0)
+    }
+
+    /// Writes it as [`Tag::take`] reads it.
+    pub(crate) fn put(&self, to: &mut Vec<u8>) {
+        to.byte(self.kind());
+        self.write(to);
+    }
+
     fn read(kind: u8, from: &mut Take<'_>, depth: usize) -> Result<Self, Malformed> {
         if depth > DEEPEST {
             return Err(Malformed);
@@ -138,10 +213,10 @@ impl Tag {
         let mut leaf = |length: usize| Ok(Self::Leaf(kind, from.raw(length)?.into()));
         match kind {
             BYTE => leaf(1),
-            2 => leaf(2),
-            INT | 5 => leaf(4),
-            4 | 6 => leaf(8),
-            7 => leaf(row(start, 1)?),
+            SHORT => leaf(2),
+            INT | FLOAT => leaf(4),
+            LONG | DOUBLE => leaf(8),
+            BYTES => leaf(row(start, 1)?),
             STRING => {
                 let (length, _) = start.split_first_chunk().ok_or(Malformed)?;
                 leaf(2 + usize::from(u16::from_be_bytes(*length)))
@@ -209,6 +284,10 @@ impl Compound {
             Some((_, old)) => *old = value,
             None => self.0.push((name.as_bytes().into(), value)),
         }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
     }
 
     pub(crate) fn remove(&mut self, name: &str) {

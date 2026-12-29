@@ -3,58 +3,18 @@
 
 use std::collections::BTreeSet;
 
-use crate::bytes::{Malformed, Put, Take};
+use crate::bytes::{Malformed, Take};
+use crate::stack::Stack;
 
 /// All slots, by the numbers that a game gives them.
-const SLOTS: usize = 46;
+pub(crate) const SLOTS: usize = 46;
 const WORN: std::ops::Range<usize> = 5..9;
 /// Those in the bag, and those that the hand can take.
-const BAG: std::ops::Range<usize> = 9..36;
-const HANDS: std::ops::Range<usize> = 36..45;
+pub(crate) const BAG: std::ops::Range<usize> = 9..36;
+pub(crate) const HANDS: std::ops::Range<usize> = 36..45;
 const OTHER_HAND: usize = 45;
 
-/// So many of an item in one slot.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Stack {
-    pub(crate) item: i32,
-    pub(crate) count: i32,
-    /// What is special about it, such as another name, as games are told it.
-    special: Vec<u8>,
-}
-
-/// Nothing special.
-const PLAIN: [u8; 2] = [0, 0];
-
-impl Stack {
-    /// Reads what a game says that is in a slot.
-    fn read(packet: &mut Take<'_>) -> Result<Option<Self>, Malformed> {
-        let count = packet.var()?;
-        if count <= 0 {
-            return Ok(None);
-        }
-        let item = packet.var()?;
-        let (new, gone) = (packet.var()?, packet.var()?);
-        let mut special = Vec::new();
-        special.var(new);
-        special.var(gone);
-        for _ in 0..new {
-            special.var(packet.var()?);
-            // A game says how long each is, and is not told so itself.
-            let length = usize::try_from(packet.var()?).map_err(|_| Malformed)?;
-            special.raw(packet.raw(length)?);
-        }
-        for _ in 0..gone {
-            special.var(packet.var()?);
-        }
-        Ok(Some(Self {
-            item,
-            count,
-            special,
-        }))
-    }
-}
-
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Items {
     slots: [Option<Stack>; SLOTS],
     /// Which of the nine is in the hand.
@@ -74,15 +34,35 @@ impl Default for Items {
 }
 
 impl Items {
-    /// Takes in what a game says of a slot.
-    pub(crate) fn hear(&mut self, packet: &mut Take<'_>) -> Result<(), Malformed> {
+    /// Takes in what a game says of a slot, and gives what it throws away.
+    pub(crate) fn hear(&mut self, packet: &mut Take<'_>) -> Result<Option<Stack>, Malformed> {
         let slot = usize::try_from(packet.short()?);
         let stack = Stack::read(packet)?;
         // Whatever is thrown away has a slot below zero.
-        if let Some(kept) = slot.ok().and_then(|slot| self.slots.get_mut(slot)) {
+        let Ok(slot) = slot else {
+            return Ok(stack);
+        };
+        if let Some(kept) = self.slots.get_mut(slot) {
             *kept = stack;
         }
-        Ok(())
+        Ok(None)
+    }
+
+    pub(crate) fn get(&self, slot: usize) -> Option<&Stack> {
+        self.slots.get(slot)?.as_ref()
+    }
+
+    /// Puts something in a slot, whatever was there.
+    pub(crate) fn set(&mut self, slot: usize, stack: Option<Stack>) {
+        if let Some(kept) = self.slots.get_mut(slot) {
+            *kept = stack;
+            self.changed.insert(slot);
+        }
+    }
+
+    /// Which of the nine is in the hand.
+    pub(crate) fn holds(&self) -> usize {
+        self.held
     }
 
     pub(crate) fn hold(&mut self, slot: i16) -> Result<(), Malformed> {
@@ -118,11 +98,14 @@ impl Items {
 
     /// Lets go of what is in the hand, or of one of them. The game has done so
     /// already.
-    pub(crate) fn drop_held(&mut self, all: bool) {
+    pub(crate) fn drop_held(&mut self, all: bool) -> Option<Stack> {
         let slot = &mut self.slots[HANDS.start + self.held];
         match slot {
-            Some(stack) if !all && stack.count > 1 => stack.count -= 1,
-            _ => *slot = None,
+            Some(stack) if !all && stack.count > 1 => {
+                stack.count -= 1;
+                Some(stack.of(1))
+            }
+            _ => slot.take(),
         }
     }
 
@@ -134,16 +117,25 @@ impl Items {
 
     /// Adds all of them, or none when there is no room for all. `most` fit in one
     /// slot.
-    pub(crate) fn give(&mut self, item: i32, count: i32, most: i32) -> bool {
-        let is_same = |stack: &Stack| stack.item == item && stack.special == PLAIN;
+    pub(crate) fn give(&mut self, stack: &Stack, most: i32) -> bool {
+        let (new, left) = self.spread(stack, most);
+        if left == 0 {
+            self.put(stack, new);
+        }
+        left == 0
+    }
+
+    /// Which slots would take them, each with how many it has then, and how many
+    /// are left.
+    fn spread(&self, stack: &Stack, most: i32) -> (Vec<(usize, i32)>, i32) {
         let mut slots: Vec<usize> = HANDS.chain(BAG).collect();
         // First where there are some already.
         slots.sort_by_key(|&slot| self.slots[slot].is_none());
-        let mut left = count;
+        let mut left = stack.count;
         let mut new = Vec::new();
         for slot in slots {
             let there = match &self.slots[slot] {
-                Some(stack) if is_same(stack) => stack.count,
+                Some(there) if there.is_like(stack) => there.count,
                 None => 0,
                 Some(_) => continue,
             };
@@ -153,18 +145,13 @@ impl Items {
                 left -= more;
             }
         }
-        if left > 0 {
-            return false;
-        }
+        (new, left)
+    }
+
+    fn put(&mut self, stack: &Stack, new: Vec<(usize, i32)>) {
         for (slot, count) in new {
-            self.slots[slot] = Some(Stack {
-                item,
-                count,
-                special: PLAIN.to_vec(),
-            });
-            self.changed.insert(slot);
+            self.set(slot, Some(stack.of(count)));
         }
-        true
     }
 
     /// Takes all of them, or none when there are not that many.
@@ -190,22 +177,12 @@ impl Items {
         true
     }
 
-    /// The slots that the game has yet to be told of, each with what to tell of
-    /// what is in it.
-    pub(crate) fn news(&mut self) -> Vec<(i16, Vec<u8>)> {
+    /// The slots that the game has yet to be told of, each with what is in it.
+    pub(crate) fn news(&mut self) -> Vec<(i16, Option<Stack>)> {
         let changed = std::mem::take(&mut self.changed);
-        let told = changed.into_iter().filter_map(|slot| {
-            let mut told = Vec::new();
-            match &self.slots[slot] {
-                None => told.var(0),
-                Some(stack) => {
-                    told.var(stack.count);
-                    told.var(stack.item);
-                    told.raw(&stack.special);
-                }
-            }
-            Some((i16::try_from(slot).ok()?, told))
-        });
+        let told = changed
+            .into_iter()
+            .filter_map(|slot| Some((i16::try_from(slot).ok()?, self.slots[slot].clone())));
         told.collect()
     }
 }
@@ -213,22 +190,28 @@ impl Items {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stack::put_stack;
+
+    fn told(items: &mut Items) -> Vec<(i16, i32)> {
+        let news = items.news().into_iter();
+        let count = |stack: Option<Stack>| stack.map_or(0, |stack| stack.count);
+        news.map(|(slot, stack)| (slot, count(stack))).collect()
+    }
 
     #[test]
     fn items_are_given_and_taken_whole_or_not_at_all() {
         let mut items = Items::default();
-        assert!(items.give(7, 100, 64));
+        assert!(items.give(&Stack::plain(7, 100), 64));
         assert_eq!(items.held().map(|stack| stack.count), Some(64));
-        assert!(items.give(7, 10, 64));
-        let news = items.news();
-        assert_eq!(news, [(36, vec![64, 7, 0, 0]), (37, vec![46, 7, 0, 0])]);
+        assert!(items.give(&Stack::plain(7, 10), 64));
+        assert_eq!(told(&mut items), [(36, 64), (37, 46)]);
         assert!(!items.take(7, 111));
         assert!(items.take(7, 100));
         assert_eq!(items.count(7), 10);
-        assert_eq!(items.news(), [(36, vec![0]), (37, vec![10, 7, 0, 0])]);
-        assert!(!items.give(8, 36 * 64, 64));
+        assert_eq!(told(&mut items), [(36, 0), (37, 10)]);
+        assert!(!items.give(&Stack::plain(8, 36 * 64), 64));
         assert_eq!(items.count(8), 0);
-        assert!(items.give(8, 35 * 64, 64));
+        assert!(items.give(&Stack::plain(8, 35 * 64), 64));
     }
 
     #[test]
@@ -236,13 +219,25 @@ mod tests {
         let mut items = Items::default();
         // Three of 9, with 5 being two bytes, and without 6.
         let said = [0, 36, 3, 9, 1, 1, 5, 2, 0xaa, 0xbb, 6];
-        items.hear(&mut Take(&said)).unwrap();
+        assert_eq!(items.hear(&mut Take(&said)), Ok(None));
         assert!(items.take(9, 1));
-        let told = vec![2, 9, 1, 1, 5, 0xaa, 0xbb, 6];
-        assert_eq!(items.news(), [(36, told)]);
+        let mut packet = Vec::new();
+        put_stack(&mut packet, items.held());
+        assert_eq!(packet, [2, 9, 1, 1, 5, 0xaa, 0xbb, 6]);
         // None are put to them.
-        assert!(items.give(9, 1, 64));
+        assert!(items.give(&Stack::plain(9, 1), 64));
         assert_eq!(items.held().map(|stack| stack.count), Some(2));
+    }
+
+    #[test]
+    fn what_is_thrown_away_is_given_back() {
+        let mut items = Items::default();
+        assert!(items.give(&Stack::plain(7, 3), 64));
+        assert_eq!(items.drop_held(false), Some(Stack::plain(7, 1)));
+        assert_eq!(items.drop_held(true), Some(Stack::plain(7, 2)));
+        assert_eq!(items.drop_held(true), None);
+        let said = [0xff, 0xff, 5, 7, 0, 0];
+        assert_eq!(items.hear(&mut Take(&said)), Ok(Some(Stack::plain(7, 5))));
     }
 
     #[test]

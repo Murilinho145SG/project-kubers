@@ -672,6 +672,9 @@ Mojang. The window has to say so.
 - The world is in the game's own files, so either engine opens what the other left. What the engine has
   no use for in a column goes back as it was (`nbt.rs`), all but what was in chests that are gone.
 - A column that cannot be read, as one with blocks of mods, is shown empty and never written over.
+- What players had is in `players/data` of the world (`people.rs`). An item goes from a packet to a file
+  and back without losing anything (`stack.rs`): what the engine does not understand of it is kept in the
+  item's `custom_data`, for the other side to find.
 - A changed column goes to a free place in its file, and the file points to it only once it is safely
   there (`region.rs`). Never write over what is still pointed to.
 - What the game's own server has not made yet is flat, for the engine makes no terrain.

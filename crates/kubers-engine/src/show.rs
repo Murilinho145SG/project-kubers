@@ -3,8 +3,10 @@
 use crate::bytes::{Place, Put};
 use crate::chunk::State;
 use crate::frame::{Frames, add, frame, packet};
+use crate::items::{Items, SLOTS};
 use crate::numbers::Numbers;
 use crate::players::{Spot, put_spot};
+use crate::stack::{Stack, put_stack};
 
 /// What a game calls its own player.
 pub(crate) const OWN_ID: i32 = 0;
@@ -119,14 +121,33 @@ pub(crate) fn eaten(numbers: &Numbers) -> Frames {
 }
 
 /// What is in one of the player's slots.
-pub(crate) fn slot(slot: i16, stack: &[u8], numbers: &Numbers) -> Frames {
+pub(crate) fn slot(slot: i16, stack: Option<&Stack>, numbers: &Numbers) -> Frames {
     let mut packet = packet(numbers.play_to.container_set_slot);
     // Their own, in no particular state.
     packet.var(0);
     packet.var(0);
     packet.short(slot);
-    packet.raw(stack);
+    put_stack(&mut packet, stack);
     frame(&packet)
+}
+
+/// All that a player carries, and which of it is in the hand.
+pub(crate) fn items(items: &Items, numbers: &Numbers) -> Frames {
+    let mut frames = Vec::new();
+    let mut content = packet(numbers.play_to.container_set_content);
+    content.var(0);
+    content.var(0);
+    content.count(SLOTS);
+    for slot in 0..SLOTS {
+        put_stack(&mut content, items.get(slot));
+    }
+    // Nothing is between two slots.
+    put_stack(&mut content, None);
+    add(&mut frames, &content);
+    let mut held = packet(numbers.play_to.set_held_slot);
+    held.count(items.holds());
+    add(&mut frames, &held);
+    frames.into()
 }
 
 /// The commands that there are. Each takes whatever words come after it.

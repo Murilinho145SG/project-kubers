@@ -10,6 +10,7 @@ use crate::chunk::State;
 use crate::players::{Player, Spot};
 use crate::server::Shared;
 use crate::show;
+use crate::stack::Stack;
 use crate::states::{FACING, LOOK};
 
 pub(super) const DONE: i32 = 0;
@@ -354,7 +355,9 @@ impl Reach {
         if count > stack * MOST_STACKS {
             return TOO_MANY;
         }
-        let is_given = player.with_items(&catalog.numbers, |items| items.give(item, count, stack));
+        let is_given = player.with_items(&catalog.numbers, |items| {
+            items.give(&Stack::plain(item, count), stack)
+        });
         if is_given { DONE } else { NO_ROOM }
     }
 

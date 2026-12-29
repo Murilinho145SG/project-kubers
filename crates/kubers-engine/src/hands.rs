@@ -43,7 +43,7 @@ impl Session<'_> {
         packet.byte()?;
         let number = packet.var()?;
         match action {
-            DROPS_ALL | DROPS_ONE => self.player.items().drop_held(action == DROPS_ALL),
+            DROPS_ALL | DROPS_ONE => drop(self.player.items().drop_held(action == DROPS_ALL)),
             LETS_GO => self.eating = None,
             SWAPS_HANDS => {
                 let numbers = &self.shared.catalog.numbers;

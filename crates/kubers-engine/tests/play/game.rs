@@ -1,6 +1,7 @@
 //! A game that plays without showing anything, and files like those that a real
 //! one writes about itself.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -16,6 +17,10 @@ use zip::write::SimpleFileOptions;
 
 pub(crate) const STONE_ITEM: u8 = 1;
 pub(crate) const STONE_STATE: u8 = 4;
+/// Something special about an item that the engine understands, and something that
+/// it does not.
+pub(crate) const DAMAGE: u8 = 3;
+pub(crate) const DYE: u8 = 43;
 const PROTOCOL: i32 = 775;
 
 type Packets = (&'static str, &'static str, &'static [&'static str]);
@@ -64,6 +69,7 @@ const PACKETS: [Packets; 6] = [
             "chunk_batch_finished",
             "chunk_batch_start",
             "commands",
+            "container_set_content",
             "container_set_slot",
             "disconnect",
             "entity_event",
@@ -84,6 +90,7 @@ const PACKETS: [Packets; 6] = [
             "rotate_head",
             "set_chunk_cache_center",
             "set_default_spawn_position",
+            "set_held_slot",
             "set_subtitle_text",
             "set_time",
             "set_title_text",
@@ -156,6 +163,11 @@ pub(crate) fn sources(folder: &Path, version: &str) -> Sources {
             "minecraft:air": { "protocol_id": 0 },
             "minecraft:stone": { "protocol_id": STONE_ITEM },
         }},
+        "minecraft:data_component_type": { "entries": {
+            "minecraft:custom_data": { "protocol_id": 0 },
+            "minecraft:damage": { "protocol_id": DAMAGE },
+            "minecraft:dye": { "protocol_id": DYE },
+        } },
         "minecraft:entity_type": { "entries": { "minecraft:player": { "protocol_id": 3 } } },
     });
     for (name, report) in [
@@ -217,6 +229,8 @@ pub(crate) fn take_place(packet: &[u8]) -> ((i64, i64, i64), &[u8]) {
 pub(crate) struct Game {
     stream: TcpStream,
     is_compressing: bool,
+    /// Where the server put the player.
+    pub(crate) at: [f64; 3],
 }
 
 impl Game {
@@ -227,6 +241,7 @@ impl Game {
         let mut game = Self {
             stream,
             is_compressing: false,
+            at: [0.0; 3],
         };
         let mut greeting = Vec::new();
         put_var(&mut greeting, protocol);
@@ -274,7 +289,14 @@ impl Game {
     pub(crate) fn join(address: SocketAddr, name: &str) -> Self {
         let mut game = Self::knock(address, 775, name).unwrap();
         game.configure(true).unwrap();
-        game.wait("player_position");
+        let game_at = Cell::default();
+        game.wait_for("player_position", |packet| {
+            // Behind the number that it goes by.
+            let at = |axis: usize| packet[1 + axis * 8..][..8].try_into().unwrap();
+            game_at.set([0, 1, 2].map(|axis| f64::from_be_bytes(at(axis))));
+            true
+        });
+        game.at = game_at.get();
         game.send("accept_teleportation", &[0]);
         game
     }
@@ -344,7 +366,12 @@ impl Game {
 
     /// Takes an item in the hand.
     pub(crate) fn hold(&mut self, item: u8) {
-        self.send("set_creative_mode_slot", &[0, 36, 1, item, 0, 0]);
+        self.put_in_hand(&[1, item, 0, 0]);
+    }
+
+    /// Takes so many of an item in the hand, as the game writes them.
+    pub(crate) fn put_in_hand(&mut self, stack: &[u8]) {
+        self.send("set_creative_mode_slot", &[&[0, 36], stack].concat());
     }
 
     /// Builds with it on top of a block.

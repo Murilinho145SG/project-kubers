@@ -18,7 +18,8 @@ use crate::chunk::{Chunk, State};
 use crate::frame::{Frames, Incoming, frame, packet};
 use crate::mods::{Mods, Waiting};
 use crate::outbox::{Outbox, deliver};
-use crate::players::{Moment, Players, Spot};
+use crate::people::{Known, People};
+use crate::players::{Moment, Player, Players, Spot};
 use crate::store::{Store, StoreError};
 use crate::world::World;
 use crate::{EngineError, Load, Settings, entry, session};
@@ -41,6 +42,7 @@ pub(crate) struct Shared {
     pub(crate) settings: Settings,
     pub(crate) world: World,
     pub(crate) players: Players,
+    people: People,
     pub(crate) mods: Mods,
     pub(crate) spawn: Spot,
     /// The number of the kind of world that this is, and of players among all
@@ -72,6 +74,7 @@ impl Shared {
         let shared = Self {
             world,
             players: Players::default(),
+            people: People::new(&settings.world, version),
             spawn: Spot {
                 x: f64::from(spawn.x) + 0.5,
                 y: spawn.y.into(),
@@ -92,6 +95,52 @@ impl Shared {
             settings,
         };
         Ok((shared, waiting))
+    }
+
+    /// What there is to know of someone who comes in, or nothing if that cannot be
+    /// read. Whoever plays already under that name hands it over.
+    pub(crate) fn know(&self, uuid: u128, name: &str) -> Option<Known> {
+        if let Some(there) = self.players.find(uuid) {
+            return there.is_kept.then(|| Known {
+                spot: Some(there.spot()),
+                items: there.items().clone(),
+            });
+        }
+        let known = tokio::task::block_in_place(|| self.people.read(uuid, &self.catalog));
+        known
+            .inspect_err(|error| {
+                (self.settings.note)(&format!(
+                    "what {name} had cannot be read: {error}. It is kept as it is, and what \
+                     {name} does now is not remembered"
+                ));
+            })
+            .ok()
+    }
+
+    /// Writes down where a player is and what they have.
+    pub(crate) fn keep(&self, player: &Player) {
+        let is_in = self.players.find(player.uuid);
+        // Not over what somebody who came in under the same name has by now.
+        if !player.is_kept || is_in.is_none_or(|other| other.id != player.id) {
+            return;
+        }
+        let items = player.items().clone();
+        let kept = self
+            .people
+            .write(player.uuid, &player.spot(), &items, &self.catalog);
+        if let Err(error) = kept {
+            let name = &player.name;
+            (self.settings.note)(&format!("what {name} has cannot be written: {error}"));
+        }
+    }
+
+    /// Writes down all that is to outlive the server.
+    fn save(&self) -> Result<(), StoreError> {
+        self.mods.save();
+        for player in self.players.all() {
+            self.keep(&player);
+        }
+        self.world.save()
     }
 
     pub(crate) fn moments(&self) -> watch::Receiver<Arc<Moment>> {
@@ -206,8 +255,7 @@ impl Engine {
     ///
     /// Fails when the disk does not take it. It is kept, to be tried again.
     pub fn save(&self) -> Result<(), StoreError> {
-        self.shared.mods.save();
-        self.shared.world.save()
+        self.shared.save()
     }
 
     /// Calls something once the system asks the program to end, as by Ctrl-C.
@@ -238,13 +286,15 @@ impl Engine {
             .block_on(async { sleep(Duration::from_millis(200)).await });
         // Nobody builds any more once this is over.
         self.runtime.shutdown_timeout(Duration::from_secs(1));
-        self.shared.mods.save();
+        let saved = self.shared.save();
         self.shared.mods.close();
         for it in self.mods {
             // One that panicked has said so.
             drop(it.join());
         }
-        self.shared.world.save()
+        // What mods still did after they were asked what to keep.
+        let last = self.shared.world.save();
+        saved.and(last)
     }
 }
 
@@ -272,11 +322,7 @@ async fn keep_saving(shared: Arc<Shared>) {
     loop {
         sleep(SAVE).await;
         let saving = Arc::clone(&shared);
-        let saved = tokio::task::spawn_blocking(move || {
-            saving.mods.save();
-            saving.world.save()
-        })
-        .await;
+        let saved = tokio::task::spawn_blocking(move || saving.save()).await;
         if let Ok(Err(error)) = saved {
             (shared.settings.note)(&format!("{error}. It is tried again soon"));
         }
