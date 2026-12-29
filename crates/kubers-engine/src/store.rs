@@ -358,14 +358,14 @@ mod tests {
 
     fn states() -> Arc<States> {
         let report = r#"{
-            "minecraft:air": { "states": [{ "id": 0, "default": true }] },
-            "minecraft:chest": { "states": [
+            "minecraft:air": { "definition": { "type": "minecraft:block" }, "states": [{ "id": 0, "default": true }] },
+            "minecraft:chest": { "definition": { "type": "minecraft:block" }, "states": [
                 { "id": 1, "properties": { "facing": "north", "waterlogged": "true" } },
                 { "id": 2, "default": true,
                     "properties": { "facing": "north", "waterlogged": "false" } },
                 { "id": 3, "properties": { "facing": "south", "waterlogged": "false" } }
             ] },
-            "minecraft:stone": { "states": [{ "id": 4, "default": true }] }
+            "minecraft:stone": { "definition": { "type": "minecraft:block" }, "states": [{ "id": 4, "default": true }] }
         }"#;
         Arc::new(States::new(serde_json::from_str(report).unwrap()))
     }

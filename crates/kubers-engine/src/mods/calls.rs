@@ -106,6 +106,10 @@ fn of_world(name: &str) -> Option<Call> {
             let place = request.place()?;
             Ok(host.reach()?.break_block(place, request.number()? != 0))
         },
+        "drop_item_" => |host, request| {
+            let (place, item) = (request.place()?, request.text()?);
+            Ok(host.reach()?.drop_item(place, item, request.number()?))
+        },
         "particles_" => |host, request| {
             let (place, kind) = (request.place()?, request.text()?);
             Ok(host.reach()?.particles(place, kind, request.number()?))
@@ -178,10 +182,6 @@ fn of_what_is_missing(name: &str) -> Option<Call> {
             host.reach()?.lacks("the game's commands");
             let why = "this server does not have the game's commands yet";
             Ok(host.answer(why.into()))
-        },
-        "drop_item_" => |host, _| {
-            host.reach()?.lacks("items that lie around");
-            Ok(reach::NO_ROOM)
         },
         "explode_" => |host, _| {
             host.reach()?.lacks("explosions");

@@ -48,8 +48,8 @@ finds the root cause and says what to do about it.
    the right mods.
 10. **A server all in Rust** (started: a world where players walk, build and talk, kept in the
    game's own files, and kubers' own mods, on Minecraft 26.1.2). Next come what those mods still
-   miss: machines with screens, items that lie around, and creatures. Mods of Java
-   need the classes of Minecraft's own server, and stay with it.
+   miss: machines with screens, and creatures. Mods of Java need the classes of
+   Minecraft's own server, and stay with it.
 
 Do not build for a later stage before its turn.
 
@@ -677,6 +677,14 @@ Mojang. The window has to say so.
   item's `custom_data`, for the other side to find.
 - A changed column goes to a free place in its file, and the file points to it only once it is safely
   there (`region.rs`). Never write over what is still pointed to.
+- Nothing that one game sends of an item may close another. Others get only what the engine has checked
+  (`Stack::for_others`), and the rest goes along where no game looks at it.
+- Items that lie around move in one place, once a tick, and only where somebody is (`ground.rs`). Who
+  leaves one puts it down for the next tick, and may hold any lock. What is in `Moment` is seen like players.
+- The game works out by itself how items fall, so it is told where they are only once a second and when they
+  come to rest. The game does not write down which shapes blocks have: `shapes.rs` is a simple likeness.
+- What blocks leave comes from the game's own tables (`loot.rs`), as without a tool. What such a table asks
+  that the engine does not understand is not met: rather nothing than too much.
 - What the game's own server has not made yet is flat, for the engine makes no terrain.
 - It asks nobody who players are yet, so a new one listens only on its own computer.
 - It refuses to open with Java's mods in the folder, or with a `.krs` that needs what it does not have

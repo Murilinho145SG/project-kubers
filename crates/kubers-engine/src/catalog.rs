@@ -16,7 +16,9 @@ use zip::ZipArchive;
 use zip::result::ZipError;
 
 use crate::chunk::State;
+use crate::loot::Loot;
 use crate::numbers::Numbers;
+use crate::stack::Stack;
 use crate::states::States;
 use crate::tags::{Names, Tags};
 
@@ -134,6 +136,9 @@ pub struct Catalog {
     names: Names,
     /// The number of players among all creatures.
     pub(crate) player_type: i32,
+    pub(crate) item_type: i32,
+    /// What blocks leave when they break.
+    pub(crate) loot: Loot,
 }
 
 #[derive(Debug, Deserialize)]
@@ -233,10 +238,14 @@ impl Catalog {
         let numbers_of = |names: &[String]| (names.iter().cloned().zip(0..)).collect();
         names.insert("item".to_owned(), numbers_of(&items));
         let placed = items.iter().map(|item| states.usual(item)).collect();
-        let player_type = names
-            .get("entity_type")
-            .and_then(|types| types.get("minecraft:player"));
-        let player_type = *player_type.ok_or_else(|| CatalogError::Missing("players".into()))?;
+        let loot = Loot::read(&mut zip, &files, mods).map_err(CatalogError::file(jar))?;
+        let kind = |name: &str| {
+            let kinds = names.get("entity_type");
+            let kind = kinds.and_then(|kinds| kinds.get(&format!("{OWN}{name}")));
+            kind.copied()
+                .ok_or_else(|| CatalogError::Missing(format!("the kind of thing {name}")))
+        };
+        let (player_type, item_type) = (kind("player")?, kind("item")?);
         Ok(Self {
             version,
             numbers,
@@ -249,6 +258,8 @@ impl Catalog {
             stacks,
             names,
             player_type,
+            item_type,
+            loot,
         })
     }
 
@@ -287,6 +298,17 @@ impl Catalog {
         let stack = usize::try_from(item).ok();
         let stack = stack.and_then(|item| self.stacks.get(item));
         stack.map_or(FULL, |&stack| stack).into()
+    }
+
+    /// So many of an item, as they lie in slots.
+    pub(crate) fn in_stacks(&self, item: i32, count: i32) -> impl Iterator<Item = Stack> + use<> {
+        let most = self.stack(item);
+        let mut left = count;
+        std::iter::from_fn(move || {
+            let part = left.min(most);
+            left -= part;
+            (part > 0).then(|| Stack::plain(item, part))
+        })
     }
 
     /// The number of an entry in one of the registries that players are told of.

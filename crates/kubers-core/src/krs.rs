@@ -1,5 +1,7 @@
 //! A mod made for kubers, as whoever runs its program has to know it.
 
+use std::collections::BTreeMap;
+
 /// What a mod adds, and the program that says what it does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KrsMod {
@@ -13,6 +15,9 @@ pub struct KrsMod {
     pub items: Vec<KrsItem>,
     /// What players can write after a slash.
     pub commands: Vec<KrsCommand>,
+    /// What blocks leave when they break, for each its table as the game has them.
+    /// Those of others are there too, if the mod changes them.
+    pub loot: BTreeMap<String, String>,
     /// What it wants to be asked before it happens.
     pub asks: Vec<KrsQuestion>,
     /// The program, in WebAssembly.

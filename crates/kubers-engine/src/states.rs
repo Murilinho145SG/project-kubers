@@ -7,6 +7,7 @@ use kubers_core::KrsBlock;
 use serde::Deserialize;
 
 use crate::chunk::State;
+use crate::shapes::{Shape, shape_of};
 
 /// Tells where the front of a block is.
 pub(crate) const FACING: &str = "facing";
@@ -19,7 +20,15 @@ const FRONTS: [&str; 4] = ["north", "south", "west", "east"];
 /// What the game's report says of a block.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Block {
+    definition: Definition,
     states: Vec<BlockState>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Definition {
+    /// Of which kind it is.
+    #[serde(rename = "type")]
+    kind: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -48,18 +57,23 @@ pub(crate) struct States {
     usual: HashMap<String, State>,
     /// For each form, whether it is water or lava, or has it in it.
     fluids: Vec<bool>,
+    /// For each form, what of its place it fills.
+    shapes: Vec<Option<Shape>>,
 }
 
 impl States {
     pub(crate) fn new(report: HashMap<String, Block>) -> Self {
         let mut all = Self::default();
         for (name, block) in report {
+            let kind = &block.definition.kind;
+            let kind = kind.strip_prefix("minecraft:").unwrap_or(kind);
             for state in block.states {
+                let shape = shape_of(kind, &state.properties);
                 let named = Named {
                     block: name.clone(),
                     properties: state.properties,
                 };
-                all.put(state.id, named, state.default);
+                all.put(state.id, named, state.default, shape);
             }
         }
         all
@@ -92,18 +106,20 @@ impl States {
                 // Plain, and with its front in the north.
                 let is_usual = number == 0 && *front == fronts[0];
                 let state = State::try_from(self.names.len()).ok()?;
-                self.put(state, named, is_usual);
+                self.put(state, named, is_usual, Some(Shape::WHOLE));
             }
         }
         Some(())
     }
 
-    fn put(&mut self, id: State, named: Named, is_usual: bool) {
+    fn put(&mut self, id: State, named: Named, is_usual: bool, shape: Option<Shape>) {
         let at = usize::from(id);
         if self.names.len() <= at {
             self.names.resize(at + 1, Named::default());
             self.fluids.resize(at + 1, false);
+            self.shapes.resize(at + 1, None);
         }
+        self.shapes[at] = shape;
         let water = named.properties.get("waterlogged");
         self.fluids[at] = water.is_some_and(|is| is == "true")
             || matches!(
@@ -115,6 +131,11 @@ impl States {
         }
         self.names[at] = named.clone();
         self.numbers.insert(named, id);
+    }
+
+    /// What of its place a block fills, or nothing if things fall through it.
+    pub(crate) fn shape(&self, state: State) -> Option<Shape> {
+        *self.shapes.get(usize::from(state))?
     }
 
     pub(crate) fn is_of_a_mod(&self, state: State) -> bool {
@@ -166,7 +187,7 @@ mod tests {
 
     #[test]
     fn blocks_of_mods_are_numbered_as_the_game_does() {
-        let report = r#"{ "minecraft:air": { "states": [{ "id": 0, "default": true }] } }"#;
+        let report = r#"{ "minecraft:air": { "definition": { "type": "minecraft:block" }, "states": [{ "id": 0, "default": true }] } }"#;
         let mut states = States::new(serde_json::from_str(report).unwrap());
         let block = |id: &str, has_front, looks: &[&str]| KrsBlock {
             id: id.to_owned(),

@@ -48,6 +48,18 @@ impl Tag {
         Self::Leaf(LONG, value.to_be_bytes().into())
     }
 
+    pub(crate) fn short(value: i16) -> Self {
+        Self::Leaf(SHORT, value.to_be_bytes().into())
+    }
+
+    /// The number that something in the world is known by.
+    pub(crate) fn uuid(uuid: u128) -> Self {
+        let bytes = uuid.to_be_bytes();
+        let (parts, _) = bytes.as_chunks();
+        let parts: Vec<_> = parts.iter().copied().map(i32::from_be_bytes).collect();
+        Self::ints(&parts)
+    }
+
     pub(crate) fn bytes(values: &[u8]) -> Self {
         let mut bytes = Vec::with_capacity(4 + values.len());
         bytes.int(i32::try_from(values.len()).unwrap_or(i32::MAX));
@@ -112,6 +124,16 @@ impl Tag {
             // The game writes some whole numbers as small as they fit.
             Self::Leaf(BYTE, bytes) => bytes.first().map(|&byte| byte.cast_signed().into()),
             Self::Leaf(SHORT, bytes) => Some(i16::from_be_bytes(bytes[..].try_into().ok()?).into()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn as_uuid(&self) -> Option<u128> {
+        match self {
+            Self::Leaf(INTS, bytes) => {
+                let bytes = bytes.get(4..)?.try_into().ok()?;
+                Some(u128::from_be_bytes(bytes))
+            }
             _ => None,
         }
     }
@@ -195,8 +217,10 @@ impl Tag {
 
     /// Reads a value from a packet, where it says its kind and has no name.
     pub(crate) fn take(from: &mut Take<'_>) -> Result<Self, Malformed> {
+        /// Files have it inside of other things, and may not go too deep then.
+        const DEPTH: usize = 32;
         let kind = from.byte()?;
-        Self::read(kind, from, 0)
+        Self::read(kind, from, DEPTH)
     }
 
     /// Writes it as [`Tag::take`] reads it.
@@ -284,6 +308,10 @@ impl Compound {
             Some((_, old)) => *old = value,
             None => self.0.push((name.as_bytes().into(), value)),
         }
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
     }
 
     pub(crate) fn is_empty(&self) -> bool {

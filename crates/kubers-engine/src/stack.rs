@@ -17,6 +17,11 @@ const DATA: &str = "minecraft:custom_data";
 const OF_FILE: &str = "kubers:of_file";
 /// What a game says and the engine does not understand, for the file to keep.
 const OF_GAME: &str = "kubers:of_game";
+/// The same, once somebody else has the item.
+const OF_OTHER: &str = "kubers:of_other";
+/// How many bytes may be special about an item. Books and full boxes take a few
+/// thousand.
+const MOST: usize = 32_768;
 
 /// What is special about an item, by the numbers of the kinds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -74,11 +79,16 @@ impl Stack {
         let item = packet.var()?;
         let (added, gone) = (packet.var()?, packet.var()?);
         let mut special = Special::default();
+        let mut size = 0;
         for _ in 0..added {
             let kind = packet.var()?;
             // A game says how long each is, and is not told so itself.
             let length = usize::try_from(packet.var()?).map_err(|_| Malformed)?;
             special.added.push((kind, packet.raw(length)?.to_vec()));
+            size += length;
+            if size > MOST {
+                return Err(Malformed);
+            }
         }
         for _ in 0..gone {
             special.gone.push(packet.var()?);
@@ -89,6 +99,25 @@ impl Stack {
             count,
             special,
         }))
+    }
+
+    /// The same for anybody but the one whose game told of them. Games close at
+    /// what makes no sense to them, so others get only what is known to make some.
+    /// The rest is kept with the item, for nobody to read.
+    pub(crate) fn for_others(&self, catalog: &Catalog) -> Self {
+        let mut file = special_to_file(&self.special, catalog);
+        if let Some(Tag::Compound(data)) = file.get(DATA)
+            && let Some(unknown) = data.get(OF_GAME)
+        {
+            let mut data = data.clone();
+            data.set(OF_OTHER, unknown.clone());
+            data.remove(OF_GAME);
+            file.set(DATA, Tag::Compound(data));
+        }
+        Self {
+            special: special_from_file(&file, catalog),
+            ..*self
+        }
     }
 
     /// Reads one from a file, unless there is no such item, as when it is of a
@@ -212,6 +241,9 @@ fn special_to_file(special: &Special, catalog: &Catalog) -> Compound {
     file
 }
 
+/// The levels that an enchantment may have.
+const LEVELS: std::ops::RangeInclusive<i32> = 0..=255;
+
 /// How a kind that the engine understands is written.
 #[derive(Clone, Copy)]
 enum Form {
@@ -222,16 +254,26 @@ enum Form {
     Lines,
     /// Enchantments with their levels.
     Levels,
+    /// What is in a bottle, if that is one of the usual potions.
+    Potion,
+    /// How far a rocket flies, if it has no stars.
+    Rocket,
 }
 
 impl Form {
     fn of(name: &str) -> Option<Self> {
         Some(match name.strip_prefix("minecraft:")? {
-            "damage" | "max_damage" | "max_stack_size" | "repair_cost" => Self::Number,
+            "damage"
+            | "max_damage"
+            | "max_stack_size"
+            | "ominous_bottle_amplifier"
+            | "repair_cost" => Self::Number,
             "unbreakable" => Self::Mark,
             "custom_name" | "item_name" => Self::Words,
             "lore" => Self::Lines,
             "enchantments" | "stored_enchantments" => Self::Levels,
+            "potion_contents" => Self::Potion,
+            "fireworks" => Self::Rocket,
             _ => return None,
         })
     }
@@ -239,14 +281,14 @@ impl Form {
     fn to_game(self, file: &Tag, catalog: &Catalog) -> Option<Vec<u8>> {
         let mut value = Vec::new();
         match self {
-            Self::Number => value.var(file.as_int()?),
+            Self::Number => value.var(file.as_int().filter(|number| *number >= 0)?),
             Self::Mark => {}
-            Self::Words => file.put(&mut value),
+            Self::Words => is_fine(file).then(|| file.put(&mut value))?,
             Self::Lines => {
                 let lines = file.as_list()?;
                 value.count(lines.len());
                 for line in lines {
-                    line.put(&mut value);
+                    is_fine(line).then(|| line.put(&mut value))?;
                 }
             }
             Self::Levels => {
@@ -254,8 +296,24 @@ impl Form {
                 value.count(levels.len());
                 for (name, level) in levels {
                     value.var(catalog.known("enchantment", name)?);
-                    value.var(level.as_int()?);
+                    value.var(level.as_int().filter(|level| LEVELS.contains(level))?);
                 }
+            }
+            Self::Potion => {
+                let file = file.as_compound()?;
+                let potion = catalog.known("potion", file.get("potion")?.as_text()?)?;
+                value.flag(true);
+                value.var(potion);
+                // No color, no effects and no name of its own.
+                value.raw(&[0; 3]);
+                (file.len() == 1).then_some(())?;
+            }
+            Self::Rocket => {
+                let file = file.as_compound()?;
+                let far = file.get("flight_duration")?.as_int()?;
+                value.var(u8::try_from(far).ok()?.into());
+                value.count(0);
+                (file.len() == 1).then_some(())?;
             }
         }
         Some(value)
@@ -264,13 +322,13 @@ impl Form {
     fn to_file(self, value: &[u8], catalog: &Catalog) -> Option<Tag> {
         let mut value = Take(value);
         let file = match self {
-            Self::Number => Tag::int(value.var().ok()?),
+            Self::Number => Tag::int(value.var().ok().filter(|number| *number >= 0)?),
             Self::Mark => Tag::Compound(Compound::default()),
-            Self::Words => Tag::take(&mut value).ok()?,
+            Self::Words => words(&mut value)?,
             Self::Lines => {
                 let mut lines = Vec::new();
                 for _ in 0..value.var().ok()? {
-                    lines.push(Tag::take(&mut value).ok()?);
+                    lines.push(words(&mut value)?);
                 }
                 Tag::list(lines)?
             }
@@ -278,12 +336,63 @@ impl Form {
                 let mut levels = Compound::default();
                 for _ in 0..value.var().ok()? {
                     let enchantment = catalog.name("enchantment", value.var().ok()?)?;
-                    levels.set(enchantment, Tag::int(value.var().ok()?));
+                    let level = value.var().ok().filter(|level| LEVELS.contains(level))?;
+                    levels.set(enchantment, Tag::int(level));
                 }
                 Tag::Compound(levels)
+            }
+            Self::Potion => {
+                let is_there = value.flag().ok()?;
+                let potion = catalog.name("potion", value.var().ok()?)?;
+                let mut file = Compound::default();
+                file.set("potion", Tag::name(potion));
+                let is_usual = value.raw(3).ok()? == [0; 3];
+                (is_there && is_usual).then_some(Tag::Compound(file))?
+            }
+            Self::Rocket => {
+                let far = value.var().ok()?;
+                let mut file = Compound::default();
+                file.set("flight_duration", Tag::byte(u8::try_from(far).ok()?));
+                (value.var().ok()? == 0).then_some(Tag::Compound(file))?
             }
         };
         // What is left over would be lost.
         value.0.is_empty().then_some(file)
     }
+}
+
+fn words(value: &mut Take<'_>) -> Option<Tag> {
+    Tag::take(value).ok().filter(is_fine)
+}
+
+/// Whether every game can read these words. There are more that games can, which
+/// are kept like all else that is not understood.
+fn is_fine(words: &Tag) -> bool {
+    const STYLES: [&str; 5] = [
+        "bold",
+        "italic",
+        "underlined",
+        "strikethrough",
+        "obfuscated",
+    ];
+    const COLORS: &str = "black dark_blue dark_green dark_aqua dark_red dark_purple gold gray \
+                          dark_gray blue green aqua red light_purple yellow white";
+    let Some(parts) = words.as_compound() else {
+        return words.as_text().is_some();
+    };
+    let is_color = |color: &str| {
+        let is_number = |it: &str| it.len() == 6 && it.bytes().all(|it| it.is_ascii_hexdigit());
+        COLORS.split(' ').any(|known| known == color)
+            || color.strip_prefix('#').is_some_and(is_number)
+    };
+    let is_known = |(name, value): (&str, &Tag)| match name {
+        "text" => value.as_text().is_some(),
+        "color" => value.as_text().is_some_and(is_color),
+        "extra" => {
+            let extra = value.as_list().unwrap_or_default();
+            !extra.is_empty() && extra.iter().all(is_fine)
+        }
+        _ => STYLES.contains(&name) && value.as_int().is_some(),
+    };
+    parts.get("text").is_some() && parts.iter().all(is_known)
 }

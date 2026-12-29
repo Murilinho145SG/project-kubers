@@ -1,10 +1,13 @@
 //! Gets mods ready for kubers' own engine, which runs their programs itself.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use kubers_core::{KrsBlock, KrsCommand, KrsItem, KrsMod, KrsQuestion};
 
 use crate::PrepareError;
+use crate::changes;
+use crate::data;
 use crate::manifest::{Block, Manifest};
 use crate::package::Package;
 
@@ -66,7 +69,22 @@ fn beyond_the_engine(manifest: &Manifest) -> Option<&'static str> {
     .find_map(|(is_there, what)| is_there.then_some(what))
 }
 
+/// What blocks leave when they break, by their whole names.
+fn loot(manifest: &Manifest) -> BTreeMap<String, String> {
+    let mut files = data::files(manifest);
+    files.extend(changes::files(manifest));
+    let tables = files.into_iter().filter_map(|(path, table)| {
+        let (of, name) = path
+            .strip_prefix("data/")?
+            .strip_suffix(".json")?
+            .split_once("/loot_table/blocks/")?;
+        Some((format!("{of}:{name}"), table.to_string()))
+    });
+    tables.collect()
+}
+
 fn read(manifest: Manifest, program: Vec<u8>) -> KrsMod {
+    let loot = loot(&manifest);
     let asks = manifest.asks.into_iter().map(KrsQuestion::from).collect();
     let blocks = manifest.blocks.into_iter().map(|(id, block)| KrsBlock {
         id,
@@ -90,6 +108,7 @@ fn read(manifest: Manifest, program: Vec<u8>) -> KrsMod {
         commands: commands.collect(),
         id: manifest.id,
         name: manifest.name,
+        loot,
         asks,
         program,
     }

@@ -126,12 +126,7 @@ fn what_nobody_knows_stays_in_the_file() {
     let engine = open_world(world.path(), 10);
     let mut ana = Game::join(engine.address(), "Ana");
     // Its game gets that in the one kind that is for anything, and gives it back.
-    let hand = std::cell::RefCell::new(Vec::new());
-    ana.wait_for("container_set_content", |packet| {
-        hand.borrow_mut().extend_from_slice(&packet[3 + HAND..]);
-        true
-    });
-    let hand = hand.into_inner();
+    let hand = ana.wait_for("container_set_content", |_| true)[3 + HAND..].to_vec();
     assert_eq!(hand[..5], [1, STONE_ITEM, 1, 0, 0]);
     // Behind it are nine empty slots, and nothing between two of them.
     let data = &hand[5..hand.len() - 10];

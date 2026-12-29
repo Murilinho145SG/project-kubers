@@ -10,11 +10,16 @@ use crate::items::Items;
 use crate::mods::{ByPlayer, Event};
 use crate::session::Session;
 use crate::show;
+use crate::stack::Stack;
 use crate::states::FACING;
 
 /// How far away a block may be that a player reaches, with some to spare for a
 /// slow connection.
 const REACH: f64 = 7.0;
+/// How many ticks it takes until throwing something is forgotten, and how many of
+/// them there may be.
+const THROW: u32 = 20;
+const THROWS: u32 = 1480;
 /// Ticks that it takes to eat something.
 const MEAL: u64 = 32;
 
@@ -43,7 +48,10 @@ impl Session<'_> {
         packet.byte()?;
         let number = packet.var()?;
         match action {
-            DROPS_ALL | DROPS_ONE => drop(self.player.items().drop_held(action == DROPS_ALL)),
+            DROPS_ALL | DROPS_ONE => {
+                let dropped = self.player.items().drop_held(action == DROPS_ALL);
+                self.throw(dropped);
+            }
             LETS_GO => self.eating = None,
             SWAPS_HANDS => {
                 let numbers = &self.shared.catalog.numbers;
@@ -57,6 +65,26 @@ impl Session<'_> {
             _ => {}
         }
         Ok(())
+    }
+
+    /// Throws items away, for others to take up.
+    pub(crate) fn throw(&mut self, stack: Option<Stack>) {
+        let catalog = &self.shared.catalog;
+        // A game may name what is not there.
+        let is_known = |stack: &Stack| catalog.item(stack.item).is_some();
+        let Some(stack) = stack.filter(is_known) else {
+            return;
+        };
+        // As with the game's own server, too many too fast are just gone.
+        if self.thrown >= THROWS {
+            return;
+        }
+        self.thrown += THROW;
+        let count = stack.count.min(catalog.stack(stack.item));
+        let spot = self.player.spot();
+        self.shared
+            .ground
+            .throw(stack.of(count), &spot, self.player.uuid);
     }
 
     async fn dig(&self, place: Place) -> bool {

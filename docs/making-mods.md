@@ -1078,8 +1078,7 @@ remember in the same form. It is new, and does not have all of the game yet:
 - Mods with slots, tanks, energy, screens, creatures, fluids or hooks are turned away when the
   server opens. It says which mod it was, and what that needs.
 - Everyone builds freely, so health, hunger and experience do nothing.
-- Nothing lies on the ground: `drop_item` gives an error, and breaking a block drops nothing.
-  `explode`, `summon` and `command` give errors too.
+- `explode`, `summon` and `command` give errors.
 - There are no operators, so nobody can use a command that is only for them.
 - What lies outside of what any player sees is out of reach.
 

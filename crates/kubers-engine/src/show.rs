@@ -4,8 +4,9 @@ use crate::bytes::{Place, Put};
 use crate::chunk::State;
 use crate::frame::{Frames, add, frame, packet};
 use crate::items::{Items, SLOTS};
+use crate::moment::put_spot;
 use crate::numbers::Numbers;
-use crate::players::{Spot, put_spot};
+use crate::players::Spot;
 use crate::stack::{Stack, put_stack};
 
 /// What a game calls its own player.

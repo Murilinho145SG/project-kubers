@@ -5,6 +5,8 @@
   (import "kubers" "answer_" (func $answer (param i32 i32) (result i32)))
   (import "kubers" "set_look_" (func $set_look (param i32 i32) (result i32)))
   (import "kubers" "wake_after_" (func $wake_after (param i32 i32) (result i32)))
+  (import "kubers" "break_block_" (func $break_block (param i32 i32) (result i32)))
+  (import "kubers" "drop_item_" (func $drop_item (param i32 i32) (result i32)))
   (memory (export "memory") 1)
   (global $count (mut i32) (i32.const 0))
 
@@ -15,6 +17,9 @@
   ;; A look, with room for a place in front, and one with ticks behind.
   (data (i32.const 96) "............\03\00\00\00lit")
   (data (i32.const 128) "............\28\00\00\00")
+  ;; That a block leaves something, and forty stones, both at a place too.
+  (data (i32.const 160) "............\01\00\00\00")
+  (data (i32.const 192) "............\0f\00\00\00minecraft:stone\28\00\00\00")
 
   (func (export "kubers_revision") (result i32) (i32.const 3))
   (func (export "kubers_start"))
@@ -32,6 +37,8 @@
     ;; The place stands behind the block's name, which is "try:box".
     (memory.copy (i32.const 96) (i32.const 4107) (i32.const 12))
     (memory.copy (i32.const 128) (i32.const 4107) (i32.const 12))
+    (memory.copy (i32.const 160) (i32.const 4107) (i32.const 12))
+    (memory.copy (i32.const 192) (i32.const 4107) (i32.const 12))
     (drop (call $set_look (i32.const 96) (i32.const 19)))
     (drop (call $wake_after (i32.const 128) (i32.const 16))))
 
@@ -45,10 +52,15 @@
       (then (drop (call $announce (i32.const 32) (i32.const 9)))))
     (if (i32.eq (local.get $kind) (i32.const 28))
       (then (drop (call $announce (i32.const 64) (i32.const 8)))))
-    ;; Its commands are "fail" and "spin".
+    ;; Its commands are "fail", "spin" and "break", which breaks the last block.
     (if (i32.eq (local.get $kind) (i32.const 9))
       (then
         (if (i32.eq (local.get $first) (i32.const 102)) (then unreachable))
+        (if (i32.eq (local.get $first) (i32.const 98))
+          (then
+            (drop (call $break_block (i32.const 160) (i32.const 16)))
+            (drop (call $drop_item (i32.const 192) (i32.const 35)))
+            (return (i32.const 1))))
         (loop $forever (br $forever))))
     ;; Nobody may break bedrock, the only block with a name as long as that.
     (if (i32.eq (local.get $kind) (i32.const 21))

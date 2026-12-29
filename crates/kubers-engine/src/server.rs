@@ -16,10 +16,13 @@ use crate::bytes::{Place, Put};
 use crate::catalog::Catalog;
 use crate::chunk::{Chunk, State};
 use crate::frame::{Frames, Incoming, frame, packet};
+use crate::ground::Ground;
+use crate::litter::Litter;
 use crate::mods::{Mods, Waiting};
+use crate::moment::{Ids, Moment};
 use crate::outbox::{Outbox, deliver};
 use crate::people::{Known, People};
-use crate::players::{Moment, Player, Players, Spot};
+use crate::players::{Player, Players, Spot};
 use crate::store::{Store, StoreError};
 use crate::world::World;
 use crate::{EngineError, Load, Settings, entry, session};
@@ -43,13 +46,14 @@ pub(crate) struct Shared {
     pub(crate) world: World,
     pub(crate) players: Players,
     people: People,
+    /// The items that lie around.
+    pub(crate) ground: Ground,
+    pub(crate) ids: Ids,
     pub(crate) mods: Mods,
     pub(crate) spawn: Spot,
-    /// The number of the kind of world that this is, and of players among all
-    /// creatures.
+    /// The number of the kind of world that this is.
     pub(crate) dimension_type: i32,
     pub(crate) clock: i32,
-    pub(crate) player_type: i32,
     /// What all games are told before they come in, ready to be sent.
     pub(crate) greeting: Vec<u8>,
     pub(crate) configuration: Vec<u8>,
@@ -75,6 +79,12 @@ impl Shared {
             world,
             players: Players::default(),
             people: People::new(&settings.world, version),
+            ground: Ground::new(
+                Litter::new(&settings.world, version),
+                catalog.item_type,
+                settings.note,
+            ),
+            ids: Ids::default(),
             spawn: Spot {
                 x: f64::from(spawn.x) + 0.5,
                 y: spawn.y.into(),
@@ -85,7 +95,6 @@ impl Shared {
             },
             dimension_type: catalog.number("dimension_type", "overworld")?,
             clock: catalog.number("world_clock", "overworld")?,
-            player_type: catalog.player_type,
             greeting: entry::greeting(&catalog, !mods.is_empty()),
             configuration: entry::configuration(&catalog),
             moments: watch::Sender::default(),
@@ -140,7 +149,13 @@ impl Shared {
         for player in self.players.all() {
             self.keep(&player);
         }
-        self.world.save()
+        self.save_world()
+    }
+
+    fn save_world(&self) -> Result<(), StoreError> {
+        let world = self.world.save();
+        let ground = self.ground.save(&self.world, &self.catalog, &self.ids);
+        world.and(ground.map_err(StoreError::Save))
     }
 
     pub(crate) fn moments(&self) -> watch::Receiver<Arc<Moment>> {
@@ -293,7 +308,7 @@ impl Engine {
             drop(it.join());
         }
         // What mods still did after they were asked what to keep.
-        let last = self.shared.world.save();
+        let last = self.shared.save_world();
         saved.and(last)
     }
 }
@@ -307,7 +322,12 @@ async fn keep_time(shared: Arc<Shared>) {
     loop {
         ticks.tick().await;
         let last = Arc::clone(&shared.moments.borrow());
-        let moment = shared.players.moment(&last, &shared.catalog.numbers);
+        let (catalog, players) = (&shared.catalog, shared.players.look());
+        let items = shared
+            .ground
+            .tick(&shared.world, &players, catalog, &shared.ids);
+        let player_type = catalog.player_type;
+        let moment = Moment::after(&last, players, player_type, items, &catalog.numbers);
         shared.moments.send_replace(Arc::new(moment));
         shared.mods.tick(shared.world.tick(), &shared);
         // Starting late counts too: then the computer has too much to do.

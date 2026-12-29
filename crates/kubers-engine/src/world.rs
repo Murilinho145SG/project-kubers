@@ -237,6 +237,11 @@ impl World {
         self.chunk(at, &mut column).get(place.x, place.y, place.z)
     }
 
+    pub(crate) fn is_seen(&self, at: ColumnAt) -> bool {
+        let column = lock(self.shard(at)).get(&at).map(Arc::clone);
+        column.is_some_and(|column| !lock(&column).viewers.is_empty())
+    }
+
     /// The lowest free place above all blocks, where `place` is.
     pub(crate) fn top(&self, place: Place) -> i32 {
         let at = ColumnAt::of(place);

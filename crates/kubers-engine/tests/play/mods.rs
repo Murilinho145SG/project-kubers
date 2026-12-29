@@ -8,12 +8,14 @@ use std::time::{Duration, Instant};
 use kubers_core::{KrsBlock, KrsCommand, KrsItem, KrsMod, KrsQuestion};
 use kubers_engine::{Catalog, Engine, Settings};
 
-use crate::game::{self, Game, place, take_place};
+use crate::game::{self, Game, STONE_ITEM, place, take_place};
 
 /// What the mod adds comes behind all that the game has.
 const BOX_ITEM: u8 = 2;
 const BOX: u8 = 5;
 const BOX_LIT: u8 = 6;
+const BOX_LEAVES: &str = r#"{"pools": [{"rolls": 1, "entries": [{
+    "type": "minecraft:item", "name": "try:box"}]}]}"#;
 const TOP: (i64, i64, i64) = (2, -60, 1);
 
 fn made_up() -> KrsMod {
@@ -35,7 +37,8 @@ fn made_up() -> KrsMod {
             is_usable: true,
             is_food: false,
         }],
-        commands: ["fail", "spin", "rule"].map(command).into(),
+        loot: [("try:box".to_owned(), BOX_LEAVES.to_owned())].into(),
+        commands: ["fail", "spin", "break", "rule"].map(command).into(),
         asks: vec![KrsQuestion::Break, KrsQuestion::Chat],
         program: wat::parse_str(include_str!("try.wat")).unwrap(),
     }
@@ -175,5 +178,27 @@ fn a_mod_that_fails_starts_afresh_and_the_server_goes_on() {
     ana.hear("kubers_krs.too_slow");
     use_box(&mut ana);
     ana.hear("used 2");
+    engine.close().unwrap();
+}
+
+#[test]
+fn what_a_mod_breaks_and_drops_lies_around() {
+    let world = tempfile::tempdir().unwrap();
+    let engine = open(world.path());
+    let mut ana = join_with_box(&engine);
+    use_box(&mut ana);
+    ana.hear("used 1");
+    // Far enough away not to take it up.
+    ana.go(8.5, -60.0, 0.5);
+    ana.command("break");
+    let mut left = std::collections::HashMap::new();
+    while left != [(BOX_ITEM, 1), (STONE_ITEM, 40)].into() {
+        // Behind the number of what it is: where that stands, its form, how many
+        // there are, and of what.
+        let packet = ana.wait_for("set_entity_data", |_| true);
+        assert_eq!(packet[1..3], [8, 7]);
+        *left.entry(packet[4]).or_default() += packet[3];
+        assert!(left.values().sum::<u8>() <= 41, "{left:?}");
+    }
     engine.close().unwrap();
 }

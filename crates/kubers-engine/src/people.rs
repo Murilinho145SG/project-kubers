@@ -101,11 +101,7 @@ impl People {
             const CREATIVE: i32 = 1;
             let mut file = Compound::default();
             file.set("playerGameType", Tag::int(CREATIVE));
-            let parts: [[u8; 4]; 4] = std::array::from_fn(|at| {
-                let bytes = uuid.to_be_bytes();
-                std::array::from_fn(|byte| bytes[at * 4 + byte])
-            });
-            file.set("UUID", Tag::ints(&parts.map(i32::from_be_bytes)));
+            file.set("UUID", Tag::uuid(uuid));
             file
         });
         file.set("DataVersion", Tag::int(self.version));

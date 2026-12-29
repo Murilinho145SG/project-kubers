@@ -10,8 +10,9 @@ use crate::bytes::{Malformed, Put, Take};
 use crate::entry::{Guest, read_view};
 use crate::frame::{Incoming, frame, packet};
 use crate::hands::Eating;
+use crate::moment::{Moment, Taken};
 use crate::outbox::Outbox;
-use crate::players::{Moment, Newcomer, Player};
+use crate::players::{Newcomer, Player};
 use crate::server::Shared;
 use crate::show::{self, OWN_ID};
 use crate::view::View;
@@ -47,7 +48,7 @@ pub(crate) struct Session<'a> {
     pub(crate) shared: &'a Shared,
     pub(crate) player: Arc<Player>,
     view: View,
-    /// The players that the game knows of.
+    /// The players and things that the game knows of.
     seen: HashSet<i32>,
     pub(crate) tick: u64,
     /// The tick of the last sign of life that was asked for, until it comes.
@@ -55,6 +56,8 @@ pub(crate) struct Session<'a> {
     /// Packets that came in this second.
     packets: u32,
     owed: u32,
+    /// The same for what is thrown away.
+    pub(crate) thrown: u32,
     /// What the player is eating.
     pub(crate) eating: Option<Eating>,
     /// The tick when they last walked over a block.
@@ -80,6 +83,7 @@ pub(crate) async fn play<R: AsyncRead + Unpin>(
     let carried = show::items(&known.items, numbers);
     let (player, old) = shared.players.join(
         Newcomer {
+            id: shared.ids.next(),
             name,
             uuid,
             spot,
@@ -110,6 +114,7 @@ pub(crate) async fn play<R: AsyncRead + Unpin>(
         asked: None,
         packets: 0,
         owed: 0,
+        thrown: 0,
         eating: None,
         walked: 0,
     };
@@ -237,6 +242,7 @@ impl Session<'_> {
     async fn live(&mut self, moment: &Moment) -> Result<(), Leaving> {
         self.tick += 1;
         self.owed = self.owed.saturating_sub(1);
+        self.thrown = self.thrown.saturating_sub(1);
         if self.tick.is_multiple_of(20) {
             self.packets = 0;
         }
@@ -255,24 +261,31 @@ impl Session<'_> {
         Ok(())
     }
 
-    /// Tells the game what the players nearby did, all in one go.
+    /// Tells the game what the players and things nearby did, all in one go.
     fn look_around(&mut self, moment: &Moment) {
         let numbers = &self.shared.catalog.numbers;
         let missed_some = self.view.missed(moment.tick);
         let mut frames = Vec::new();
         let mut here = HashSet::with_capacity(self.seen.len());
         for other in moment.around(self.player.spot().column(), self.view.distance()) {
-            let id = other.player.id;
+            let id = other.body.id;
             if id == self.player.id {
                 continue;
             }
             here.insert(id);
             if !self.seen.contains(&id) {
-                frames.extend_from_slice(other.appears(self.shared.player_type, numbers));
+                frames.extend_from_slice(other.appears(numbers));
             } else if missed_some {
                 frames.extend_from_slice(other.is_there(numbers));
             } else if let Some(moved) = &other.moved {
                 frames.extend_from_slice(moved);
+            }
+            if let Some(Taken { by, count }) = other.taken {
+                let mut packet = packet(numbers.play_to.take_item_entity);
+                packet.var(id);
+                packet.var(if by == self.player.id { OWN_ID } else { by });
+                packet.var(count);
+                crate::frame::add(&mut frames, &packet);
             }
         }
         let gone: Vec<_> = self.seen.difference(&here).copied().collect();
@@ -330,7 +343,8 @@ impl Session<'_> {
             self.player.items().hold(packet.short()?)?;
             self.eating = None;
         } else if id == from_player.set_creative_mode_slot {
-            self.player.items().hear(&mut packet)?;
+            let thrown = self.player.items().hear(&mut packet)?;
+            self.throw(thrown);
         } else if id == from_player.swing {
             const OTHER: u8 = 3;
             self.player

@@ -1,23 +1,16 @@
-//! Who is in the world, and how players learn of each other.
-//!
-//! Each tick puts together a [`Moment`]: where everyone is, and the packet that
-//! says so, made once for all who see it. What of that a player sees is found
-//! out in that player's own task, and so on all cores at once.
+//! Who is in the world, and where.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::bytes::{Place, Put};
-use crate::frame::{Frames, add, frame, packet};
+use crate::frame::{Frames, frame, packet};
 use crate::items::Items;
 use crate::numbers::Numbers;
 use crate::outbox::Outbox;
 use crate::show;
 use crate::world::ColumnAt;
 
-/// How many columns wide the squares are that players are looked for in.
-const SQUARE: i32 = 8;
 /// Steps are told in parts of a block this small.
 const PARTS: f64 = 4096.0;
 
@@ -51,7 +44,7 @@ impl Spot {
     }
 
     /// The place in the parts that steps are told in.
-    fn parts(&self) -> [i64; 3] {
+    pub(crate) fn parts(&self) -> [i64; 3] {
         #[expect(
             clippy::cast_possible_truncation,
             reason = "no player gets further than the edge of the world"
@@ -64,19 +57,8 @@ impl Spot {
     clippy::cast_possible_truncation,
     reason = "no player gets further than the edge of the world"
 )]
-fn whole(at: f64) -> i32 {
+pub(crate) fn whole(at: f64) -> i32 {
     at.floor() as i32
-}
-
-/// An angle as one byte.
-fn angle(degrees: f32) -> u8 {
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "it is less than a whole turn, and so fits"
-    )]
-    let part = (degrees.rem_euclid(360.0) * 256.0 / 360.0) as u16;
-    part.to_le_bytes()[0]
 }
 
 /// Someone who plays.
@@ -96,6 +78,8 @@ pub(crate) struct Player {
 /// Someone who comes in.
 #[derive(Debug)]
 pub(crate) struct Newcomer {
+    /// The number that nothing else in the world has.
+    pub(crate) id: i32,
     pub(crate) name: String,
     pub(crate) uuid: u128,
     pub(crate) spot: Spot,
@@ -103,9 +87,10 @@ pub(crate) struct Newcomer {
     pub(crate) is_kept: bool,
 }
 
+/// What a player is doing.
 #[derive(Debug, Clone, Copy)]
-struct Now {
-    spot: Spot,
+pub(crate) struct Now {
+    pub(crate) spot: Spot,
     /// What the game says once it has put its player where the server wants, until
     /// it does. What it says before of where that is counts for nothing.
     awaited: Option<i32>,
@@ -113,7 +98,7 @@ struct Now {
     puts: i32,
     is_sneaking: bool,
     /// The hand that moved since the last tick, as the game numbers it.
-    swung: Option<u8>,
+    pub(crate) swung: Option<u8>,
 }
 
 /// A panic in one player's task must not end the game of the others.
@@ -184,7 +169,6 @@ impl Player {
 #[derive(Debug, Default)]
 pub(crate) struct Players {
     all: Mutex<HashMap<i32, Arc<Player>>>,
-    last_id: AtomicI32,
 }
 
 impl Players {
@@ -197,6 +181,7 @@ impl Players {
         numbers: &Numbers,
     ) -> (Arc<Player>, Option<Arc<Player>>) {
         let Newcomer {
+            id,
             name,
             uuid,
             spot,
@@ -204,7 +189,7 @@ impl Players {
             is_kept,
         } = newcomer;
         let player = Arc::new(Player {
-            id: self.last_id.fetch_add(1, Ordering::Relaxed) + 1,
+            id,
             uuid,
             name,
             outbox,
@@ -280,36 +265,16 @@ impl Players {
         names
     }
 
-    /// Looks where everyone is, right after `last`.
-    pub(crate) fn moment(&self, last: &Moment, numbers: &Numbers) -> Moment {
-        let all: Vec<_> = lock(&self.all).values().cloned().collect();
-        let mut moment = Moment {
-            tick: last.tick + 1,
-            ..Moment::default()
+    /// Looks where everyone is. What their hands did is told only once.
+    pub(crate) fn look(&self) -> Vec<(Arc<Player>, Now)> {
+        let look = |player: Arc<Player>| {
+            let mut now = lock(&player.now);
+            let copy = *now;
+            now.swung = None;
+            drop(now);
+            (player, copy)
         };
-        for player in all {
-            let now = {
-                let mut now = lock(&player.now);
-                let copy = *now;
-                now.swung = None;
-                copy
-            };
-            let column = now.spot.column();
-            let old = last.seen.get(&player.id);
-            let moved = old.and_then(|old| old.moved_to(&now, numbers));
-            let square = moment.squares.entry(square(column)).or_default();
-            square.push(player.id);
-            let seen = Seen {
-                player,
-                spot: now.spot,
-                column,
-                moved,
-                appears: OnceLock::new(),
-                is_there: OnceLock::new(),
-            };
-            moment.seen.insert(seen.player.id, seen);
-        }
-        moment
+        self.all().into_iter().map(look).collect()
     }
 }
 
@@ -354,140 +319,4 @@ fn tell_gone(player: &Player, numbers: &Numbers) -> Frames {
     packet.count(1);
     packet.raw(&player.uuid.to_be_bytes());
     frame(&packet)
-}
-
-fn square(column: ColumnAt) -> (i32, i32) {
-    (column.x.div_euclid(SQUARE), column.z.div_euclid(SQUARE))
-}
-
-/// Where everyone is at one tick.
-#[derive(Debug, Default)]
-pub(crate) struct Moment {
-    pub(crate) tick: u64,
-    seen: HashMap<i32, Seen>,
-    squares: HashMap<(i32, i32), Vec<i32>>,
-}
-
-/// How others see a player at one tick.
-#[derive(Debug)]
-pub(crate) struct Seen {
-    pub(crate) player: Arc<Player>,
-    spot: Spot,
-    column: ColumnAt,
-    /// What changed since the tick before.
-    pub(crate) moved: Option<Frames>,
-    appears: OnceLock<Frames>,
-    is_there: OnceLock<Frames>,
-}
-
-impl Moment {
-    /// The players whose column is no further away than `distance`.
-    pub(crate) fn around(&self, at: ColumnAt, distance: i32) -> impl Iterator<Item = &Seen> {
-        let corner = |by: i32| {
-            square(ColumnAt {
-                x: at.x + by,
-                z: at.z + by,
-            })
-        };
-        let (from, to) = (corner(-distance), corner(distance));
-        let squares = (from.0..=to.0).flat_map(move |x| (from.1..=to.1).map(move |z| (x, z)));
-        squares
-            .filter_map(|square| self.squares.get(&square))
-            .flatten()
-            .filter_map(|id| self.seen.get(id))
-            .filter(move |seen| {
-                let (x, z) = (seen.column.x - at.x, seen.column.z - at.z);
-                x.abs().max(z.abs()) <= distance
-            })
-    }
-}
-
-impl Seen {
-    fn moved_to(&self, now: &Now, numbers: &Numbers) -> Option<Frames> {
-        let mut frames = Vec::new();
-        let id = self.player.id;
-        if now.spot != self.spot {
-            let (old, new) = (self.spot.parts(), now.spot.parts());
-            let step = |axis: usize| i16::try_from(new[axis] - old[axis]);
-            if let (Ok(x), Ok(y), Ok(z)) = (step(0), step(1), step(2)) {
-                let mut packet = packet(numbers.play_to.move_entity_pos_rot);
-                packet.var(id);
-                for step in [x, y, z] {
-                    packet.short(step);
-                }
-                packet.byte(angle(now.spot.yaw));
-                packet.byte(angle(now.spot.pitch));
-                packet.flag(now.spot.is_on_ground);
-                add(&mut frames, &packet);
-            } else {
-                add(&mut frames, &is_at(id, &now.spot, numbers));
-            }
-            add(&mut frames, &head(id, &now.spot, numbers));
-        }
-        if let Some(hand) = now.swung {
-            let mut packet = packet(numbers.play_to.animate);
-            packet.var(id);
-            packet.byte(hand);
-            add(&mut frames, &packet);
-        }
-        (!frames.is_empty()).then(|| frames.into())
-    }
-
-    /// What makes the player appear to someone who did not see them.
-    pub(crate) fn appears(&self, player_type: i32, numbers: &Numbers) -> &Frames {
-        self.appears.get_or_init(|| {
-            let spot = &self.spot;
-            let mut packet = packet(numbers.play_to.add_entity);
-            packet.var(self.player.id);
-            packet.raw(&self.player.uuid.to_be_bytes());
-            packet.var(player_type);
-            for at in [spot.x, spot.y, spot.z] {
-                packet.double(at);
-            }
-            // Not moving, which is one byte of its own.
-            packet.byte(0);
-            packet.byte(angle(spot.pitch));
-            packet.byte(angle(spot.yaw));
-            packet.byte(angle(spot.yaw));
-            // Nothing special about it.
-            packet.var(0);
-            let mut frames = Vec::new();
-            add(&mut frames, &packet);
-            frames.into()
-        })
-    }
-
-    /// Where the player is, for those who missed how they got there.
-    pub(crate) fn is_there(&self, numbers: &Numbers) -> &Frames {
-        self.is_there.get_or_init(|| {
-            let mut frames = Vec::new();
-            add(&mut frames, &is_at(self.player.id, &self.spot, numbers));
-            add(&mut frames, &head(self.player.id, &self.spot, numbers));
-            frames.into()
-        })
-    }
-}
-
-fn is_at(id: i32, spot: &Spot, numbers: &Numbers) -> Vec<u8> {
-    let mut packet = packet(numbers.play_to.entity_position_sync);
-    packet.var(id);
-    put_spot(&mut packet, spot);
-    packet.flag(spot.is_on_ground);
-    packet
-}
-
-fn head(id: i32, spot: &Spot, numbers: &Numbers) -> Vec<u8> {
-    let mut packet = packet(numbers.play_to.rotate_head);
-    packet.var(id);
-    packet.byte(angle(spot.yaw));
-    packet
-}
-
-/// A place, no movement, and where someone looks.
-pub(crate) fn put_spot(packet: &mut Vec<u8>, spot: &Spot) {
-    for at in [spot.x, spot.y, spot.z, 0.0, 0.0, 0.0] {
-        packet.double(at);
-    }
-    packet.float(spot.yaw);
-    packet.float(spot.pitch);
 }

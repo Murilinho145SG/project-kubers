@@ -70,7 +70,7 @@ numbers! {
         forget_level_chunk game_event keep_alive level_chunk_with_light level_event
         level_particles login move_entity_pos_rot player_abilities player_info_remove
         player_info_update player_position remove_entities rotate_head set_chunk_cache_center
-        set_default_spawn_position set_held_slot set_subtitle_text set_time set_title_text sound system_chat
+        set_default_spawn_position set_entity_data set_entity_motion set_held_slot set_subtitle_text set_time set_title_text sound system_chat take_item_entity
         update_mob_effect
     }
     play_from serverbound {

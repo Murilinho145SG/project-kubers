@@ -1,7 +1,6 @@
 //! A game that plays without showing anything, and files like those that a real
 //! one writes about itself.
 
-use std::cell::Cell;
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -21,6 +20,8 @@ pub(crate) const STONE_STATE: u8 = 4;
 /// it does not.
 pub(crate) const DAMAGE: u8 = 3;
 pub(crate) const DYE: u8 = 43;
+/// The number of items among creatures and things.
+pub(crate) const ITEM: u8 = 1;
 const PROTOCOL: i32 = 775;
 
 type Packets = (&'static str, &'static str, &'static [&'static str]);
@@ -90,12 +91,15 @@ const PACKETS: [Packets; 6] = [
             "rotate_head",
             "set_chunk_cache_center",
             "set_default_spawn_position",
+            "set_entity_data",
+            "set_entity_motion",
             "set_held_slot",
             "set_subtitle_text",
             "set_time",
             "set_title_text",
             "sound",
             "system_chat",
+            "take_item_entity",
             "update_mob_effect",
         ],
     ),
@@ -149,8 +153,12 @@ pub(crate) fn sources(folder: &Path, version: &str) -> Sources {
         .iter()
         .enumerate()
         .map(|(id, name)| {
-            let states = json!({ "states": [{ "id": id, "default": true }] });
-            (format!("minecraft:{name}"), states)
+            let kind = if *name == "air" { "air" } else { "block" };
+            let block = json!({
+                "definition": { "type": format!("minecraft:{kind}") },
+                "states": [{ "id": id, "default": true }],
+            });
+            (format!("minecraft:{name}"), block)
         })
         .collect();
     let numbered = names.iter().enumerate();
@@ -168,7 +176,10 @@ pub(crate) fn sources(folder: &Path, version: &str) -> Sources {
             "minecraft:damage": { "protocol_id": DAMAGE },
             "minecraft:dye": { "protocol_id": DYE },
         } },
-        "minecraft:entity_type": { "entries": { "minecraft:player": { "protocol_id": 3 } } },
+        "minecraft:entity_type": { "entries": {
+            "minecraft:item": { "protocol_id": ITEM },
+            "minecraft:player": { "protocol_id": 3 },
+        } },
     });
     for (name, report) in [
         ("packets", json!(packets)),
@@ -222,6 +233,12 @@ pub(crate) fn take_place(packet: &[u8]) -> ((i64, i64, i64), &[u8]) {
     let (place, rest) = packet.split_first_chunk().unwrap();
     let place = i64::from_be_bytes(*place);
     ((place >> 38, place << 52 >> 52, place << 26 >> 38), rest)
+}
+
+/// Reads where something is.
+pub(crate) fn take_at(packet: &[u8]) -> [f64; 3] {
+    let at = |axis: usize| packet[axis * 8..][..8].try_into().unwrap();
+    [0, 1, 2].map(|axis| f64::from_be_bytes(at(axis)))
 }
 
 /// One that plays.
@@ -289,14 +306,9 @@ impl Game {
     pub(crate) fn join(address: SocketAddr, name: &str) -> Self {
         let mut game = Self::knock(address, 775, name).unwrap();
         game.configure(true).unwrap();
-        let game_at = Cell::default();
-        game.wait_for("player_position", |packet| {
-            // Behind the number that it goes by.
-            let at = |axis: usize| packet[1 + axis * 8..][..8].try_into().unwrap();
-            game_at.set([0, 1, 2].map(|axis| f64::from_be_bytes(at(axis))));
-            true
-        });
-        game.at = game_at.get();
+        let packet = game.wait_for("player_position", |_| true);
+        // Behind the number that it goes by.
+        game.at = take_at(&packet[1..]);
         game.send("accept_teleportation", &[0]);
         game
     }
@@ -384,6 +396,14 @@ impl Game {
         self.send("use_item_on", &packet);
     }
 
+    /// Throws away all that is in the hand.
+    pub(crate) fn throw(&mut self) {
+        const DROPS_ALL: u8 = 3;
+        let mut packet = vec![DROPS_ALL];
+        packet.extend([0; 8 + 2]);
+        self.send("player_action", &packet);
+    }
+
     pub(crate) fn dig(&mut self, at: [u8; 8], order: u8) {
         let mut packet = vec![0];
         packet.extend(at);
@@ -395,15 +415,16 @@ impl Game {
         self.wait_for(name, |_| true);
     }
 
-    /// Passes over all packets until one of that name is the right one.
-    pub(crate) fn wait_for(&mut self, name: &str, is_it: impl Fn(&[u8]) -> bool) {
+    /// Passes over all packets until one of that name is the right one, and gives
+    /// that.
+    pub(crate) fn wait_for(&mut self, name: &str, is_it: impl Fn(&[u8]) -> bool) -> Vec<u8> {
         let wanted = number("play", "clientbound", name);
         loop {
             let (id, packet) = self
                 .next()
                 .unwrap_or_else(|error| panic!("no {name}: {error}"));
             if id == wanted && is_it(&packet) {
-                return;
+                return packet;
             }
         }
     }

@@ -1,11 +1,11 @@
 //! What programs reach of the world and its players. What changes something
 //! answers with one of the numbers here, which `kubers-mod` knows too.
 
-use std::hash::{BuildHasher, RandomState};
 use std::sync::Arc;
 
 use crate::bytes::Place;
 use crate::catalog::with_origin;
+use crate::chance::Chance;
 use crate::chunk::State;
 use crate::players::{Player, Spot};
 use crate::server::Shared;
@@ -24,6 +24,8 @@ pub(super) const NOT_YOURS: i32 = 3;
 const NOT_ENOUGH: i32 = 4;
 /// It is more than the game gives at once.
 const TOO_MANY: i32 = 5;
+/// As many stacks as the game's own command gives.
+const MOST_STACKS: i32 = 100;
 pub(super) const NO_ROOM: i32 = 6;
 
 /// How far a sound is heard, and the pieces of a broken block are seen.
@@ -45,9 +47,9 @@ pub(super) struct Reach {
 
 /// Any number at all.
 pub(super) fn random() -> i32 {
-    // Java's are no secret either. The standard library's hashes begin at random.
-    let random = RandomState::new().hash_one(()).to_le_bytes();
-    i32::from_le_bytes([random[0], random[1], random[2], random[3]])
+    // Java's are no secret either.
+    let [a, b, c, d, ..] = Chance::new().number().to_be_bytes();
+    i32::from_be_bytes([a, b, c, d])
 }
 
 impl Reach {
@@ -214,12 +216,44 @@ impl Reach {
             return OUT_OF_REACH;
         };
         if old != 0 {
-            if drops {
-                self.lacks("items that lie around");
-            }
             self.change(place, 0);
+            if drops {
+                self.leave(place, old);
+            }
             let broken = show::broken(place, old, &self.shared.catalog.numbers);
             self.shared.players.tell_near(place, SEEN, &broken);
+        }
+        DONE
+    }
+
+    /// Leaves what a block does when it breaks.
+    fn leave(&self, place: Place, block: State) {
+        let catalog = &self.shared.catalog;
+        let Some(block) = catalog.states.name(block) else {
+            return;
+        };
+        for (item, count) in catalog.loot.of(block, &mut Chance::new()) {
+            if let Some(item) = catalog.known("item", &item) {
+                for stack in catalog.in_stacks(item, count) {
+                    self.shared.ground.pop(stack, place);
+                }
+            }
+        }
+    }
+
+    pub(super) fn drop_item(&self, place: Place, name: &str, count: i32) -> i32 {
+        let catalog = &self.shared.catalog;
+        let Some(item) = catalog.known("item", name) else {
+            return UNKNOWN_NAME;
+        };
+        if self.state(place).is_none() {
+            return OUT_OF_REACH;
+        }
+        if count > catalog.stack(item) * MOST_STACKS {
+            return TOO_MANY;
+        }
+        for stack in catalog.in_stacks(item, count) {
+            self.shared.ground.spill(&stack, place);
         }
         DONE
     }
@@ -342,8 +376,6 @@ impl Reach {
     }
 
     pub(super) fn give(&self, player: u128, name: &str, count: i32) -> i32 {
-        /// As many stacks as the game's own command gives.
-        const MOST_STACKS: i32 = 100;
         let catalog = &self.shared.catalog;
         let Some(item) = catalog.known("item", name) else {
             return UNKNOWN_NAME;

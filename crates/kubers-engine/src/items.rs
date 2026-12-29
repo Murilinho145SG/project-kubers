@@ -125,6 +125,13 @@ impl Items {
         left == 0
     }
 
+    /// Adds as many as there is room for, and gives how many are left.
+    pub(crate) fn give_some(&mut self, stack: &Stack, most: i32) -> i32 {
+        let (new, left) = self.spread(stack, most);
+        self.put(stack, new);
+        left
+    }
+
     /// Which slots would take them, each with how many it has then, and how many
     /// are left.
     fn spread(&self, stack: &Stack, most: i32) -> (Vec<(usize, i32)>, i32) {
