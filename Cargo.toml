@@ -70,10 +70,12 @@ kubers-mod-macros = { path = "crates/kubers-mod-macros" }
 kubers-neoforge = { path = "crates/kubers-neoforge" }
 kubers-net = { path = "crates/kubers-net" }
 kubers-pack = { path = "crates/kubers-pack" }
+kubers-protocol = { path = "crates/kubers-protocol" }
 kubers-report = { path = "crates/kubers-report" }
 kubers-resolve = { path = "crates/kubers-resolve" }
 kubers-screen = { path = "crates/kubers-screen" }
 kubers-skins = { path = "crates/kubers-skins" }
+kubers-server = { path = "crates/kubers-server" }
 kubers-setup = { path = "crates/kubers-setup" }
 kubers-update = { path = "crates/kubers-update" }
 kubers-version = { path = "crates/kubers-version" }

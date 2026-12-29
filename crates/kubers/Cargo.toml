@@ -37,6 +37,7 @@ kubers-pack.workspace = true
 kubers-report.workspace = true
 kubers-resolve.workspace = true
 kubers-screen.workspace = true
+kubers-server.workspace = true
 kubers-setup.workspace = true
 kubers-skins.workspace = true
 kubers-update.workspace = true

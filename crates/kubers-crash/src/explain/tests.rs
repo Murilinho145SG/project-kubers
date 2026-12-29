@@ -3,6 +3,11 @@ use kubers_version::{Scheme, VersionRange};
 
 use super::*;
 
+/// Explains the crash of a player's game, as most are.
+fn explain(report: &CrashReport, mods: &[Mod], holders: &ClassHolders) -> Crash {
+    super::explain(report, mods, holders, Side::Client)
+}
+
 fn module(id: &str, needs: &[&str]) -> Mod {
     Mod {
         id: ModId::new(id),
@@ -370,4 +375,27 @@ fn a_mod_built_with_another_loader_version_is_told_even_when_it_is_gone() {
         assert_eq!(ids(&mods), [id]);
         assert_eq!(mods[0].source.is_some(), is_there);
     }
+}
+
+#[test]
+fn code_for_players_on_a_server_is_told_with_the_mod_it_is_in() {
+    let report = CrashReport::parse(
+        "Description: Mod loading failures have occurred\n\na.B: Mod loading has failed\n\n\n\
+         A detailed walkthrough\n\n-- Mod loading issue for: kubers_bridge --\nDetails:\n\
+         \tCaused by 0: java.lang.RuntimeException: Could not execute entrypoint stage 'main' due \
+         to errors, provided by 'farm' at 'some.Farm'!\n\t\tat a.B.c(B.java:1)\n\n\
+         \tMod file: /kubers_bridge.jar\n\tFailure message: kubers failed\n\tMod version: 1\n\
+         \tException message: java.lang.ClassNotFoundException: net.minecraft.client.player.LocalPlayer\n",
+    );
+    let mods = [module("farm", &[])];
+    let on = |side| only(super::explain(&report, &mods, &ClassHolders::new(), side));
+    let Finding::ClientOnly { mods: found } = on(Side::Server) else {
+        panic!("{:?}", on(Side::Server));
+    };
+    assert_eq!(ids(&found), ["farm"]);
+    // A player's game has all of that, so there the version is wrong.
+    assert!(matches!(
+        on(Side::Client),
+        Finding::OtherPlatformVersion { .. }
+    ));
 }

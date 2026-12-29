@@ -80,7 +80,11 @@ pub fn prepare(
     write(&game.join(own.join("bridge.jar")), AGENT)?;
     write(&game.join(&game_part), GAME_PART)?;
 
-    let mut plan = String::new();
+    let mut plan = match side {
+        Side::Client => "side CLIENT\n",
+        Side::Server => "side SERVER\n",
+    }
+    .to_owned();
     let mut jars = vec![game.join(game_part)];
     let mut used = HashSet::new();
     for (each, jar) in guests {
@@ -96,6 +100,7 @@ pub fn prepare(
             fabric_id,
             mixins,
             access_widener,
+            marked,
         } = convert(each, jar, side, &game.join(&converted))
             .map_err(|error| failed(each, &error))?;
         // Writing to a string never fails.
@@ -105,6 +110,9 @@ pub fn prepare(
         }
         for package in mixins {
             let _ = writeln!(plan, "mixins {package}");
+        }
+        for class in marked {
+            let _ = writeln!(plan, "marked {class}");
         }
         if fabric_id != each.id.as_str() {
             let _ = writeln!(plan, "call {} {fabric_id}", each.id);

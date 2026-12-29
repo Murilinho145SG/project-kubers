@@ -1682,6 +1682,7 @@ dependencies = [
  "kubers-report",
  "kubers-resolve",
  "kubers-screen",
+ "kubers-server",
  "kubers-setup",
  "kubers-skins",
  "kubers-update",
@@ -1919,6 +1920,7 @@ dependencies = [
 name = "kubers-neoforge"
 version = "0.1.1"
 dependencies = [
+ "kubers-core",
  "kubers-files",
  "kubers-java",
  "sha1",
@@ -1954,6 +1956,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kubers-protocol"
+version = "0.1.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha1",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "kubers-report"
 version = "0.1.1"
 dependencies = [
@@ -1977,6 +1989,19 @@ dependencies = [
  "kubers-java",
  "tempfile",
  "zip",
+]
+
+[[package]]
+name = "kubers-server"
+version = "0.1.1"
+dependencies = [
+ "kubers-files",
+ "kubers-protocol",
+ "serde",
+ "serde_json",
+ "sha1",
+ "tempfile",
+ "thiserror 2.0.24",
 ]
 
 [[package]]

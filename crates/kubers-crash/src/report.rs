@@ -142,6 +142,9 @@ fn sectioned_issues(details: &str) -> Vec<LoadingIssue> {
                 .map(str::trim)
                 .filter(|line| !line.is_empty())
                 .collect();
+            // kubers starts Fabric's mods beside NeoForge's, which then takes
+            // it for the one that failed.
+            let id = body.lines().find_map(entrypoint_owner).unwrap_or(id);
             Some(LoadingIssue {
                 id: id.to_owned(),
                 name: id.to_owned(),
@@ -168,8 +171,7 @@ fn entrypoint_issues(error: &str) -> Vec<LoadingIssue> {
         .enumerate()
         .filter_map(|(index, line)| {
             let (_, message) = line.split_once("Could not execute entrypoint stage ")?;
-            let (_, by) = message.split_once(" provided by '")?;
-            let (id, _) = by.split_once('\'')?;
+            let id = entrypoint_owner(line)?;
             let within = lines[index + 1..]
                 .iter()
                 .take_while(|each| each.is_empty() || indent(each) >= indent(line));
@@ -188,6 +190,13 @@ fn entrypoint_issues(error: &str) -> Vec<LoadingIssue> {
             })
         })
         .collect()
+}
+
+/// The mod that a line says could not be started.
+fn entrypoint_owner(line: &str) -> Option<&str> {
+    let (_, message) = line.split_once("Could not execute entrypoint stage ")?;
+    let (_, by) = message.split_once(" provided by '")?;
+    Some(by.split_once('\'')?.0)
 }
 
 /// Reads the mods that NeoForge says were there, a line each:

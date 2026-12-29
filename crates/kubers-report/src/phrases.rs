@@ -43,6 +43,8 @@ pub(crate) trait Phrases {
     fn see_mod_page(&self) -> &'static str;
     fn made_for_other(&self, count: usize, name: &str) -> String;
     fn update_these(&self, name: &str) -> String;
+    fn client_only(&self, count: usize) -> String;
+    fn take_off_server(&self) -> &'static str;
     fn update_both(&self, name: &str) -> String;
     fn failed_to_load(&self, name: &str) -> String;
     fn failed_mixin(&self, name: &str) -> String;

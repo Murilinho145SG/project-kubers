@@ -74,6 +74,10 @@ fn a_fabric_mod_becomes_one_for_neoforge() {
             ),
             ("pack.mcmeta", PACK),
             ("drawers/Drawer.class", "code"),
+            (
+                "drawers/Screen.class",
+                "code Lnet/fabricmc/api/Environment; code",
+            ),
             ("META-INF/SIGNER.RSA", "signature"),
             ("META-INF/jars/library.jar", "bundled"),
         ],
@@ -91,9 +95,12 @@ fn a_fabric_mod_becomes_one_for_neoforge() {
         "open d.accesswidener",
         "mixins drawers.mixin",
         "call big_drawers big-drawers",
+        "side CLIENT",
+        "marked drawers/Screen",
     ] {
         assert!(plan.lines().any(|each| each == line), "{line} in {plan}");
     }
+    assert!(!plan.contains("marked drawers/Drawer"), "{plan}");
     let jars = converted(game.path());
     let [jar] = &jars[..] else {
         panic!("{jars:?}");

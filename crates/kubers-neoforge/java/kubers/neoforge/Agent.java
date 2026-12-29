@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.security.ProtectionDomain;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.jar.JarFile;
 
 /**
@@ -17,7 +18,8 @@ import java.util.jar.JarFile;
  * which class to run only later. So the game's main class is made to start NeoForge instead.
  */
 public final class Agent {
-    private static final String MAIN = "net/minecraft/client/main/Main";
+    private static final String CLIENT = "net/minecraft/client/main/Main";
+    private static final String SERVER = "net/minecraft/server/Main";
 
     private static List<String> neoForgeArguments = List.of();
 
@@ -42,19 +44,22 @@ public final class Agent {
         }
         neoForgeArguments = Files.readAllLines(installed.resolve(Install.ARGUMENTS));
 
-        byte[] main;
-        try (InputStream stream = Agent.class.getResourceAsStream("client-main")) {
-            main = stream.readAllBytes();
-        }
+        Map<String, byte[]> mains = Map.of(CLIENT, read("client-main"), SERVER, read("server-main"));
         instrumentation.addTransformer(new OldMods());
         instrumentation.addTransformer(new ClassFileTransformer() {
             @Override
             public byte[] transform(
                     ClassLoader loader, String name, Class<?> redefined, ProtectionDomain domain, byte[] bytes) {
                 // The one that NeoForge loads itself is the real thing.
-                return MAIN.equals(name) && loader == ClassLoader.getSystemClassLoader() ? main : null;
+                return name != null && loader == ClassLoader.getSystemClassLoader() ? mains.get(name) : null;
             }
         });
+    }
+
+    private static byte[] read(String name) throws IOException {
+        try (InputStream stream = Agent.class.getResourceAsStream(name)) {
+            return stream.readAllBytes();
+        }
     }
 
     /** The list of mods to show NeoForge, for the class that does so. */
@@ -62,12 +67,16 @@ public final class Agent {
         return extraMods;
     }
 
-    /** Called by the class that took the place of the game's. */
-    public static void launch(String[] arguments) throws Throwable {
+    /**
+     * Called by the classes that took the place of the game's.
+     *
+     * @param side the class of NeoForge that starts this side of the game
+     */
+    public static void launch(String side, String[] arguments) throws Throwable {
         List<String> all = new ArrayList<>(List.of(arguments));
         all.addAll(neoForgeArguments);
         try {
-            Class.forName("net.neoforged.fml.startup.Client")
+            Class.forName("net.neoforged.fml.startup." + side)
                     .getMethod("main", String[].class)
                     .invoke(null, (Object) all.toArray(String[]::new));
         } catch (InvocationTargetException failure) {

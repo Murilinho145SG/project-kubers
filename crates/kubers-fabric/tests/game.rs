@@ -23,7 +23,8 @@ const EXAMPLE: &str = r#"{"schemaVersion":1,"id":"example","version":"1.0.0",
     "entrypoints":{
         "preLaunch":["example.Early"],
         "main":[{"adapter":"default","value":"example.Example"}],
-        "client":["example.Example::client"]}}"#;
+        "client":["example.Example::client"],
+        "server":["example.Example::server"]}}"#;
 
 const MIXINS: &str = r#"{"required":true,"package":"example.mixin",
     "compatibilityLevel":"JAVA_21","client":["MinecraftMixin"],
@@ -43,7 +44,7 @@ impl Game {
             mods: Vec::new(),
         };
         // For the loader's jar, which the mods are compiled against.
-        game.prepare();
+        game.prepare(Side::Client);
         compile("tests/game", &game.classes("game"), &[]);
         let loader = game.root.path().join("play/.kubers/loader.jar");
         let [_, log] = LIBRARIES.map(vendored);
@@ -56,10 +57,10 @@ impl Game {
         self.root.path().join(of)
     }
 
-    fn prepare(&self) -> Vec<OsString> {
+    fn prepare(&self, side: Side) -> Vec<OsString> {
         let play = self.root.path().join("play");
         let own = Path::new(".kubers");
-        kubers_fabric::prepare(&play, own, "26.3", Side::Client, &self.mods)
+        kubers_fabric::prepare(&play, own, "26.3", side, &self.mods)
             .unwrap()
             .options()
     }
@@ -90,14 +91,18 @@ impl Game {
     }
 
     /// Runs the game, giving whether it ended well and what it printed.
-    fn run(&self) -> (bool, String, String) {
+    fn run(&self, side: Side) -> (bool, String, String) {
+        let main = match side {
+            Side::Client => "net.minecraft.client.main.Main",
+            Side::Server => "net.minecraft.server.Main",
+        };
         let class_path = LIBRARIES.map(vendored).into_iter();
         let output = Command::new(tool("java"))
             .current_dir(self.root.path().join("play"))
-            .args(self.prepare())
+            .args(self.prepare(side))
             .arg("-cp")
             .arg(env::join_paths(class_path.chain([self.classes("game")])).unwrap())
-            .args(["net.minecraft.client.main.Main", "--gameDir", "."])
+            .args([main, "--gameDir", "."])
             .output()
             .unwrap();
         (
@@ -148,14 +153,15 @@ fn java_files(folder: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-#[test]
-fn a_mod_gets_all_it_asks_for_without_fabric_loader() {
+/// A game with a mod that uses all that the loader offers.
+fn game_with_example() -> Game {
     let mut game = Game::new();
     let class = |name: &str| fs::read(game.classes("mod").join(name)).unwrap();
     let files = [
         class("example/Example.class"),
         class("example/Early.class"),
         class("example/mixin/MinecraftMixin.class"),
+        class("example/Drawn.class"),
     ];
     game.add(
         "example",
@@ -171,6 +177,7 @@ fn a_mod_gets_all_it_asks_for_without_fabric_loader() {
             ("example/Example.class", &files[0]),
             ("example/Early.class", &files[1]),
             ("example/mixin/MinecraftMixin.class", &files[2]),
+            ("example/Drawn.class", &files[3]),
         ],
     );
     game.add(
@@ -184,13 +191,37 @@ fn a_mod_gets_all_it_asks_for_without_fabric_loader() {
             ("words.txt", b"hello"),
         ],
     );
+    game
+}
 
-    let (ended_well, printed, errors) = game.run();
+#[test]
+fn a_dedicated_server_starts_its_mods_before_it_closes_the_registries() {
+    let (ended_well, printed, errors) = game_with_example().run(Side::Server);
+    assert!(ended_well, "{errors}");
+    assert_eq!(
+        printed,
+        "before the game of Knot/Fabric\n\
+         registries are there\n\
+         for one side: door, drawn=false\n\
+         main folder=play\n\
+         log is among the mods: true\n\
+         inner is known by Fabric's class\n\
+         inner 2.1 in example says true\n\
+         server on SERVER\n\
+         registries close\n\
+         reading server.properties\n"
+    );
+}
+
+#[test]
+fn a_mod_gets_all_it_asks_for_without_fabric_loader() {
+    let (ended_well, printed, errors) = game_with_example().run(Side::Client);
     assert!(ended_well, "{errors}");
     assert_eq!(
         printed,
         "before the game of Knot/Fabric\n\
          game starts\n\
+         for one side: draw drawnAt picture, drawn=true\n\
          main folder=play\n\
          log is among the mods: true\n\
          inner is known by Fabric's class\n\
@@ -207,6 +238,7 @@ fn a_mod_gets_all_it_asks_for_without_fabric_loader() {
 fn all_mods_that_fail_are_named_at_once() {
     let mut game = Game::new();
     let class = fs::read(game.classes("mod").join("example/Example.class")).unwrap();
+    let drawn = fs::read(game.classes("mod").join("example/Drawn.class")).unwrap();
     for id in ["first", "second"] {
         let manifest = format!(
             r#"{{"schemaVersion":1,"id":"{id}","version":"1",
@@ -218,10 +250,11 @@ fn all_mods_that_fail_are_named_at_once() {
             &[
                 ("fabric.mod.json", manifest.as_bytes()),
                 ("example/Example.class", &class),
+                ("example/Drawn.class", &drawn),
             ],
         );
     }
-    let (ended_well, _, errors) = game.run();
+    let (ended_well, _, errors) = game.run(Side::Client);
     assert!(!ended_well);
     for id in ["first", "second"] {
         assert!(errors.contains(&format!("provided by '{id}'")), "{errors}");

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs, io};
 
+use kubers_core::Side;
 use kubers_files::write_whole;
 use thiserror::Error;
 
@@ -92,6 +93,7 @@ pub fn prepare(
     game: &Path,
     folder: &Path,
     minecraft: &str,
+    side: Side,
     java: Java<'_>,
     extra: &ExtraMods,
 ) -> Result<Loader, PrepareError> {
@@ -101,11 +103,22 @@ pub fn prepare(
     let jar = own.join("kubers.jar");
     write(&game.join(&jar), JAR)?;
 
-    let installed = own.join(release.version);
+    // On servers it also hides the plain game, which NeoForge would trip over.
+    let has_extra = side == Side::Server || !extra.load.is_empty() || !extra.hide.is_empty();
+    let (side, installed) = match side {
+        Side::Client => ("client", own.join(release.version)),
+        // Another game, of which someone may have both in one folder.
+        Side::Server => ("server", own.join(format!("{}-server", release.version))),
+    };
     if !game.join(&installed).exists() {
-        install(release, java, &game.join(&jar), &game.join(&installed))?;
+        install(
+            release,
+            side,
+            java,
+            &game.join(&jar),
+            &game.join(&installed),
+        )?;
     }
-    let has_extra = !extra.load.is_empty() || !extra.hide.is_empty();
     let extra = has_extra
         .then(|| write_extra(game, &own, extra))
         .transpose()?;
@@ -134,6 +147,7 @@ fn write_extra(game: &Path, own: &Path, extra: &ExtraMods) -> Result<[PathBuf; 2
 /// always whole.
 fn install(
     release: &Release,
+    side: &str,
     java: Java<'_>,
     jar: &Path,
     installed: &Path,
@@ -161,6 +175,7 @@ fn install(
         .arg("kubers.neoforge.Install")
         .args([&release.installer(), release.sha256])
         .arg(&unfinished)
+        .arg(side)
         // What it says on the way is for the player to see.
         .stderr(std::process::Stdio::inherit())
         .output()

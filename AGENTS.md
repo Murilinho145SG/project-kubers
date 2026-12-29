@@ -31,8 +31,7 @@ finds the root cause and says what to do about it.
    which outlives it, catch crashes and trace them to the mod at fault.
 3. **Load faster** (started): remove the work the game repeats while loading,
    and spread what it does in one thread over workers.
-4. **Load Fabric mods** with kubers' own loader (started: the game a player
-   opens, from Minecraft 26.1 on; not dedicated servers).
+4. **Load Fabric mods** with kubers' own loader (started: from Minecraft 26.1 on).
 5. **Load NeoForge mods** (started: without NeoForge installed, but with its own
    code).
 6. **Load both kinds in one game**, and have them work with each other (started:
@@ -44,6 +43,9 @@ finds the root cause and says what to do about it.
    rust-analyzer cannot know, such as the names of the game's blocks.
 8. **Be the launcher** (started: offline accounts, instances, mods and modpacks from
    Modrinth and CurseForge, playing). Next come Microsoft accounts.
+9. **Play together** (started: `kubers server` runs a dedicated server with mods of all three
+   kinds, behind a door that tells kubers which ones). Next, the launcher joins a server with
+   the right mods. Later comes a second engine, all in Rust.
 
 Do not build for a later stage before its turn.
 
@@ -279,6 +281,24 @@ What launching the game teaches:
 - Fabric mods ask both sites for Fabric's own API. Where NeoForge runs the game, its port
   has to come instead.
 
+What dedicated servers teach:
+
+- Mojang's `server.jar` holds the game and its libraries as jars, since 1.18. They are taken out,
+  for the loaders replace the main class of the inner one, `net.minecraft.server.Main`.
+- Fabric starts its mods right before the last call ahead of `server.properties`
+  (`Util.startTimerHackThread`), where Fabric's API closes the registries. That is before the
+  terms are asked for.
+- NeoForge passes over a plain client on the class path, but takes a plain server for its own
+  changed one and says that it is missing. The `locator` claims it first.
+- Fabric Loader takes out of each class what is marked with `@Environment` or
+  `@EnvironmentInterface` for the other side, before Mixin. Without that a server ends in a
+  `NoClassDefFoundError` for a class of the client, as with Farmer's Delight. Forgified Fabric's
+  loader does not do it.
+- A class under `net.minecraft.client` that is missing on a server says nothing of versions: the
+  mod uses what only players have.
+- NeoForge takes `kubers_bridge` for the mod that failed when one of Fabric's did. The first error
+  behind it names the right one.
+
 What running WebAssembly in the game teaches:
 
 - Chicory compiles programs to Java's bytecode. A call either way takes about
@@ -329,6 +349,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-pack`     | feature | Reads a modpack: its version, its loader and its files.      |
 | `kubers-resolve`  | feature | Decides whether mods can run together and finds root causes. |
 | `kubers-screen`   | feature | Shows kubers' screen while the game loads, and its name.      |
+| `kubers-server`   | feature | A server's folder, and the door that its players come in by. |
 | `kubers-setup`    | feature | The window that turns kubers on in a launcher's instances.  |
 | `kubers-skins`   | feature | Keeps the player's skins and has the game show them.        |
 | `kubers-update`   | feature | Finds, checks and installs new versions of kubers itself.   |
@@ -339,6 +360,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-look`     | shared  | How windows look: colors, letters, icons, logo, frame.     |
 | `kubers-manifest` | shared  | Reads `fabric.mod.json` the way Fabric does.                |
 | `kubers-net`      | shared  | Downloads files and checks them.                            |
+| `kubers-protocol` | shared  | What kubers and a kubers server say to each other before the game. |
 | `kubers-version`  | shared  | Versions and ranges, by Maven's rules and Fabric's.        |
 | `kubers-mod`      | library | What mods for kubers are written with; no other crate uses it. |
 | `kubers-mod-macros` | library | The part of `kubers-mod` that runs while a mod compiles.  |
@@ -381,6 +403,8 @@ can be tested with plain values.
 `kubers-screen` and `kubers-skins` have Java in them, for what has to run inside the game: agents added to the game's
 command, and mods. Third-party jars sit in `vendor/`, each listed in its README with
 its origin, checksum and license.
+
+`shared/` in `kubers-java` has the sources that more than one of these jars needs.
 
 `stubs/` in `kubers-java` has just the signatures of the game, NeoForge and Fabric's
 API that the Java parts call, since none of them may be in the repository. Check a
@@ -606,6 +630,18 @@ Mojang. The window has to say so.
   `packaging/sign-release.sh v<version>`, which publishes it. A pull request that changes the
   packaging builds all of it and publishes nothing.
 
+`kubers-server` stands in front of the game that `kubers server` runs:
+
+- The game listens only on this computer, at a port that is free. The door has the server's
+  address and passes players on as they are, so the game sees all of them come from here.
+- kubers and Minecraft come in by the same port. `kubers-protocol` tells them apart by the first
+  bytes, and has the rules for what may change in it.
+- Mods in Java can do anything to a player's computer. So a server only tells their checksums, for
+  players to get them from a site that knows them. It hands out `.krs` files itself.
+- Nobody but the owner agrees to Mojang's terms, and `online-mode` is theirs to decide.
+- A server whose mods cannot be loaded stays closed, or it would drop what is theirs from the world.
+- It has neither `kubers-boost` nor `kubers-screen`.
+
 `kubers-setup` is what `kubers setup` opens, for those who stay with another launcher:
 
 - It copies the program to `kubers/` in the launcher's own folder, for a launcher in
@@ -726,6 +762,8 @@ means the file holds more than one concern: split it by responsibility.
   Change it with `kubers dev` meanwhile, and leave the world and come back. Do the same
   with the starters `machine`, `press`, `gear`, `creature` and `rules`, and connect the
   machines to the pipes and cables of Java mods.
+- After changing `kubers-server`, or how a loader starts, run `kubers server` with each kind of
+  mods and with all of them, and join it with the same mods.
 - After changing `kubers-screen`, watch a game with NeoForge's mods and one with
   Fabric's alone open, from the first window to the title.
 - After changing `kubers-launcher` or what is behind it, open it with `XDG_DATA_HOME` set

@@ -23,7 +23,7 @@ public final class Launch {
             places.add(mod.path().toUri().toURL());
         }
         ClassTweaks tweaks = new ClassTweaks();
-        GameClassLoader loader = new GameClassLoader(places, new GameHooks(plan.side()), tweaks);
+        GameClassLoader loader = new GameClassLoader(places, new GameHooks(plan.side()), tweaks, new MarkedSides(plan.side()));
         Thread.currentThread().setContextClassLoader(loader);
 
         FabricLoaderImpl fabric = FabricLoaderImpl.start(plan, loader, arguments);

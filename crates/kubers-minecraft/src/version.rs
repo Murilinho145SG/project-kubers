@@ -43,6 +43,7 @@ pub(crate) struct Version {
 #[derive(Debug, Deserialize)]
 pub(crate) struct Downloads {
     pub(crate) client: File,
+    pub(crate) server: Option<File>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

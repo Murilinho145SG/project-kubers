@@ -29,8 +29,10 @@ fn main() -> Result<()> {
     let ours = files_in(&classes.join("kubers/neoforge"), "class")?;
     jar.add_classes(&classes, &ours)?;
     // Not under its own name: Java must never find it by itself.
-    let main = fs::read(classes.join("net/minecraft/client/main/Main.class"))?;
-    jar.add("kubers/neoforge/client-main", &main)?;
+    for (side, main) in [("client", "client/main"), ("server", "server")] {
+        let main = fs::read(classes.join(format!("net/minecraft/{main}/Main.class")))?;
+        jar.add(&format!("kubers/neoforge/{side}-main"), &main)?;
+    }
     jar.finish()?;
 
     // Apart, for it only fits versions of NeoForge that it has been tried with.

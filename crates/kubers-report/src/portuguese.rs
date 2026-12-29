@@ -148,6 +148,16 @@ impl Phrases for Portuguese {
     fn update_these(&self, name: &str) -> String {
         format!("Procure uma versão desses mods feita para o seu {name}, ou remova-os")
     }
+    fn client_only(&self, count: usize) -> String {
+        if count == 1 {
+            "1 mod usa partes do jogo que um servidor não tem".into()
+        } else {
+            format!("{count} mods usam partes do jogo que um servidor não tem")
+        }
+    }
+    fn take_off_server(&self) -> &'static str {
+        "Procure uma versão desses mods feita para servidores, ou tire-os do servidor"
+    }
     fn update_both(&self, name: &str) -> String {
         format!("Atualize todos eles, inclusive {name}")
     }

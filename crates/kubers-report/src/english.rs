@@ -146,6 +146,16 @@ impl Phrases for English {
     fn update_these(&self, name: &str) -> String {
         format!("Look for a version of these mods made for your {name}, or remove them")
     }
+    fn client_only(&self, count: usize) -> String {
+        if count == 1 {
+            "1 mod uses parts of the game that a server does not have".into()
+        } else {
+            format!("{count} mods use parts of the game that a server does not have")
+        }
+    }
+    fn take_off_server(&self) -> &'static str {
+        "Look for a version of these mods made for servers, or take them off the server"
+    }
     fn update_both(&self, name: &str) -> String {
         format!("Update them all, {name} included")
     }

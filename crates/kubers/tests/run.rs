@@ -83,6 +83,26 @@ fn a_crash_report_is_explained_whatever_the_exit_code() {
 }
 
 #[test]
+fn a_crash_of_a_server_is_explained_as_one() {
+    let folder = TempDir::new().unwrap();
+    kubers_server::Server::create(folder.path(), "26.1.2").unwrap();
+    let reports = folder.path().join("crash-reports");
+    fs::create_dir(&reports).unwrap();
+    let report = "Description: x\n\njava.lang.RuntimeException: Could not execute entrypoint stage \
+        'main' due to errors, provided by 'farm' at 'a.Farm'!\n\tat a.B.c(B.java)\n\
+        Caused by: java.lang.NoClassDefFoundError: net/minecraft/client/player/LocalPlayer\n\
+        \tat a.Farm.start(Farm.java)\n";
+    fs::write(reports.join("crash-1.txt"), report).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_kubers"))
+        .args(["explain", "--lang", "en"])
+        .arg(reports.join("crash-1.txt"))
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("a server does not have"), "{text}");
+}
+
+#[test]
 fn an_error_printed_before_any_report_is_explained() {
     let script = "echo 'Exception in thread \"main\" java.lang.UnsupportedClassVersionError: A has \
         been compiled by a more recent version (class file version 69.0)' >&2; exit 1";

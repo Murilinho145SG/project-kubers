@@ -3,6 +3,7 @@
 
 mod command;
 mod java;
+mod server;
 mod skin;
 mod version;
 
@@ -16,6 +17,7 @@ use serde::Deserialize;
 use thiserror::Error;
 
 pub use command::{Player, Start};
+pub use server::ServerStart;
 pub use skin::Skin;
 
 use crate::version::{File, Listed, Manifest, Version};
@@ -39,6 +41,9 @@ pub enum MinecraftError {
     /// Mojang does not have this version.
     #[error("there is no Minecraft {0}")]
     NoVersion(String),
+    /// Mojang has no server for this version, or one that kubers cannot start.
+    #[error("kubers cannot run a server of Minecraft {0}")]
+    NoServer(String),
     /// Mojang has no Java for this computer.
     #[error("Mojang has no {0} for this computer")]
     NoJava(String),
@@ -158,10 +163,7 @@ impl Minecraft {
         let version = self.version(id, progress)?;
 
         step(Step::Java);
-        // The oldest versions do not say, and all want this one.
-        let java = version.java.as_ref();
-        let java = java.map_or("jre-legacy", |java| java.component.as_str());
-        let java = java::prepare(&self.net, &self.folder.join("java"), java, progress)?;
+        let java = self.java(&version, progress)?;
 
         step(Step::Game);
         let libraries = self.folder.join("libraries");
@@ -213,6 +215,13 @@ impl Minecraft {
             assets,
             version,
         })
+    }
+
+    fn java(&self, version: &Version, progress: &Progress) -> Result<PathBuf, MinecraftError> {
+        // The oldest versions do not say, and all want this one.
+        let java = version.java.as_ref();
+        let java = java.map_or("jre-legacy", |java| java.component.as_str());
+        java::prepare(&self.net, &self.folder.join("java"), java, progress)
     }
 
     fn version(&self, id: &str, progress: &Progress) -> Result<Version, MinecraftError> {

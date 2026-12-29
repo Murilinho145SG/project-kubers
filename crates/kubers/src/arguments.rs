@@ -27,6 +27,10 @@ pub(crate) enum Command {
     /// Made to be a launcher's wrapper command: in Prism Launcher or
     /// PolyMC, set it to `kubers run --`.
     Run(Run),
+    /// Runs a dedicated server, with the mods in its folder.
+    ///
+    /// Players with kubers learn from it which mods they need.
+    Server(Server),
     /// Explains a crash that already happened.
     Explain(Explain),
     /// Opens the window that sets kubers up in other launchers.
@@ -63,6 +67,18 @@ pub(crate) struct Run {
     /// The command the launcher would run the game with.
     #[arg(last = true, required = true)]
     pub(crate) command: Vec<OsString>,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct Server {
+    /// The server's folder.
+    #[arg(default_value = ".")]
+    pub(crate) path: PathBuf,
+    /// The Minecraft version, for making a new server.
+    #[arg(long)]
+    pub(crate) minecraft: Option<String>,
+    #[command(flatten)]
+    pub(crate) language: LanguageChoice,
 }
 
 #[derive(Debug, Args)]

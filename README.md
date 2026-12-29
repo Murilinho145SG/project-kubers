@@ -138,8 +138,8 @@ The program is then `target/release/kubers`. It does not update itself.
 
 Not there yet:
 
-- **Dedicated servers** need a loader of their own. `kubers check --server` works
-  for them.
+- **Dedicated servers** are [new](#running-a-server). The launcher does not join them
+  with the right mods by itself yet.
 - **Windows and macOS** are untested. Stopping the game from the launcher may
   stop kubers there, but leave the game open.
 - **Forge and Quilt** mods are not loaded.
@@ -343,13 +343,28 @@ small mod, about half a second later. New textures, texts and recipes come along
 When the new version does not compile or start, the one before goes on. New blocks
 and items wait for the next time the game opens, and kubers says so.
 
+## Running a server
+
+```sh
+kubers server my-server --minecraft 26.1.2
+```
+
+This makes the folder `my-server`. Put mods in its `mods` folder: NeoForge's, Fabric's and
+kubers' own, in the versions that the game can load too. Later on, `kubers server my-server`
+is enough. The name, the memory and the address are in `kubers.json`, and the game's own
+settings in `server.properties`.
+
+Minecraft's servers ask Mojang who players are, so accounts without Microsoft are turned
+away. `online-mode=false` lets them in, and with them anyone under any name.
+
 ## Roadmap
 
 - [x] Check mods before the game opens
 - [x] Run the game and explain its crashes
 - [ ] Load faster: *works with NeoForge, more to come*
-- [ ] Fabric layer: *works, but not on dedicated servers*
-- [ ] NeoForge layer: *works, but not on dedicated servers*
+- [ ] Fabric layer: *works, dedicated servers are new*
+- [ ] NeoForge layer: *works, dedicated servers are new*
+- [ ] Servers: *`kubers server` runs them; joining from the launcher to come*
 - [ ] Both kinds in one game: *works on Minecraft 26.1.2*
 - [ ] **Mods of kubers' own**: *work on Minecraft 26.1.2, still young*
 - [ ] kubers' own launcher: *works with offline accounts and modpacks; Microsoft accounts to come*

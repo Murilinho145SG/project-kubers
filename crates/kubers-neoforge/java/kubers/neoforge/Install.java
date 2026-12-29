@@ -33,19 +33,19 @@ public final class Install {
     /** Where the libraries are. */
     static final String LIBRARIES = "libraries";
 
-    private static final String GAME_CLASS = "net/minecraft/client/main/Main.class";
-
     private final Downloads downloads;
     private final Path folder;
+    private final String side;
 
-    private Install(Downloads downloads, Path folder) {
+    private Install(Downloads downloads, Path folder, String side) {
         this.downloads = downloads;
         this.folder = folder;
+        this.side = side;
     }
 
     /**
-     * Takes the installer's address, its SHA-256 and the folder to fill, which must not be there. The
-     * game is found on the class path.
+     * Takes the installer's address, its SHA-256, the folder to fill, which must not be there, and
+     * {@code client} or {@code server}. The game is found on the class path.
      */
     public static void main(String[] arguments) throws InterruptedException {
         try {
@@ -61,15 +61,16 @@ public final class Install {
         List<Path> classPath = Stream.of(System.getProperty("java.class.path").split(File.pathSeparator))
                 .map(Path::of)
                 .toList();
-        Install install = new Install(new Downloads(classPath), Path.of(arguments[2]));
-        install.run(URI.create(arguments[0]), arguments[1], findGame(classPath));
+        Install install = new Install(new Downloads(classPath), Path.of(arguments[2]), arguments[3]);
+        install.run(URI.create(arguments[0]), arguments[1], install.findGame(classPath));
     }
 
-    private static Path findGame(List<Path> classPath) throws IOException {
+    private Path findGame(List<Path> classPath) throws IOException {
+        String main = side.equals("server") ? "net/minecraft/server/Main.class" : "net/minecraft/client/main/Main.class";
         for (Path entry : classPath) {
             if (entry.toString().endsWith(".jar") && Files.isRegularFile(entry)) {
                 try (ZipFile jar = new ZipFile(entry.toFile())) {
-                    if (jar.getEntry(GAME_CLASS) != null) {
+                    if (jar.getEntry(main) != null) {
                         return entry;
                     }
                 }
@@ -120,14 +121,14 @@ public final class Install {
         return jar.getInputStream(entry);
     }
 
-    private static String data(JsonObject profile, String key) {
+    private String data(JsonObject profile, String key) {
         return profile.getAsJsonObject("data")
                 .getAsJsonObject(key)
-                .get("client")
+                .get(side)
                 .getAsString();
     }
 
-    private static String changesIn(JsonObject profile) {
+    private String changesIn(JsonObject profile) {
         return data(profile, "BINPATCH");
     }
 

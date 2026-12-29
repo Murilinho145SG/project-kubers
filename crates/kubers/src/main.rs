@@ -4,6 +4,7 @@ mod arguments;
 mod game;
 mod launcher;
 mod mods;
+mod server;
 mod setup;
 
 use std::io::{self, Write};
@@ -26,6 +27,7 @@ fn main() -> anyhow::Result<ExitCode> {
     match command {
         Command::Check(check) => run_check(&check),
         Command::Run(run) => game::run(&run),
+        Command::Server(server) => server::run(&server),
         Command::Explain(explain) => game::explain(&explain),
         Command::Setup => {
             setup::open(system_language())?;

@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-use kubers_java::{Compiler, Jar, Result, classes_folder, files_under, vendored};
+use kubers_java::{Compiler, Jar, Result, classes_folder, files_under, shared_sources, vendored};
 
 /// What the loader brings along.
 const LIBRARIES: [&str; 7] = [
@@ -41,7 +41,8 @@ fn main() -> Result<()> {
 
     // Fabric's API and kubers' loader use each other, so they are compiled
     // as one first; then ours again, to be held to our own standards.
-    let ours = files_under(Path::new("java"), "java")?;
+    let mut ours = files_under(Path::new("java"), "java")?;
+    ours.extend(shared_sources()?);
     let mut all = files_under(&vendored("fabric-loader"), "java")?;
     all.extend_from_slice(&ours);
     for (sources, strict) in [(&all, false), (&ours, true)] {

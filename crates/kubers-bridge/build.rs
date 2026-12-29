@@ -6,11 +6,12 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use kubers_java::{
-    Compiler, Jar, Result, classes_folder, files_in, files_under, game_outlines, vendored,
+    Compiler, Jar, Result, classes_folder, files_in, files_under, game_outlines, shared_sources,
+    vendored,
 };
 
 /// The classes that `NeoForge` is to have edit others.
-const EDITORS: &str = "kubers.bridge.ClassTweaks\nkubers.bridge.GameEdits\nkubers.bridge.GuardedFields\nkubers.bridge.MixinRefit\nkubers.bridge.LostInjections\n";
+const EDITORS: &str = "kubers.bridge.ClassTweaks\nkubers.bridge.GameEdits\nkubers.bridge.GuardedFields\nkubers.bridge.MixinRefit\nkubers.bridge.LostInjections\nkubers.bridge.MarkedSides\n";
 
 fn main() -> Result<()> {
     println!("cargo::rerun-if-changed=java");
@@ -29,7 +30,9 @@ fn main() -> Result<()> {
         ],
         strict: true,
     };
-    compiler.compile(&files_under(Path::new("java"), "java")?, &classes)?;
+    let mut sources = files_under(Path::new("java"), "java")?;
+    sources.extend(shared_sources()?);
+    compiler.compile(&sources, &classes)?;
 
     let mut agent = Jar::create(&out.join("bridge.jar"))?;
     agent.add(
@@ -40,6 +43,7 @@ fn main() -> Result<()> {
         &classes,
         &files_in(&classes.join("kubers/bridge"), "class")?,
     )?;
+    agent.add_classes(&classes, &files_in(&classes.join("kubers/sides"), "class")?)?;
     agent.add_library(&tweaker)?;
     agent.add(
         "META-INF/services/net.neoforged.neoforgespi.transformation.ClassProcessor",

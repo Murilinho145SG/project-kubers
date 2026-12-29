@@ -64,6 +64,11 @@ pub enum Finding {
         /// The mods, never empty.
         mods: Vec<Culprit>,
     },
+    /// Mods use what only a player's game has, on a server.
+    ClientOnly {
+        /// The mods, never empty.
+        mods: Vec<Culprit>,
+    },
     /// Mods made for another version of a mod that is installed.
     OtherModVersion {
         /// The mod that is not as they expect.

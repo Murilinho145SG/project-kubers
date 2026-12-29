@@ -56,8 +56,9 @@ impl Launcher {
             listed(LOADER, checksum)
         );
         let profile = format!(
-            r#"{{"data":{{"BINPATCH":{{"client":"/data/changes"}},
-                    "PATCHED":{{"client":"[net.neoforged:patched:1]"}}}},
+            r#"{{"data":{{"BINPATCH":{{"client":"/data/changes","server":"/data/changes"}},
+                    "PATCHED":{{"client":"[net.neoforged:patched:1]",
+                        "server":"[net.neoforged:patched-server:1]"}}}},
                 "processors":[{{"jar":"net.neoforged:tool:1:fat",
                     "args":["--task","PROCESS_MINECRAFT_JAR"]}}],
                 "libraries":[{},{}]}}"#,
@@ -93,7 +94,7 @@ impl Launcher {
         java
     }
 
-    fn install(&self) -> Output {
+    fn install(&self, side: &str) -> Output {
         let class_path = env::join_paths([
             self.root.path().join("kubers.jar"),
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/gson-2.14.0.jar"),
@@ -104,7 +105,7 @@ impl Launcher {
             .arg(class_path.unwrap())
             .arg("kubers.neoforge.Install")
             .args([&format!("{NOWHERE}/{INSTALLER}"), &self.checksum])
-            .arg("installed")
+            .args(["installed", side])
             .output()
             .unwrap()
     }
@@ -123,14 +124,21 @@ fn compile(part: &str, classes: &Path) {
         .join("tests/java")
         .join(part);
     let main = match part {
-        "game" => "net/minecraft/client/main/Main.java",
-        "loader" => "net/neoforged/fml/startup/Client.java",
-        _ => "Tool.java",
+        "game" => [
+            "net/minecraft/client/main/Main.java",
+            "net/minecraft/server/Main.java",
+        ]
+        .as_slice(),
+        "loader" => &[
+            "net/neoforged/fml/startup/Client.java",
+            "net/neoforged/fml/startup/Server.java",
+        ],
+        _ => &["Tool.java"],
     };
     let done = Command::new(tool("javac"))
         .args(["-Xlint:-options", "--release", "21", "-d"])
         .arg(classes)
-        .arg(root.join(main))
+        .args(main.iter().map(|main| root.join(main)))
         .status()
         .unwrap();
     assert!(done.success());
@@ -153,9 +161,27 @@ fn sha1(path: &Path) -> String {
 }
 
 #[test]
+fn a_dedicated_server_gets_its_own_neoforge() {
+    let launcher = Launcher::new();
+    let output = launcher.install("server");
+    assert!(output.status.success(), "{output:?}");
+    let patched = "installed/libraries/net/neoforged/patched-server/1/patched-server-1.jar";
+    assert!(launcher.root.path().join(patched).exists());
+
+    let output = launcher
+        .java()
+        .arg("-javaagent:kubers.jar=installed")
+        .args(["net.minecraft.server.Main", "nogui"])
+        .output()
+        .unwrap();
+    let printed = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(printed, "NeoForge server nogui --fml.version 1\n");
+}
+
+#[test]
 fn neoforge_is_installed_and_starts_in_the_games_place() {
     let launcher = Launcher::new();
-    let output = launcher.install();
+    let output = launcher.install("client");
     assert!(output.status.success(), "{output:?}");
     let patched = "installed/libraries/net/neoforged/patched/1/patched-1.jar";
     let patched = fs::read_to_string(launcher.root.path().join(patched)).unwrap();
@@ -179,7 +205,7 @@ fn neoforge_is_installed_and_starts_in_the_games_place() {
 #[test]
 fn a_file_that_is_not_what_it_should_be_is_never_used() {
     let launcher = Launcher::with_loader_checksum(Some("0000"));
-    let output = launcher.install();
+    let output = launcher.install("client");
     assert!(!output.status.success());
     // It looks for a better one, and says what it lacks.
     let printed = String::from_utf8(output.stdout).unwrap();

@@ -2,12 +2,16 @@ package kubers.neoforge.locator;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.JarURLConnection;
+import java.net.URISyntaxException;
+import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import kubers.neoforge.Agent;
+import net.neoforged.api.distmarker.Dist;
 import net.neoforged.neoforgespi.ILaunchContext;
 import net.neoforged.neoforgespi.locating.IDiscoveryPipeline;
 import net.neoforged.neoforgespi.locating.IModFileCandidateLocator;
@@ -26,6 +30,9 @@ public final class ExtraMods implements IModFileCandidateLocator {
     public void findCandidates(ILaunchContext context, IDiscoveryPipeline pipeline) {
         Path mods = context.gameDirectory().resolve("mods");
         try {
+            if (context.getRequiredDistribution() == Dist.DEDICATED_SERVER) {
+                hidePlainServer(context);
+            }
             for (String line : Files.readAllLines(Agent.extraMods())) {
                 int space = line.indexOf(' ');
                 String value = line.substring(space + 1);
@@ -43,6 +50,21 @@ public final class ExtraMods implements IModFileCandidateLocator {
             }
         } catch (IOException error) {
             throw new UncheckedIOException(error);
+        }
+    }
+
+    /**
+     * The plain game is on the class path, and NeoForge would take it for its own changed one. It
+     * passes over that of a client by itself, but its servers never have the plain one there.
+     */
+    private static void hidePlainServer(ILaunchContext context) throws IOException {
+        URL main = ClassLoader.getSystemResource("net/minecraft/server/Main.class");
+        if (main != null && main.openConnection() instanceof JarURLConnection inJar) {
+            try {
+                context.addLocated(Path.of(inJar.getJarFileURL().toURI()));
+            } catch (URISyntaxException error) {
+                throw new IOException("cannot tell where the server is", error);
+            }
         }
     }
 

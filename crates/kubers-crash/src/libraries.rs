@@ -37,6 +37,11 @@ fn is_in(class: &str, package: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('.'))
 }
 
+/// Whether a class of the game is one that servers do not have.
+pub(crate) fn is_client_only(class: &str) -> bool {
+    is_in(class, "net.minecraft.client") || is_in(class, "com.mojang.blaze3d")
+}
+
 /// The part of the game a class belongs to.
 pub(crate) fn platform(class: &str) -> Option<Platform> {
     const PLATFORMS: [(&str, Platform); 5] = [

@@ -17,6 +17,7 @@ import org.objectweb.asm.tree.VarInsnNode;
 public final class GameHooks implements ClassChange {
     private static final String CLIENT = "net/minecraft/client/Minecraft";
     private static final String HOOKS = "kubers/fabric/GameHooks";
+    private static final String STARTS = "net/fabricmc/loader/impl/game/minecraft/Hooks";
     private static final String FILE = "Ljava/io/File;";
 
     private final EnvType side;
@@ -34,6 +35,8 @@ public final class GameHooks implements ClassChange {
     public byte[] apply(String name, byte[] bytes) {
         return switch (name) {
             case "net.minecraft.client.Minecraft" -> side == EnvType.CLIENT ? edit(bytes, GameHooks::startMods) : bytes;
+            case "net.minecraft.server.Main" ->
+                side == EnvType.SERVER ? edit(bytes, GameHooks::startServerMods) : bytes;
             case "net.minecraft.client.ClientBrandRetriever" -> edit(bytes, type -> tellBrand(type, "getClientModName"));
             case "net.minecraft.server.MinecraftServer" -> edit(bytes, type -> tellBrand(type, "getServerModName"));
             default -> bytes;
@@ -82,11 +85,36 @@ public final class GameHooks implements ClassChange {
         start.add(new VarInsnNode(Opcodes.ALOAD, 0));
         start.add(new MethodInsnNode(
                 Opcodes.INVOKESTATIC,
-                "net/fabricmc/loader/impl/game/minecraft/Hooks",
+                STARTS,
                 "startClient",
                 "(" + FILE + "Ljava/lang/Object;)V",
                 false));
         constructor.instructions.insertBefore(place, start);
+    }
+
+    /**
+     * The place is right before the last thing done ahead of reading the settings. Fabric's API closes
+     * the registries at that very call, so mods have to be done by then.
+     */
+    private static void startServerMods(ClassNode type) {
+        MethodNode main = method(type, "main");
+        AbstractInsnNode last = null;
+        AbstractInsnNode place = null;
+        for (AbstractInsnNode code : main.instructions) {
+            if (code instanceof MethodInsnNode call
+                    && call.getOpcode() == Opcodes.INVOKESTATIC
+                    && call.desc.equals("()V")) {
+                last = call;
+            } else if (code instanceof LdcInsnNode text && "server.properties".equals(text.cst)) {
+                place = last;
+                break;
+            }
+        }
+        if (place == null) {
+            throw new IllegalStateException("kubers does not know where this server starts its mods");
+        }
+        main.instructions.insertBefore(
+                place, new MethodInsnNode(Opcodes.INVOKESTATIC, STARTS, "startServer", "()V", false));
     }
 
     private static void tellBrand(ClassNode type, String name) {

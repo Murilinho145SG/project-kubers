@@ -2,6 +2,7 @@ package net.fabricmc.loader.impl.game.minecraft;
 
 import java.io.File;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
 
@@ -18,5 +19,13 @@ public final class Hooks {
         fabric.gameIs(game);
         fabric.invokeEntrypoints("main", ModInitializer.class, ModInitializer::onInitialize);
         fabric.invokeEntrypoints("client", ClientModInitializer.class, ClientModInitializer::onInitializeClient);
+    }
+
+    /** Called by a dedicated server before it reads its settings. There is no game to tell of yet. */
+    public static void startServer() {
+        FabricLoaderImpl fabric = FabricLoaderImpl.INSTANCE;
+        fabric.invokeEntrypoints("main", ModInitializer.class, ModInitializer::onInitialize);
+        fabric.invokeEntrypoints(
+                "server", DedicatedServerModInitializer.class, DedicatedServerModInitializer::onInitializeServer);
     }
 }

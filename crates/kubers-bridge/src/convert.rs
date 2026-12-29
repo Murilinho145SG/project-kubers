@@ -17,7 +17,14 @@ const PACK: &str = "pack.mcmeta";
 const NEOFORGE_MANIFEST: &str = "META-INF/neoforge.mods.toml";
 
 /// Goes up whenever the same jar would be converted another way.
-const REVISION: u32 = 6;
+const REVISION: u32 = 7;
+
+/// Where a converted jar lists its classes with something for one side only.
+/// Finding them means unpacking every class, which is done only once.
+const MARKED: &str = "META-INF/kubers-marked.txt";
+
+/// How the marks for that begin, in `OtherSide.java` too.
+const MARK: &[u8] = b"Lnet/fabricmc/api/Environment";
 
 /// A mod could not be made into one that `NeoForge` loads.
 #[derive(Debug, Error)]
@@ -40,6 +47,8 @@ pub(crate) struct Converted {
     pub(crate) mixins: Vec<String>,
     /// The file in there that opens up what the game keeps to itself.
     pub(crate) access_widener: Option<String>,
+    /// The classes with something in them that is for one side only.
+    pub(crate) marked: Vec<String>,
 }
 
 /// Converts a jar into `folder`, unless that has been done before.
@@ -88,6 +97,10 @@ pub(crate) fn convert(
         write(&mut archive, &toml, &changed, &unfinished)?;
         fs::rename(unfinished, &converted)?;
     }
+    let mut marked = String::new();
+    ZipArchive::new(BufReader::new(File::open(&converted)?))?
+        .by_name(MARKED)?
+        .read_to_string(&mut marked)?;
     Ok(Converted {
         jar: converted,
         mixins: configs
@@ -96,6 +109,7 @@ pub(crate) fn convert(
             .collect(),
         fabric_id: manifest.id,
         access_widener: manifest.access_widener,
+        marked: marked.lines().map(str::to_owned).collect(),
     })
 }
 
@@ -138,8 +152,28 @@ fn write(
     }
     jar.start_file(NEOFORGE_MANIFEST, SimpleFileOptions::default())?;
     jar.write_all(toml.as_bytes())?;
+    jar.start_file(MARKED, SimpleFileOptions::default())?;
+    jar.write_all(marked_classes(archive)?.join("\n").as_bytes())?;
     jar.finish()?.flush()?;
     Ok(())
+}
+
+fn marked_classes(archive: &mut ZipArchive<BufReader<File>>) -> Result<Vec<String>, ConvertError> {
+    let mut marked = Vec::new();
+    let mut bytes = Vec::new();
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index)?;
+        let name = file.name()?.into_owned();
+        let Some(class) = name.strip_suffix(".class") else {
+            continue;
+        };
+        bytes.clear();
+        file.read_to_end(&mut bytes)?;
+        if bytes.windows(MARK.len()).any(|found| found == MARK) {
+            marked.push(class.to_owned());
+        }
+    }
+    Ok(marked)
 }
 
 /// What a mod's resources say about themselves, without what is meant for

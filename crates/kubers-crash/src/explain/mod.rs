@@ -5,20 +5,22 @@ mod suspects;
 
 use std::collections::BTreeMap;
 
-use kubers_core::{ClassHolders, Crash, Culprit, Finding, Mod, ModId, Source};
+use kubers_core::{ClassHolders, Crash, Culprit, Finding, Mod, ModId, Side, Source};
 
 use crate::libraries;
 use crate::report::{CrashReport, LoadingIssue};
 use crate::throwable::Throwable;
 
-/// Works out what a crash report means, given the mods in the folder and
-/// who holds the classes the report names (its [`CrashReport::classes`]).
+/// Works out what a crash report means, given the mods in the folder, who
+/// holds the classes the report names (its [`CrashReport::classes`]) and what
+/// crashed: a player's game or a server.
 #[must_use]
-pub fn explain(report: &CrashReport, mods: &[Mod], holders: &ClassHolders) -> Crash {
+pub fn explain(report: &CrashReport, mods: &[Mod], holders: &ClassHolders, side: Side) -> Crash {
     let evidence = Evidence {
         mods,
         holders,
         ran: &report.mods,
+        side,
     };
     let mut findings = Vec::new();
     for issue in &report.issues {
@@ -78,6 +80,9 @@ fn merge(findings: &mut Vec<Finding>, new: Finding) {
                     mods: from,
                 },
             ) if a == b => (into, from),
+            (Finding::ClientOnly { mods: into }, Finding::ClientOnly { mods: from }) => {
+                (into, from)
+            }
             // Once a mod failed, its later errors only follow from that.
             (Finding::FailedToLoad { by: a, .. }, Finding::FailedToLoad { by: b, .. })
                 if a == b =>
@@ -102,6 +107,7 @@ struct Evidence<'a> {
     holders: &'a ClassHolders,
     /// The mods that ran, which may be gone by now.
     ran: &'a BTreeMap<String, String>,
+    side: Side,
 }
 
 impl Evidence<'_> {
@@ -152,6 +158,9 @@ impl Evidence<'_> {
     fn mismatch(&self, error: &Throwable, by: &Culprit) -> Option<Finding> {
         let class = linkage::missing_class(error)?;
         let mods = vec![by.clone()];
+        if self.side == Side::Server && libraries::is_client_only(&class) {
+            return Some(Finding::ClientOnly { mods });
+        }
         if let Some(platform) = libraries::platform(&class) {
             return Some(Finding::OtherPlatformVersion { platform, mods });
         }

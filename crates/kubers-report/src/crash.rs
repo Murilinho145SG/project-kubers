@@ -67,6 +67,11 @@ impl Report {
                 self.culprits(mods);
                 self.advice(&phrases.update_these(&name));
             }
+            Finding::ClientOnly { mods } => {
+                self.title(&phrases.client_only(mods.len()));
+                self.culprits(mods);
+                self.advice(phrases.take_off_server());
+            }
             Finding::OtherModVersion { with, mods } => {
                 self.title(&phrases.made_for_other(mods.len(), &with.name));
                 self.culprits(mods);

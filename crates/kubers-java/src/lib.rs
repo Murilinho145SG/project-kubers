@@ -106,6 +106,18 @@ pub fn game_outlines(out: &Path) -> Result<PathBuf> {
     Ok(classes)
 }
 
+/// The sources that several crates put in their jars, which need ASM's tree.
+/// Their classes are in the package `kubers.sides`.
+///
+/// # Errors
+///
+/// Fails when they cannot be read.
+pub fn shared_sources() -> io::Result<Vec<PathBuf>> {
+    let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("shared");
+    emit(&format!("rerun-if-changed={}", sources.display()));
+    files_under(&sources, "java")
+}
+
 /// Gives an empty folder for classes in the build's own.
 ///
 /// # Errors
