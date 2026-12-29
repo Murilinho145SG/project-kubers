@@ -4,6 +4,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use tokio::net::{TcpListener, TcpStream};
@@ -11,10 +12,11 @@ use tokio::runtime::Runtime;
 use tokio::sync::{Semaphore, watch};
 use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
-use crate::bytes::Put;
+use crate::bytes::{Place, Put};
 use crate::catalog::Catalog;
-use crate::chunk::Chunk;
+use crate::chunk::{Chunk, State};
 use crate::frame::{Frames, Incoming, frame, packet};
+use crate::mods::{Mods, Waiting};
 use crate::outbox::{Outbox, deliver};
 use crate::players::{Moment, Players, Spot};
 use crate::store::{Store, StoreError};
@@ -22,7 +24,7 @@ use crate::world::World;
 use crate::{EngineError, Load, Settings, entry, session};
 
 /// The time from one tick to the next.
-const TICK: Duration = Duration::from_millis(50);
+pub(crate) const TICK: Duration = Duration::from_millis(50);
 /// How long a game may take from its first word to the world.
 const ENTRY: Duration = Duration::from_secs(30);
 /// How many may be on their way in who do not play yet.
@@ -39,6 +41,7 @@ pub(crate) struct Shared {
     pub(crate) settings: Settings,
     pub(crate) world: World,
     pub(crate) players: Players,
+    pub(crate) mods: Mods,
     pub(crate) spawn: Spot,
     /// The number of the kind of world that this is, and of players among all
     /// creatures.
@@ -54,7 +57,8 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
-    fn new(catalog: Catalog, settings: Settings) -> Result<Self, EngineError> {
+    /// Gives the mods too, which have yet to be started.
+    fn new(catalog: Catalog, mut settings: Settings) -> Result<(Self, Vec<Waiting>), EngineError> {
         let mut layers = Vec::new();
         for name in LAYERS {
             layers.push(catalog.block(name)?);
@@ -62,9 +66,10 @@ impl Shared {
         let biome = catalog.number("worldgen/biome", "plains")?;
         let version = catalog.version.files;
         let store = Store::open(&settings.world, Arc::clone(&catalog.states), version)?;
-        let world = World::new(Chunk::flat(&layers), store, biome, &catalog, settings.note);
+        let world = World::new(Chunk::flat(&layers), store, biome, &catalog, settings.note)?;
+        let (mods, waiting) = Mods::new(std::mem::take(&mut settings.mods));
         let spawn = world.spawn();
-        Ok(Self {
+        let shared = Self {
             world,
             players: Players::default(),
             spawn: Spot {
@@ -78,17 +83,35 @@ impl Shared {
             dimension_type: catalog.number("dimension_type", "overworld")?,
             clock: catalog.number("world_clock", "overworld")?,
             player_type: catalog.player_type,
-            greeting: entry::greeting(&catalog),
+            greeting: entry::greeting(&catalog, !mods.is_empty()),
             configuration: entry::configuration(&catalog),
             moments: watch::Sender::default(),
             slowest: AtomicU64::new(0),
+            mods,
             catalog,
             settings,
-        })
+        };
+        Ok((shared, waiting))
     }
 
     pub(crate) fn moments(&self) -> watch::Receiver<Arc<Moment>> {
         self.moments.subscribe()
+    }
+
+    /// Changes a block if `change` gives another for the one that is there, and
+    /// tells the mods that have to do with it. `chain` is how many doings of mods
+    /// led to it, which is none when a player does it.
+    pub(crate) fn change(
+        &self,
+        place: Place,
+        chain: u32,
+        change: impl FnOnce(State) -> Option<State>,
+    ) -> bool {
+        let states = &self.catalog.states;
+        self.world.change(place, change, |old, new| {
+            let names = [old, new].map(|state| states.block(state));
+            self.mods.changed(place, names, chain, self.settings.note);
+        })
     }
 
     /// Words that appear in the chat.
@@ -114,6 +137,8 @@ pub struct Engine {
     shared: Arc<Shared>,
     address: SocketAddr,
     runtime: Runtime,
+    /// Where the mods run.
+    mods: Vec<thread::JoinHandle<()>>,
 }
 
 impl Engine {
@@ -125,7 +150,8 @@ impl Engine {
     /// address.
     pub fn open(catalog: Catalog, settings: Settings) -> Result<Self, EngineError> {
         let address = settings.address;
-        let shared = Arc::new(Shared::new(catalog, settings)?);
+        let (shared, waiting) = Shared::new(catalog, settings)?;
+        let shared = Arc::new(shared);
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .thread_name("kubers-engine")
@@ -136,6 +162,10 @@ impl Engine {
             .block_on(TcpListener::bind(address))
             .map_err(failed)?;
         let address = listener.local_addr().map_err(failed)?;
+        let mods = waiting.into_iter().map(|it| it.start(Arc::clone(&shared)));
+        let mods = mods
+            .collect::<Result<_, _>>()
+            .map_err(EngineError::Threads)?;
         runtime.spawn(let_in(listener, Arc::clone(&shared)));
         runtime.spawn(keep_time(Arc::clone(&shared)));
         runtime.spawn(keep_saving(Arc::clone(&shared)));
@@ -143,6 +173,7 @@ impl Engine {
             shared,
             address,
             runtime,
+            mods,
         })
     }
 
@@ -175,6 +206,7 @@ impl Engine {
     ///
     /// Fails when the disk does not take it. It is kept, to be tried again.
     pub fn save(&self) -> Result<(), StoreError> {
+        self.shared.mods.save();
         self.shared.world.save()
     }
 
@@ -206,6 +238,12 @@ impl Engine {
             .block_on(async { sleep(Duration::from_millis(200)).await });
         // Nobody builds any more once this is over.
         self.runtime.shutdown_timeout(Duration::from_secs(1));
+        self.shared.mods.save();
+        self.shared.mods.close();
+        for it in self.mods {
+            // One that panicked has said so.
+            drop(it.join());
+        }
         self.shared.world.save()
     }
 }
@@ -221,6 +259,7 @@ async fn keep_time(shared: Arc<Shared>) {
         let last = Arc::clone(&shared.moments.borrow());
         let moment = shared.players.moment(&last, &shared.catalog.numbers);
         shared.moments.send_replace(Arc::new(moment));
+        shared.mods.tick(shared.world.tick(), &shared);
         // Starting late counts too: then the computer has too much to do.
         let took = Instant::now().saturating_duration_since(due);
         due = Instant::now() + TICK;
@@ -233,7 +272,11 @@ async fn keep_saving(shared: Arc<Shared>) {
     loop {
         sleep(SAVE).await;
         let saving = Arc::clone(&shared);
-        let saved = tokio::task::spawn_blocking(move || saving.world.save()).await;
+        let saved = tokio::task::spawn_blocking(move || {
+            saving.mods.save();
+            saving.world.save()
+        })
+        .await;
         if let Ok(Err(error)) = saved {
             (shared.settings.note)(&format!("{error}. It is tried again soon"));
         }

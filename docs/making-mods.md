@@ -1070,5 +1070,20 @@ errors of all mods are too, with more about them than the chat tells.
 - Dimensions, biomes and enchantments have no structs of their own. The game's own files
   for them, in `data/`, work as in a datapack.
 
+## On a server that is all in Rust
+
+`kubers server --engine rust` runs the same `.krs` files without Java, and keeps what they
+remember in the same form. It is new, and does not have all of the game yet:
+
+- Mods with slots, tanks, energy, screens, creatures, fluids or hooks are turned away when the
+  server opens. It says which mod it was, and what that needs.
+- Everyone builds freely, so health, hunger and experience do nothing.
+- Nothing lies on the ground: `drop_item` gives an error, and breaking a block drops nothing.
+  `explode`, `summon` and `command` give errors too.
+- There are no operators, so nobody can use a command that is only for them.
+- What lies outside of what any player sees is out of reach.
+
+Handle these errors as you would any other, and one mod works with both.
+
 Dedicated servers (`kubers server`) are new. If something else is missing, tell us in an
 [issue](https://github.com/kubersmc/project-kubers/issues).

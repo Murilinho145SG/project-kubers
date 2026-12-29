@@ -79,6 +79,12 @@ impl Tags {
         });
         Ok(Self(resolved.collect()))
     }
+
+    /// Whether a thing is in a group.
+    pub(crate) fn has(&self, registry: &str, group: &str, number: i32) -> bool {
+        let group = self.0.get(registry).and_then(|groups| groups.get(group));
+        group.is_some_and(|group| group.contains(&number))
+    }
 }
 
 /// The registry and the name of the tag that a file is about. Both may have

@@ -3,15 +3,15 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use flate2::read::GzDecoder;
 use thiserror::Error;
 
-use crate::bytes::Malformed;
+use crate::bytes::{Malformed, Place};
 use crate::chunk::{BOTTOM, Chunk, Cube, SECTIONS};
+use crate::level::Level;
 use crate::nbt::{Compound, Tag};
 use crate::region::{RegionAt, Regions};
 use crate::states::{Named, States};
@@ -20,6 +20,8 @@ use crate::world::ColumnAt;
 /// What a column that is done is marked with. The game's own server keeps those
 /// that it has only begun too.
 const DONE: &str = "minecraft:full";
+/// The blocks that wait for something, in a column.
+const WAITS: &str = "block_ticks";
 
 /// The world's files cannot be used.
 #[derive(Debug, Error)]
@@ -62,8 +64,27 @@ impl From<Malformed> for ColumnError {
     }
 }
 
+/// A block that is to be told when some time has passed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Wait {
+    pub(crate) place: Place,
+    pub(crate) block: String,
+    /// The ticks until then.
+    pub(crate) ticks: i32,
+}
+
+/// What is kept of a column.
+#[derive(Debug, Clone)]
+pub(crate) struct Kept {
+    pub(crate) chunk: Chunk,
+    /// The blocks of mods that wait for something. Those of the game's own are
+    /// left as they are.
+    pub(crate) waits: Vec<Wait>,
+}
+
 #[derive(Debug)]
 pub(crate) struct Store {
+    pub(crate) level: Level,
     regions: Regions,
     states: Arc<States>,
     /// The version of the game's files, which grows with each of its versions.
@@ -95,31 +116,70 @@ impl Store {
             Err(TryLockError::Error(source)) => return Err(failed(&path)(source)),
         }
 
-        let path = folder.join("level.dat");
-        let at = match File::open(&path) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => (0, 0),
-            file => {
-                let mut bytes = Vec::new();
-                GzDecoder::new(file.map_err(failed(&path))?)
-                    .read_to_end(&mut bytes)
-                    .map_err(failed(&path))?;
-                let level = Compound::read_file(&bytes);
-                spawn(&level.map_err(|_| StoreError::Malformed(path))?).unwrap_or_default()
-            }
-        };
+        let level = Level::new(folder);
+        let spawn = level.spawn()?;
         Ok(Self {
+            level,
             regions: Regions::new(folder.join("dimensions/minecraft/overworld/region")),
             states,
             version,
-            spawn: at,
+            spawn,
             _lock: lock,
         })
     }
 
     /// Reads a column, if there is one.
-    pub(crate) fn read(&self, at: ColumnAt) -> Result<Option<Chunk>, ColumnError> {
-        let column = self.column(at)?;
-        column.map(|column| self.blocks(&column)).transpose()
+    pub(crate) fn read(&self, at: ColumnAt) -> Result<Option<Kept>, ColumnError> {
+        let Some(column) = self.column(at)? else {
+            return Ok(None);
+        };
+        let chunk = self.blocks(&column)?;
+        let waits = column.get(WAITS).and_then(Tag::as_list);
+        let waits = waits.unwrap_or_default().iter();
+        Ok(Some(Kept {
+            chunk,
+            waits: waits.filter_map(|wait| self.wait(wait)).collect(),
+        }))
+    }
+
+    /// One of the blocks that wait, if a mod's.
+    fn wait(&self, wait: &Tag) -> Option<Wait> {
+        let wait = wait.as_compound()?;
+        let block = wait.get("i")?.as_text()?;
+        let is_of_a_mod = self.states.is_of_a_mod(self.states.usual(block)?);
+        let number = |name| wait.get(name)?.as_int();
+        is_of_a_mod.then_some(Wait {
+            place: Place {
+                x: number("x")?,
+                y: number("y")?,
+                z: number("z")?,
+            },
+            block: block.to_owned(),
+            ticks: number("t")?,
+        })
+    }
+
+    /// Puts down which blocks of mods wait, among those of the game.
+    fn put_waits(&self, column: &mut Compound, waits: &[Wait]) {
+        let old = column.get(WAITS).and_then(Tag::as_list);
+        let others = old.unwrap_or_default().iter();
+        let others = others.filter(|wait| self.wait(wait).is_none());
+        let mut all: Vec<_> = others.filter_map(Tag::as_compound).cloned().collect();
+        all.extend(waits.iter().map(|wait| {
+            let mut tag = Compound::default();
+            tag.set("i", Tag::name(&wait.block));
+            let Place { x, y, z } = wait.place;
+            // None of them comes before others.
+            for (name, value) in [("x", x), ("y", y), ("z", z), ("t", wait.ticks), ("p", 0)] {
+                tag.set(name, Tag::int(value));
+            }
+            tag
+        }));
+        if all.is_empty() {
+            column.remove(WAITS);
+        } else {
+            column.set(WAITS, Tag::compounds(all));
+        }
     }
 
     /// The blocks of a column.
@@ -161,9 +221,9 @@ impl Store {
     }
 
     /// Writes columns of one file, all of them or none.
-    pub(crate) fn write(&self, at: RegionAt, chunks: &[(ColumnAt, Chunk)]) -> io::Result<()> {
-        let mut columns = Vec::new();
-        for (at, chunk) in chunks {
+    pub(crate) fn write(&self, at: RegionAt, columns: &[(ColumnAt, Kept)]) -> io::Result<()> {
+        let mut written = Vec::new();
+        for (at, Kept { chunk, waits }) in columns {
             let old = self.column(*at).map_err(io::Error::other)?;
             let mut column = match old {
                 None => self.blank(*at),
@@ -174,9 +234,10 @@ impl Store {
                 }
             };
             self.put(&mut column, chunk);
-            columns.push((*at, column.write_file()));
+            self.put_waits(&mut column, waits);
+            written.push((*at, column.write_file()));
         }
-        self.regions.write(at, &columns)
+        self.regions.write(at, &written)
     }
 
     fn blank(&self, at: ColumnAt) -> Compound {
@@ -287,18 +348,10 @@ fn compound_of(named: &Named) -> Compound {
     kind
 }
 
-/// Where the world's main file says that players appear.
-fn spawn(level: &Compound) -> Option<(i32, i32)> {
-    let data = level.get("Data")?.as_compound()?;
-    let spawn = data.get("spawn")?.as_compound()?;
-    match spawn.get("pos")?.as_ints()?[..] {
-        [x, _, z] => Some((x, z)),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use kubers_core::KrsBlock;
+
     use super::*;
 
     const AT: ColumnAt = ColumnAt { x: -3, z: 40 };
@@ -329,6 +382,13 @@ mod tests {
         held
     }
 
+    fn kept(chunk: &Chunk) -> Kept {
+        Kept {
+            chunk: chunk.clone(),
+            waits: Vec::new(),
+        }
+    }
+
     fn write_raw(store: &Store, column: &Compound) {
         let columns = [(AT, column.write_file())];
         store.regions.write(RegionAt::of(AT), &columns).unwrap();
@@ -343,10 +403,10 @@ mod tests {
         for (y, state) in [(-60, 1), (0, 2), (319, 3)] {
             chunk.set(-48, y, 640, state);
         }
-        let columns = [(AT, chunk.clone())];
+        let columns = [(AT, kept(&chunk))];
         store.write(RegionAt::of(AT), &columns).unwrap();
         let read = store.read(AT).unwrap().unwrap();
-        assert!(read.cubes().eq(chunk.cubes()));
+        assert!(read.chunk.cubes().eq(chunk.cubes()));
     }
 
     #[test]
@@ -368,7 +428,9 @@ mod tests {
         // One chest turns around, the other makes way.
         chunk.set(-48, 5, 640, 3);
         chunk.set(-47, 5, 640, 4);
-        store.write(RegionAt::of(AT), &[(AT, chunk)]).unwrap();
+        store
+            .write(RegionAt::of(AT), &[(AT, kept(&chunk))])
+            .unwrap();
         let column = store.column(AT).unwrap().unwrap();
         assert_eq!(column.get("InhabitedTime"), Some(&Tag::int(5)));
         let kept = Tag::compounds(vec![chest(-48)]);
@@ -397,11 +459,54 @@ mod tests {
             write_raw(&store, &column);
             let error = store.read(AT).unwrap_err().to_string();
             assert!(error.contains(reason), "{error}");
-            let columns = [(AT, chunk.clone())];
+            let columns = [(AT, kept(&chunk))];
             assert!(store.write(RegionAt::of(AT), &columns).is_err());
             let there = store.regions.read(AT).unwrap().unwrap();
             assert_eq!(there, column.write_file());
         }
+    }
+
+    #[test]
+    fn blocks_of_mods_wait_on_among_those_of_the_game() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut states = Arc::into_inner(states()).unwrap();
+        let of_a_mod = KrsBlock {
+            id: "box".to_owned(),
+            has_front: false,
+            looks: Vec::new(),
+        };
+        states.add("try", &of_a_mod).unwrap();
+        let store = Store::open(folder.path(), Arc::new(states), 7).unwrap();
+        let chunk = Chunk::flat(&[4]);
+        let mut column = store.blank(AT);
+        store.put(&mut column, &chunk);
+        let mut of_the_game = chest(-48);
+        of_the_game.set("i", Tag::name("minecraft:chest"));
+        of_the_game.set("t", Tag::int(3));
+        column.set(WAITS, Tag::compounds(vec![of_the_game.clone()]));
+        write_raw(&store, &column);
+
+        let wait = Wait {
+            place: Place {
+                x: -47,
+                y: 5,
+                z: 640,
+            },
+            block: "try:box".to_owned(),
+            ticks: 9,
+        };
+        let mut told = kept(&chunk);
+        told.waits.push(wait.clone());
+        // Twice, for the second time its own are there already.
+        for _ in 0..2 {
+            let columns = [(AT, told.clone())];
+            store.write(RegionAt::of(AT), &columns).unwrap();
+        }
+        assert_eq!(store.read(AT).unwrap().unwrap().waits, [wait]);
+        let column = store.column(AT).unwrap().unwrap();
+        let all = column.get(WAITS).and_then(Tag::as_list).unwrap();
+        assert_eq!(all.len(), 2);
+        assert!(all.contains(&Tag::Compound(of_the_game)));
     }
 
     #[test]

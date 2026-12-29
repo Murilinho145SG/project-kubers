@@ -1,0 +1,165 @@
+//! Packets that show a player something, or play it.
+
+use crate::bytes::{Place, Put};
+use crate::chunk::State;
+use crate::frame::{Frames, add, frame, packet};
+use crate::numbers::Numbers;
+use crate::players::{Spot, put_spot};
+
+/// What a game calls its own player.
+pub(crate) const OWN_ID: i32 = 0;
+
+/// Puts the player somewhere. The game says `number` once it is there.
+pub(crate) fn arrive(spot: &Spot, number: i32, numbers: &Numbers) -> Frames {
+    let mut packet = packet(numbers.play_to.player_position);
+    packet.var(number);
+    put_spot(&mut packet, spot);
+    // All of it as it is, and none added to where they were.
+    packet.int(0);
+    frame(&packet)
+}
+
+/// Words right above the hand.
+pub(crate) fn above_hand(text: &str, numbers: &Numbers) -> Frames {
+    let mut packet = packet(numbers.play_to.system_chat);
+    packet.words(text);
+    packet.flag(true);
+    frame(&packet)
+}
+
+/// Words in the chat that each game has in its own language, by what they are
+/// called there.
+pub(crate) fn in_own_words(name: &str, with: &[&str], numbers: &Numbers) -> Frames {
+    let mut packet = packet(numbers.play_to.system_chat);
+    packet.own_words(name, with, "red");
+    packet.flag(false);
+    frame(&packet)
+}
+
+/// Something large, and something smaller below.
+pub(crate) fn title(text: &str, below: &str, numbers: &Numbers) -> Frames {
+    let mut frames = Vec::new();
+    // Both are shown when the larger one comes.
+    for (id, text) in [
+        (numbers.play_to.set_subtitle_text, below),
+        (numbers.play_to.set_title_text, text),
+    ] {
+        let mut packet = packet(id);
+        packet.words(text);
+        add(&mut frames, &packet);
+    }
+    frames.into()
+}
+
+pub(crate) fn sound(place: Place, sound: i32, numbers: &Numbers) -> Frames {
+    /// What the player hears it as, for how loud that is to be.
+    const OF_BLOCKS: i32 = 4;
+    let mut packet = packet(numbers.play_to.sound);
+    // Zero stands for one that has no number.
+    packet.var(sound + 1);
+    packet.var(OF_BLOCKS);
+    for at in [place.x, place.y, place.z] {
+        // In eighths of a block, and in its middle.
+        packet.int(at.wrapping_mul(8).wrapping_add(4));
+    }
+    packet.float(1.0);
+    packet.float(1.0);
+    packet.long(0);
+    frame(&packet)
+}
+
+pub(crate) fn particles(place: Place, kind: i32, count: i32, numbers: &Numbers) -> Frames {
+    let mut packet = packet(numbers.play_to.level_particles);
+    // Neither from afar nor for those who want fewer.
+    packet.flag(false);
+    packet.flag(false);
+    for at in [place.x, place.y, place.z] {
+        packet.double(f64::from(at) + 0.5);
+    }
+    // How far around, and how fast.
+    for part in [0.35, 0.35, 0.35, 0.02] {
+        packet.float(part);
+    }
+    packet.int(count);
+    packet.var(kind);
+    frame(&packet)
+}
+
+/// The pieces and the sound of a block that breaks.
+pub(crate) fn broken(place: Place, block: State, numbers: &Numbers) -> Frames {
+    const BLOCK_BREAKS: i32 = 2001;
+    let mut packet = packet(numbers.play_to.level_event);
+    packet.int(BLOCK_BREAKS);
+    packet.place(place);
+    packet.int(block.into());
+    // Not everywhere at once.
+    packet.flag(false);
+    frame(&packet)
+}
+
+pub(crate) fn effect(effect: i32, level: i32, ticks: i32, numbers: &Numbers) -> Frames {
+    /// With particles and a picture.
+    const SHOWN: u8 = 2 | 4;
+    let mut packet = packet(numbers.play_to.update_mob_effect);
+    packet.var(OWN_ID);
+    packet.var(effect);
+    packet.var(level);
+    packet.var(ticks);
+    packet.byte(SHOWN);
+    frame(&packet)
+}
+
+/// Has the game be done with what its player was eating.
+pub(crate) fn eaten(numbers: &Numbers) -> Frames {
+    const DONE: u8 = 9;
+    let mut packet = packet(numbers.play_to.entity_event);
+    packet.int(OWN_ID);
+    packet.byte(DONE);
+    frame(&packet)
+}
+
+/// What is in one of the player's slots.
+pub(crate) fn slot(slot: i16, stack: &[u8], numbers: &Numbers) -> Frames {
+    let mut packet = packet(numbers.play_to.container_set_slot);
+    // Their own, in no particular state.
+    packet.var(0);
+    packet.var(0);
+    packet.short(slot);
+    packet.raw(stack);
+    frame(&packet)
+}
+
+/// The commands that there are. Each takes whatever words come after it.
+pub(crate) fn commands<'a>(
+    names: impl ExactSizeIterator<Item = &'a str>,
+    text: i32,
+    numbers: &Numbers,
+) -> Frames {
+    const NAME: u8 = 1;
+    const WORDS: u8 = 2;
+    const CAN_END: u8 = 4;
+    /// All the rest, spaces too.
+    const ALL: i32 = 2;
+    let count = names.len();
+    let mut packet = packet(numbers.play_to.commands);
+    packet.count(count + 2);
+    // Where they begin, then the words, then the names.
+    packet.byte(0);
+    packet.count(count);
+    for number in 0..count {
+        packet.count(number + 2);
+    }
+    packet.byte(WORDS | CAN_END);
+    packet.count(0);
+    packet.string("words");
+    packet.var(text);
+    packet.var(ALL);
+    for name in names {
+        packet.byte(NAME | CAN_END);
+        packet.count(1);
+        packet.var(1);
+        packet.string(name);
+    }
+    packet.var(0);
+    frame(&packet)
+}

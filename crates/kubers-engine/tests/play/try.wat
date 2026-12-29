@@ -1,0 +1,66 @@
+;; A mod that does something for every kind of thing that it is told. It counts how
+;; often its block is used, and keeps that with the world.
+(module
+  (import "kubers" "announce_" (func $announce (param i32 i32) (result i32)))
+  (import "kubers" "answer_" (func $answer (param i32 i32) (result i32)))
+  (import "kubers" "set_look_" (func $set_look (param i32 i32) (result i32)))
+  (import "kubers" "wake_after_" (func $wake_after (param i32 i32) (result i32)))
+  (memory (export "memory") 1)
+  (global $count (mut i32) (i32.const 0))
+
+  ;; Texts, each with its length in front.
+  (data (i32.const 0) "\06\00\00\00used 0")
+  (data (i32.const 32) "\05\00\00\00timer")
+  (data (i32.const 64) "\04\00\00\00gone")
+  ;; A look, with room for a place in front, and one with ticks behind.
+  (data (i32.const 96) "............\03\00\00\00lit")
+  (data (i32.const 128) "............\28\00\00\00")
+
+  (func (export "kubers_revision") (result i32) (i32.const 3))
+  (func (export "kubers_start"))
+  (func (export "kubers_buffer") (param i32) (result i32) (i32.const 4096))
+  (func (export "kubers_save") (result i32)
+    (i32.store (i32.const 4096) (global.get $count))
+    (i32.const 4))
+  (func (export "kubers_load")
+    (global.set $count (i32.load (i32.const 4096))))
+
+  (func $used
+    (global.set $count (i32.add (global.get $count) (i32.const 1)))
+    (i32.store8 (i32.const 9) (i32.add (i32.const 48) (global.get $count)))
+    (drop (call $announce (i32.const 0) (i32.const 10)))
+    ;; The place stands behind the block's name, which is "try:box".
+    (memory.copy (i32.const 96) (i32.const 4107) (i32.const 12))
+    (memory.copy (i32.const 128) (i32.const 4107) (i32.const 12))
+    (drop (call $set_look (i32.const 96) (i32.const 19)))
+    (drop (call $wake_after (i32.const 128) (i32.const 16))))
+
+  (func (export "kubers_tell") (param $kind i32) (result i32)
+    (local $first i32)
+    ;; The first letter of the first text.
+    (local.set $first (i32.load8_u (i32.const 4100)))
+    (if (i32.eq (local.get $kind) (i32.const 1))
+      (then (call $used) (return (i32.const 1))))
+    (if (i32.eq (local.get $kind) (i32.const 4))
+      (then (drop (call $announce (i32.const 32) (i32.const 9)))))
+    (if (i32.eq (local.get $kind) (i32.const 28))
+      (then (drop (call $announce (i32.const 64) (i32.const 8)))))
+    ;; Its commands are "fail" and "spin".
+    (if (i32.eq (local.get $kind) (i32.const 9))
+      (then
+        (if (i32.eq (local.get $first) (i32.const 102)) (then unreachable))
+        (loop $forever (br $forever))))
+    ;; Nobody may break bedrock, the only block with a name as long as that.
+    (if (i32.eq (local.get $kind) (i32.const 21))
+      (then (return (i32.eq (i32.load (i32.const 4096)) (i32.const 17)))))
+    ;; What begins with an x is not heard, and all else with another letter.
+    (if (i32.eq (local.get $kind) (i32.const 26))
+      (then
+        (if (i32.ne (local.get $first) (i32.const 120))
+          (then
+            (i32.store8 (i32.const 4100) (i32.const 33))
+            (drop (call $answer
+              (i32.const 4096)
+              (i32.add (i32.const 4) (i32.load (i32.const 4096)))))))
+        (return (i32.const 1))))
+    (i32.const 0)))

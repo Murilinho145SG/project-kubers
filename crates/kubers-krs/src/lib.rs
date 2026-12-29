@@ -13,6 +13,7 @@ mod create;
 mod data;
 mod describe;
 mod develop;
+mod engine;
 mod fluids;
 mod gear;
 mod ground;
@@ -34,6 +35,7 @@ use thiserror::Error;
 pub use crate::build::{BuildError, build};
 pub use crate::create::{CreateError, Sdk, Starter, create};
 pub use crate::develop::{UpdateError, Workshop};
+pub use crate::engine::for_engine;
 use crate::package::Package;
 pub use crate::package::PackageError;
 
@@ -70,6 +72,17 @@ pub enum PrepareError {
         file: String,
         /// What is wrong with it.
         source: PackageError,
+    },
+    /// A mod needs what kubers' own engine does not have yet.
+    #[error(
+        "{file} needs {what}, which the engine in Rust does not have yet; for it, make a server \
+         with --engine java"
+    )]
+    Beyond {
+        /// Its file name.
+        file: String,
+        /// What it needs.
+        what: &'static str,
     },
     /// Two files hold mods of the same name, of which the game takes one.
     #[error("{first} and {second} have the same mod id; remove one of them")]

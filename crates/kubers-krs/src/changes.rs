@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use kubers_core::KrsQuestion;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 
@@ -66,6 +67,19 @@ pub(crate) enum Question {
     Hurt,
     Spawn,
     Chat,
+}
+
+impl From<Question> for KrsQuestion {
+    fn from(question: Question) -> Self {
+        match question {
+            Question::Break => Self::Break,
+            Question::Place => Self::Place,
+            Question::Use => Self::Use,
+            Question::Hurt => Self::Hurt,
+            Question::Spawn => Self::Spawn,
+            Question::Chat => Self::Chat,
+        }
+    }
 }
 
 /// Whether a number that need not be there is within bounds.

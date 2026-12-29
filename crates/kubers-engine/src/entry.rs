@@ -7,6 +7,7 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 
 use crate::bytes::{Malformed, Put, Take};
 use crate::catalog::Catalog;
+use crate::forge;
 use crate::frame::{Incoming, THRESHOLD, add, add_plain, packet};
 use crate::server::Shared;
 
@@ -171,29 +172,47 @@ where
     const USUAL: i32 = 10;
     let to_player = &shared.catalog.numbers.configuration_to;
     let from_player = &shared.catalog.numbers.configuration_from;
-    to.write_all(&shared.greeting).await?;
+    if shared.mods.is_empty() {
+        to.write_all(&shared.greeting).await?;
+    } else {
+        to.write_all(&forge::question(&shared.catalog)).await?;
+    }
     let mut view = USUAL;
-    loop {
+    let mut channels = None;
+    let refusal = loop {
         let packet = from.next().await?;
         let mut packet = Take(&packet);
         let id = packet.var().map_err(io::Error::other)?;
         if id == from_player.client_information {
             view = read_view(&mut packet).map_err(io::Error::other)?;
+        } else if id == from_player.custom_payload {
+            channels = forge::channels(&mut packet)
+                .map_err(io::Error::other)?
+                .or(channels);
+        } else if id == from_player.pong {
+            // What it had to say about mods came before that.
+            let Some(channels) = channels.take() else {
+                break "This server has mods. Join it with kubers, and with the same mods";
+            };
+            let agreed = forge::agreement(&channels, &shared.catalog);
+            to.write_all(&agreed).await?;
+            to.write_all(&shared.greeting).await?;
         } else if id == from_player.select_known_packs {
             if !knows(&mut packet, &shared.catalog).map_err(io::Error::other)? {
-                let mut refusal = crate::frame::packet(to_player.disconnect);
-                refusal.words("This server needs a game with its own data in it");
-                let mut frames = Vec::new();
-                add(&mut frames, &refusal);
-                to.write_all(&frames).await?;
-                to.shutdown().await?;
-                return Ok(None);
+                break "This server needs a game with its own data in it";
             }
             to.write_all(&shared.configuration).await?;
         } else if id == from_player.finish_configuration {
             return Ok(Some(view));
         }
-    }
+    };
+    let mut goodbye = packet(to_player.disconnect);
+    goodbye.words(refusal);
+    let mut frames = Vec::new();
+    add(&mut frames, &goodbye);
+    to.write_all(&frames).await?;
+    to.shutdown().await?;
+    Ok(None)
 }
 
 /// Reads how far a player wants to see, out of all that they set.
@@ -214,7 +233,7 @@ fn knows(packet: &mut Take<'_>, catalog: &Catalog) -> Result<bool, Malformed> {
 }
 
 /// What every game is told first.
-pub(crate) fn greeting(catalog: &Catalog) -> Vec<u8> {
+pub(crate) fn greeting(catalog: &Catalog, has_mods: bool) -> Vec<u8> {
     let to_player = &catalog.numbers.configuration_to;
     let mut frames = Vec::new();
     let mut brand = packet(to_player.custom_payload);
@@ -225,6 +244,9 @@ pub(crate) fn greeting(catalog: &Catalog) -> Vec<u8> {
     features.count(1);
     features.string("minecraft:vanilla");
     add(&mut frames, &features);
+    if has_mods {
+        frames.extend(forge::numbers(catalog));
+    }
     let mut packs = packet(to_player.select_known_packs);
     packs.count(1);
     for part in ["minecraft", "core", &catalog.version.name] {

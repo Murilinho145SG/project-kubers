@@ -2,6 +2,8 @@
 
 use thiserror::Error;
 
+use crate::chunk::{BOTTOM, HEIGHT};
+
 /// What a player's game sent makes no sense.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error("a malformed packet")]
@@ -14,6 +16,35 @@ pub(crate) struct Place {
     pub(crate) y: i32,
     pub(crate) z: i32,
 }
+
+impl Place {
+    /// The six places right beside it.
+    pub(crate) fn beside(self) -> [Self; 6] {
+        let Self { x, y, z } = self;
+        // At the end of all numbers there is no world any more.
+        let at = |by: [i32; 3]| Self {
+            x: x.wrapping_add(by[0]),
+            y: y.wrapping_add(by[1]),
+            z: z.wrapping_add(by[2]),
+        };
+        // In the order in which the game numbers the sides of a block.
+        [
+            at([0, -1, 0]),
+            at([0, 1, 0]),
+            at([0, 0, -1]),
+            at([0, 0, 1]),
+            at([-1, 0, 0]),
+            at([1, 0, 0]),
+        ]
+    }
+
+    pub(crate) fn is_in_height(self) -> bool {
+        usize::try_from(self.y.saturating_sub(BOTTOM)).is_ok_and(|above| above < HEIGHT)
+    }
+}
+
+/// The kind of text, in the form of the game's files.
+const STRING: u8 = 8;
 
 /// Adds to the end of a packet.
 pub(crate) trait Put {
@@ -75,12 +106,43 @@ pub(crate) trait Put {
 
     /// Words to be shown, as one plain piece.
     fn words(&mut self, text: &str) {
-        const STRING: u8 = 8;
-        let text = java_text(text);
         self.byte(STRING);
-        self.raw(&u16::try_from(text.len()).unwrap_or(u16::MAX).to_be_bytes());
-        self.raw(&text);
+        put_java(self, text);
     }
+
+    /// Words that a game has in its player's language, by what they are called
+    /// there, with what goes into them.
+    fn own_words(&mut self, name: &str, with: &[&str], color: &str) {
+        const LIST: u8 = 9;
+        const COMPOUND: u8 = 10;
+        const END: u8 = 0;
+        self.byte(COMPOUND);
+        for (key, value) in [("translate", name), ("color", color)] {
+            put_named(self, STRING, key);
+            put_java(self, value);
+        }
+        if !with.is_empty() {
+            put_named(self, LIST, "with");
+            self.byte(STRING);
+            self.int(i32::try_from(with.len()).unwrap_or(i32::MAX));
+            for text in with {
+                put_java(self, text);
+            }
+        }
+        self.byte(END);
+    }
+}
+
+/// What is written down in the form of the game's files: text by its name.
+fn put_named(bytes: &mut (impl Put + ?Sized), kind: u8, name: &str) {
+    bytes.byte(kind);
+    put_java(bytes, name);
+}
+
+fn put_java(bytes: &mut (impl Put + ?Sized), text: &str) {
+    let text = java_text(text);
+    bytes.raw(&u16::try_from(text.len()).unwrap_or(u16::MAX).to_be_bytes());
+    bytes.raw(&text);
 }
 
 impl Put for Vec<u8> {

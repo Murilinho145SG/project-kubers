@@ -47,7 +47,8 @@ finds the root cause and says what to do about it.
    kinds, behind a door that tells kubers which ones). Next, the launcher joins a server with
    the right mods.
 10. **A server all in Rust** (started: a world where players walk, build and talk, kept in the
-   game's own files, on Minecraft 26.1.2). Next it runs kubers' own mods. Those of Java
+   game's own files, and kubers' own mods, on Minecraft 26.1.2). Next come what those mods still
+   miss: machines with screens, items that lie around, and creatures. Mods of Java
    need the classes of Minecraft's own server, and stay with it.
 
 Do not build for a later stage before its turn.
@@ -675,7 +676,21 @@ Mojang. The window has to say so.
   there (`region.rs`). Never write over what is still pointed to.
 - What the game's own server has not made yet is flat, for the engine makes no terrain.
 - It asks nobody who players are yet, so a new one listens only on its own computer.
-- It refuses to open with mods in the folder, or what is theirs would be missing.
+- It refuses to open with Java's mods in the folder, or with a `.krs` that needs what it does not have
+  (`beyond_the_engine` in `kubers-krs`), or what is theirs would be missing.
+- `mods/` runs the programs of `.krs` files: the same calls, events and files as `World.java`, in Rust.
+  What is added there is added here, if only with the code for what cannot be had (`calls.rs`, whose
+  test reads the names from `kubers-mod`).
+- Each mod has a thread of its own, which does one thing after another. A player waits only for the mod
+  that they use. What comes about by itself never waits for a mod.
+- That a block is gone is noted while its column is locked, or mods would hear of things in the wrong
+  order. No program is called while a lock is held.
+- Mods that set each other off without end are slowed down to one step a tick (`CHAIN`), not stopped.
+- A game with mods has to be told, by NeoForge's own packets, that all of its channels are fine and which
+  numbers blocks and items have (`forge.rs`). It also needs `neoforge-server.toml`, even an empty one:
+  without it, it closes with "Cannot get config value before config is loaded".
+- Blocks of mods are numbered behind all of the game's, and items likewise: first those of all blocks,
+  then the others, by the ids of the mods.
 
 `kubers-setup` is what `kubers setup` opens, for those who stay with another launcher:
 
@@ -799,6 +814,8 @@ means the file holds more than one concern: split it by responsibility.
   machines to the pipes and cables of Java mods.
 - After changing `kubers-server`, or how a loader starts, run `kubers server` with each kind of
   mods and with all of them, and join it with the same mods.
+- After changing `mods/` in `kubers-engine`, join with a real game and use the block of `examples/counter`
+  before and after opening the server again, and try the starters `lamp`, `homes`, `lucky` and `wand`.
 - After changing `kubers-engine`, join it with a real game, build and dig there with others about, and
   compare the load of a hundred simulated players with before. Open a world of the game's own
   server too, change it, and open it there again.

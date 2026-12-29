@@ -3,9 +3,18 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use kubers_core::KrsBlock;
 use serde::Deserialize;
 
 use crate::chunk::State;
+
+/// Tells where the front of a block is.
+pub(crate) const FACING: &str = "facing";
+/// Tells which of its looks a block of a mod has, of which one is there always.
+pub(crate) const LOOK: &str = "look";
+const PLAIN: &str = "plain";
+/// The ways that the front of a block can face, in the game's order.
+const FRONTS: [&str; 4] = ["north", "south", "west", "east"];
 
 /// What the game's report says of a block.
 #[derive(Debug, Deserialize)]
@@ -44,36 +53,85 @@ pub(crate) struct States {
 impl States {
     pub(crate) fn new(report: HashMap<String, Block>) -> Self {
         let mut all = Self::default();
-        for (
-            block,
-            BlockState {
-                id,
-                default,
-                properties,
-            },
-        ) in report
-            .into_iter()
-            .flat_map(|(name, block)| block.states.into_iter().map(move |it| (name.clone(), it)))
-        {
-            let at = usize::from(id);
-            if all.names.len() <= at {
-                all.names.resize(at + 1, Named::default());
-                all.fluids.resize(at + 1, false);
+        for (name, block) in report {
+            for state in block.states {
+                let named = Named {
+                    block: name.clone(),
+                    properties: state.properties,
+                };
+                all.put(state.id, named, state.default);
             }
-            let is_wet = properties.get("waterlogged").is_some_and(|is| is == "true");
-            all.fluids[at] = is_wet
-                || matches!(
-                    block.as_str(),
-                    "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column"
-                );
-            if default {
-                all.usual.insert(block.clone(), id);
-            }
-            let named = Named { block, properties };
-            all.names[at] = named.clone();
-            all.numbers.insert(named, id);
         }
         all
+    }
+
+    /// Adds a block of a mod, whose forms the game numbers after all others.
+    /// Gives nothing when there are no numbers left.
+    pub(crate) fn add(&mut self, id: &str, block: &KrsBlock) -> Option<()> {
+        // The game goes through the properties by their names, the last one
+        // changing the fastest.
+        let fronts: &[_] = if block.has_front { &FRONTS } else { &[""] };
+        let mut looks = Vec::new();
+        if !block.looks.is_empty() {
+            looks.push(PLAIN);
+            looks.extend(block.looks.iter().map(String::as_str));
+        }
+        for front in fronts {
+            for number in 0..looks.len().max(1) {
+                let mut named = Named {
+                    block: format!("{id}:{}", block.id),
+                    properties: BTreeMap::new(),
+                };
+                if block.has_front {
+                    let facing = (*front).to_owned();
+                    named.properties.insert(FACING.to_owned(), facing);
+                }
+                if let Some(look) = looks.get(number) {
+                    named.properties.insert(LOOK.to_owned(), (*look).to_owned());
+                }
+                // Plain, and with its front in the north.
+                let is_usual = number == 0 && *front == fronts[0];
+                let state = State::try_from(self.names.len()).ok()?;
+                self.put(state, named, is_usual);
+            }
+        }
+        Some(())
+    }
+
+    fn put(&mut self, id: State, named: Named, is_usual: bool) {
+        let at = usize::from(id);
+        if self.names.len() <= at {
+            self.names.resize(at + 1, Named::default());
+            self.fluids.resize(at + 1, false);
+        }
+        let water = named.properties.get("waterlogged");
+        self.fluids[at] = water.is_some_and(|is| is == "true")
+            || matches!(
+                named.block.as_str(),
+                "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column"
+            );
+        if is_usual {
+            self.usual.insert(named.block.clone(), id);
+        }
+        self.names[at] = named.clone();
+        self.numbers.insert(named, id);
+    }
+
+    pub(crate) fn is_of_a_mod(&self, state: State) -> bool {
+        !self.block(state).starts_with("minecraft:")
+    }
+
+    /// The name of the block that it is a form of.
+    pub(crate) fn block(&self, state: State) -> &str {
+        self.name(state).map_or("", |named| &named.block)
+    }
+
+    /// The form of the same block with a property of another value, if it has
+    /// that one.
+    pub(crate) fn with(&self, state: State, property: &str, value: &str) -> Option<State> {
+        let mut named = self.name(state)?.clone();
+        value.clone_into(named.properties.get_mut(property)?);
+        self.numbers.get(&named).copied()
     }
 
     pub(crate) fn usual(&self, block: &str) -> Option<State> {
@@ -99,5 +157,35 @@ impl States {
             whole.properties.extend(named.properties.clone());
             self.numbers.get(&whole).copied()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocks_of_mods_are_numbered_as_the_game_does() {
+        let report = r#"{ "minecraft:air": { "states": [{ "id": 0, "default": true }] } }"#;
+        let mut states = States::new(serde_json::from_str(report).unwrap());
+        let block = |id: &str, has_front, looks: &[&str]| KrsBlock {
+            id: id.to_owned(),
+            has_front,
+            looks: looks.iter().map(|&look| look.to_owned()).collect(),
+        };
+        states.add("a", &block("cube", false, &[])).unwrap();
+        states.add("a", &block("oven", true, &["lit"])).unwrap();
+        states
+            .add("a", &block("lamp", false, &["blue", "red"]))
+            .unwrap();
+        assert_eq!(states.usual("a:cube"), Some(1));
+        assert_eq!(states.usual("a:oven"), Some(2));
+        assert_eq!(states.with(2, LOOK, "lit"), Some(3));
+        assert_eq!(states.with(3, FACING, "south"), Some(5));
+        assert_eq!(states.with(3, FACING, "east"), Some(9));
+        assert_eq!(states.with(3, FACING, "up"), None);
+        assert_eq!(states.usual("a:lamp"), Some(10));
+        assert_eq!(states.with(10, LOOK, "red"), Some(12));
+        assert_eq!(states.with(1, LOOK, "red"), None);
     }
 }

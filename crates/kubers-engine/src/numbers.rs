@@ -58,23 +58,25 @@ numbers! {
         hello login_acknowledged
     }
     configuration_to clientbound {
-        custom_payload disconnect finish_configuration registry_data select_known_packs
+        custom_payload disconnect finish_configuration ping registry_data select_known_packs
         update_enabled_features update_tags
     }
     configuration_from serverbound {
-        client_information finish_configuration select_known_packs
+        client_information custom_payload finish_configuration pong select_known_packs
     }
     play_to clientbound {
         add_entity animate block_changed_ack block_update chunk_batch_finished chunk_batch_start
-        disconnect entity_position_sync forget_level_chunk game_event keep_alive
-        level_chunk_with_light login move_entity_pos_rot player_abilities player_info_remove
+        commands container_set_slot disconnect entity_event entity_position_sync
+        forget_level_chunk game_event keep_alive level_chunk_with_light level_event
+        level_particles login move_entity_pos_rot player_abilities player_info_remove
         player_info_update player_position remove_entities rotate_head set_chunk_cache_center
-        set_default_spawn_position set_time system_chat
+        set_default_spawn_position set_subtitle_text set_time set_title_text sound system_chat
+        update_mob_effect
     }
     play_from serverbound {
-        accept_teleportation chat chunk_batch_received client_information keep_alive move_player_pos
-        move_player_pos_rot move_player_rot player_action set_carried_item
-        set_creative_mode_slot swing use_item_on
+        accept_teleportation chat chat_command chunk_batch_received client_information keep_alive
+        move_player_pos move_player_pos_rot move_player_rot player_action player_input
+        set_carried_item set_creative_mode_slot swing use_item use_item_on
     }
 }
 

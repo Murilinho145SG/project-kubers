@@ -35,6 +35,7 @@ const PACKETS: [Packets; 6] = [
             "custom_payload",
             "disconnect",
             "finish_configuration",
+            "ping",
             "registry_data",
             "select_known_packs",
             "update_enabled_features",
@@ -46,7 +47,9 @@ const PACKETS: [Packets; 6] = [
         "serverbound",
         &[
             "client_information",
+            "custom_payload",
             "finish_configuration",
+            "pong",
             "select_known_packs",
         ],
     ),
@@ -60,12 +63,17 @@ const PACKETS: [Packets; 6] = [
             "block_update",
             "chunk_batch_finished",
             "chunk_batch_start",
+            "commands",
+            "container_set_slot",
             "disconnect",
+            "entity_event",
             "entity_position_sync",
             "forget_level_chunk",
             "game_event",
             "keep_alive",
             "level_chunk_with_light",
+            "level_event",
+            "level_particles",
             "login",
             "move_entity_pos_rot",
             "player_abilities",
@@ -76,8 +84,12 @@ const PACKETS: [Packets; 6] = [
             "rotate_head",
             "set_chunk_cache_center",
             "set_default_spawn_position",
+            "set_subtitle_text",
             "set_time",
+            "set_title_text",
+            "sound",
             "system_chat",
+            "update_mob_effect",
         ],
     ),
     (
@@ -86,6 +98,7 @@ const PACKETS: [Packets; 6] = [
         &[
             "accept_teleportation",
             "chat",
+            "chat_command",
             "chunk_batch_received",
             "client_information",
             "keep_alive",
@@ -93,9 +106,11 @@ const PACKETS: [Packets; 6] = [
             "move_player_pos_rot",
             "move_player_rot",
             "player_action",
+            "player_input",
             "set_carried_item",
             "set_creative_mode_slot",
             "swing",
+            "use_item",
             "use_item_on",
         ],
     ),
@@ -131,7 +146,12 @@ pub(crate) fn sources(folder: &Path, version: &str) -> Sources {
             (format!("minecraft:{name}"), states)
         })
         .collect();
+    let numbered = names.iter().enumerate();
+    let numbered: HashMap<_, _> = numbered
+        .map(|(id, name)| (format!("minecraft:{name}"), json!({ "protocol_id": id })))
+        .collect();
     let registries = json!({
+        "minecraft:block": { "entries": numbered },
         "minecraft:item": { "entries": {
             "minecraft:air": { "protocol_id": 0 },
             "minecraft:stone": { "protocol_id": STONE_ITEM },
@@ -202,7 +222,7 @@ pub(crate) struct Game {
 impl Game {
     fn connect(address: SocketAddr, protocol: usize, intention: u8) -> Self {
         let stream = TcpStream::connect(address).unwrap();
-        let limit = Some(Duration::from_secs(5));
+        let limit = Some(Duration::from_secs(15));
         stream.set_read_timeout(limit).unwrap();
         let mut game = Self {
             stream,
@@ -253,24 +273,40 @@ impl Game {
     /// Joins, up to the place where the player stands.
     pub(crate) fn join(address: SocketAddr, name: &str) -> Self {
         let mut game = Self::knock(address, 775, name).unwrap();
+        game.configure(true).unwrap();
+        game.wait("player_position");
+        game.send("accept_teleportation", &[0]);
+        game
+    }
+
+    /// Hears all that the server says before the world, and gives the words of a
+    /// refusal. Only a game with kubers knows what mods need.
+    pub(crate) fn configure(&mut self, has_kubers: bool) -> Result<(), String> {
         let own = |name| number("configuration", "serverbound", name);
         let theirs = |name| number("configuration", "clientbound", name);
         let mut information = Vec::new();
         put_string(&mut information, "en_us");
         information.push(8);
-        game.put(own("client_information"), &information);
+        self.put(own("client_information"), &information);
         loop {
-            let (id, packet) = game.next().unwrap();
+            let (id, packet) = self.next().unwrap();
             if id == theirs("select_known_packs") {
-                game.put(own("select_known_packs"), &packet);
+                self.put(own("select_known_packs"), &packet);
+            } else if id == theirs("ping") {
+                if has_kubers {
+                    let mut known = Vec::new();
+                    put_string(&mut known, "neoforge:register");
+                    known.push(0);
+                    self.put(own("custom_payload"), &known);
+                }
+                self.put(own("pong"), &packet);
+            } else if id == theirs("disconnect") {
+                return Err(String::from_utf8_lossy(&packet).into_owned());
             } else if id == theirs("finish_configuration") {
-                game.put(own("finish_configuration"), &[]);
-                break;
+                self.put(own("finish_configuration"), &[]);
+                return Ok(());
             }
         }
-        game.wait("player_position");
-        game.send("accept_teleportation", &[0]);
-        game
     }
 
     pub(crate) fn send(&mut self, name: &str, packet: &[u8]) {
@@ -287,6 +323,19 @@ impl Game {
         let mut packet = Vec::new();
         put_string(&mut packet, text);
         self.send("chat", &packet);
+    }
+
+    pub(crate) fn command(&mut self, line: &str) {
+        let mut packet = Vec::new();
+        put_string(&mut packet, line);
+        self.send("chat_command", &packet);
+    }
+
+    /// Waits until the chat says that.
+    pub(crate) fn hear(&mut self, words: &str) {
+        self.wait_for("system_chat", |packet| {
+            String::from_utf8_lossy(packet).contains(words)
+        });
     }
 
     pub(crate) fn say_batches_arrived(&mut self) {

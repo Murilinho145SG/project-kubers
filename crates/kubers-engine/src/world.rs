@@ -3,8 +3,8 @@
 //! Every column has a lock of its own, so that players in different places
 //! never wait for each other.
 
-use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::bytes::{Place, Put};
@@ -14,7 +14,7 @@ use crate::frame::{Frames, frame, packet};
 use crate::outbox::Outbox;
 use crate::region::RegionAt;
 use crate::states::States;
-use crate::store::{Store, StoreError};
+use crate::store::{Kept, Store, StoreError, Wait};
 
 /// How many parts the list of columns is in. Only those who look for a column
 /// in the same one at the very same time wait.
@@ -42,6 +42,8 @@ struct Column {
     chunk: Option<Chunk>,
     /// Whether what is on disk could not be read. It must not be written over.
     is_sealed: bool,
+    /// The blocks that wait, each with the tick that it waits for.
+    waits: Vec<(Place, String, u64)>,
     /// How often it was changed, and how often it had been when it was saved.
     changes: u64,
     saved: u64,
@@ -54,6 +56,12 @@ struct Column {
 impl Column {
     fn is_needed(&self) -> bool {
         !self.viewers.is_empty() || self.changes != self.saved
+    }
+
+    /// Whether what is on disk is not what is here. The time that is left for a
+    /// block that waits is always another.
+    fn is_unsaved(&self) -> bool {
+        self.changes != self.saved || !self.waits.is_empty()
     }
 }
 
@@ -70,6 +78,10 @@ pub(crate) struct World {
     note: fn(&str),
     /// Whether the owner was told of a column that cannot be read.
     has_noted: AtomicBool,
+    /// The columns that have blocks which wait.
+    waiting: Mutex<BTreeSet<ColumnAt>>,
+    /// The ticks that the world has gone through.
+    now: AtomicU64,
     /// Held while saving, for an older state must not come after a newer one.
     saving: Mutex<()>,
     biome: i32,
@@ -89,9 +101,11 @@ impl World {
         biome: i32,
         catalog: &Catalog,
         note: fn(&str),
-    ) -> Self {
+    ) -> Result<Self, StoreError> {
         let numbers = &catalog.numbers;
-        Self {
+        Ok(Self {
+            now: AtomicU64::new(store.level.time()?),
+            waiting: Mutex::default(),
             shards: (0..SHARDS).map(|_| Shard::default()).collect(),
             untouched,
             store,
@@ -102,7 +116,7 @@ impl World {
             biome,
             chunk_packet: numbers.play_to.level_chunk_with_light,
             block_packet: numbers.play_to.block_update,
-        }
+        })
     }
 
     fn shard(&self, at: ColumnAt) -> &Shard {
@@ -117,6 +131,7 @@ impl World {
             Arc::new(Mutex::new(Column {
                 chunk: None,
                 is_sealed: false,
+                waits: Vec::new(),
                 changes: 0,
                 saved: 0,
                 told: None,
@@ -129,11 +144,21 @@ impl World {
     /// The blocks of a column, which are read from the disk the first time.
     /// Only those who need this very column wait for that.
     fn chunk<'a>(&self, at: ColumnAt, column: &'a mut Column) -> &'a mut Chunk {
-        let is_sealed = &mut column.is_sealed;
+        let (is_sealed, waits) = (&mut column.is_sealed, &mut column.waits);
         column.chunk.get_or_insert_with(|| {
             // The other players of this thread go on in another one.
             match tokio::task::block_in_place(|| self.store.read(at)) {
-                Ok(chunk) => chunk.unwrap_or_else(|| self.untouched.clone()),
+                Ok(None) => self.untouched.clone(),
+                Ok(Some(kept)) => {
+                    if !kept.waits.is_empty() {
+                        lock(&self.waiting).insert(at);
+                    }
+                    waits.extend(kept.waits.into_iter().map(|wait| {
+                        let ticks = u64::try_from(wait.ticks).unwrap_or_default();
+                        (wait.place, wait.block, self.now() + ticks)
+                    }));
+                    kept.chunk
+                }
                 Err(error) => {
                     *is_sealed = true;
                     if !self.has_noted.swap(true, Ordering::Relaxed) {
@@ -183,7 +208,8 @@ impl World {
         };
         let mut locked = lock(column);
         locked.viewers.retain(|(viewer, _)| *viewer != player);
-        let is_needed = locked.is_needed();
+        // With blocks that wait, it goes with the next saving.
+        let is_needed = locked.is_needed() || locked.is_unsaved();
         drop(locked);
         // One that somebody is just getting hold of is in their hands too.
         if !is_needed && Arc::strong_count(column) == 1 {
@@ -199,9 +225,97 @@ impl World {
         self.chunk(at, &mut column).get(place.x, place.y, place.z)
     }
 
+    /// The block at a place that somebody sees. All else stands still, and is out
+    /// of reach for mods.
+    pub(crate) fn get_seen(&self, place: Place) -> Option<State> {
+        let at = ColumnAt::of(place);
+        let column = Arc::clone(lock(self.shard(at)).get(&at)?);
+        let mut column = lock(&column);
+        if column.viewers.is_empty() {
+            return None;
+        }
+        self.chunk(at, &mut column).get(place.x, place.y, place.z)
+    }
+
+    /// The lowest free place above all blocks, where `place` is.
+    pub(crate) fn top(&self, place: Place) -> i32 {
+        let at = ColumnAt::of(place);
+        let column = self.column(at);
+        self.chunk(at, &mut lock(&column)).top(place.x, place.z)
+    }
+
+    /// How many ticks the world has gone through.
+    pub(crate) fn now(&self) -> u64 {
+        self.now.load(Ordering::Relaxed)
+    }
+
+    /// Goes on by a tick.
+    pub(crate) fn tick(&self) -> u64 {
+        self.now.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    /// Where the sun and the moon are, in ticks of a day and by its moon. A new
+    /// world begins at noon.
+    pub(crate) fn time_of_day(&self) -> i32 {
+        /// After so many days the moon is the same.
+        const MOONS: u64 = 24_000 * 8;
+        const NOON: u64 = 6000;
+        i32::try_from((self.now() + NOON) % MOONS).unwrap_or_default()
+    }
+
+    /// Has a block wait. One that waits already goes on doing so, as in the game.
+    pub(crate) fn wait(&self, place: Place, block: &str, ticks: u64) {
+        let at = ColumnAt::of(place);
+        let column = self.column(at);
+        let mut column = lock(&column);
+        self.chunk(at, &mut column);
+        let mut waits = column.waits.iter();
+        let is_waiting = waits.any(|(there, waiting, _)| *there == place && waiting == block);
+        if !is_waiting && !column.is_sealed {
+            let until = self.now() + ticks;
+            column.waits.push((place, block.to_owned(), until));
+            column.changes += 1;
+            lock(&self.waiting).insert(at);
+        }
+    }
+
+    /// The blocks that have waited long enough. Where nobody is, time stands
+    /// still.
+    pub(crate) fn due(&self) -> Vec<(Place, String)> {
+        let mut due = Vec::new();
+        let waiting = lock(&self.waiting).clone();
+        for at in waiting {
+            let column = lock(self.shard(at)).get(&at).map(Arc::clone);
+            let mut column = column.as_ref().map(|column| lock(column));
+            if let Some(column) = &mut column {
+                if column.viewers.is_empty() {
+                    continue;
+                }
+                let now = self.now();
+                let done = column.waits.extract_if(.., |(.., until)| *until <= now);
+                let before = due.len();
+                due.extend(done.map(|(place, block, _)| (place, block)));
+                if due.len() > before {
+                    column.changes += 1;
+                }
+            }
+            // While the column is held, so that nothing is put in meanwhile.
+            if column.is_none_or(|column| column.waits.is_empty()) {
+                lock(&self.waiting).remove(&at);
+            }
+        }
+        due
+    }
+
     /// Changes a block if `change` gives another for the one that is there, and
-    /// tells all who see it. Nobody else gets in between.
-    pub(crate) fn change(&self, place: Place, change: impl FnOnce(State) -> Option<State>) -> bool {
+    /// tells all who see it. Nobody else gets in between, and neither while `then`
+    /// gets the old one and the new one.
+    pub(crate) fn change(
+        &self,
+        place: Place,
+        change: impl FnOnce(State) -> Option<State>,
+        then: impl FnOnce(State, State),
+    ) -> bool {
         let at = ColumnAt::of(place);
         let column = self.column(at);
         let mut column = lock(&column);
@@ -210,7 +324,8 @@ impl World {
         if column.is_sealed {
             return false;
         }
-        let Some(new) = old.and_then(change).filter(|new| Some(*new) != old) else {
+        let new = old.and_then(|old| Some((old, change(old)?)));
+        let Some((old, new)) = new.filter(|(old, new)| old != new) else {
             return false;
         };
         let chunk = self.chunk(at, column);
@@ -221,6 +336,7 @@ impl World {
         for (_, viewer) in &column.viewers {
             viewer.send(Arc::clone(&told));
         }
+        then(old, new);
         true
     }
 
@@ -254,10 +370,19 @@ impl World {
             for (at, column) in columns {
                 let locked = lock(&column);
                 if let Some(chunk) = &locked.chunk
-                    && locked.changes != locked.saved
+                    && locked.is_unsaved()
                 {
                     let region = unsaved.entry(RegionAt::of(at)).or_default();
-                    region.push(((at, chunk.clone()), locked.changes));
+                    let waits = locked.waits.iter().map(|(place, block, until)| Wait {
+                        place: *place,
+                        block: block.clone(),
+                        ticks: i32::try_from(until.saturating_sub(self.now())).unwrap_or(i32::MAX),
+                    });
+                    let kept = Kept {
+                        chunk: chunk.clone(),
+                        waits: waits.collect(),
+                    };
+                    region.push(((at, kept), locked.changes));
                 }
             }
         }
@@ -272,6 +397,9 @@ impl World {
                 }
                 Err(error) => failed = Some(StoreError::Save(error)),
             }
+        }
+        if let Err(error) = self.store.level.write_time(self.now()) {
+            failed = Some(StoreError::Save(error));
         }
         for shard in &self.shards {
             lock(shard)

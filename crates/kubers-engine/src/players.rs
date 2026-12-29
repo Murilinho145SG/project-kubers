@@ -10,8 +10,10 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use crate::bytes::{Place, Put};
 use crate::frame::{Frames, add, frame, packet};
+use crate::items::Items;
 use crate::numbers::Numbers;
 use crate::outbox::Outbox;
+use crate::show;
 use crate::world::ColumnAt;
 
 /// How many columns wide the squares are that players are looked for in.
@@ -39,6 +41,13 @@ impl Spot {
 
     pub(crate) fn column(&self) -> ColumnAt {
         ColumnAt::of(self.place())
+    }
+
+    /// How far the middle of a block is.
+    pub(crate) fn distance(&self, to: Place) -> f64 {
+        let far = |from: f64, to: i32| from - (f64::from(to) + 0.5);
+        let (x, y, z) = (far(self.x, to.x), far(self.y, to.y), far(self.z, to.z));
+        (x * x + y * y + z * z).sqrt()
     }
 
     /// The place in the parts that steps are told in.
@@ -78,11 +87,18 @@ pub(crate) struct Player {
     pub(crate) name: String,
     pub(crate) outbox: Outbox,
     now: Mutex<Now>,
+    items: Mutex<Items>,
 }
 
 #[derive(Debug, Clone, Copy)]
 struct Now {
     spot: Spot,
+    /// What the game says once it has put its player where the server wants, until
+    /// it does. What it says before of where that is counts for nothing.
+    awaited: Option<i32>,
+    /// How often it was asked to.
+    puts: i32,
+    is_sneaking: bool,
     /// The hand that moved since the last tick, as the game numbers it.
     swung: Option<u8>,
 }
@@ -97,8 +113,53 @@ impl Player {
         lock(&self.now).spot
     }
 
-    pub(crate) fn go(&self, spot: Spot) {
-        lock(&self.now).spot = spot;
+    /// Follows what the game says, and gives whether that counts.
+    pub(crate) fn go(&self, spot: Spot) -> bool {
+        let mut now = lock(&self.now);
+        let counts = now.awaited.is_none();
+        if counts {
+            now.spot = spot;
+        }
+        counts
+    }
+
+    /// Puts the player somewhere, whatever the game says.
+    pub(crate) fn put(&self, spot: Spot, numbers: &Numbers) {
+        let mut now = lock(&self.now);
+        now.puts += 1;
+        now.awaited = Some(now.puts);
+        now.spot = spot;
+        // Before the lock is let go, for the last one is to count.
+        self.outbox.send(show::arrive(&spot, now.puts, numbers));
+    }
+
+    /// The game has put its player where the server wanted.
+    pub(crate) fn arrived(&self, number: i32) {
+        let mut now = lock(&self.now);
+        now.awaited = now.awaited.filter(|awaited| *awaited != number);
+    }
+
+    pub(crate) fn is_sneaking(&self) -> bool {
+        lock(&self.now).is_sneaking
+    }
+
+    pub(crate) fn sneak(&self, is_sneaking: bool) {
+        lock(&self.now).is_sneaking = is_sneaking;
+    }
+
+    pub(crate) fn items(&self) -> MutexGuard<'_, Items> {
+        lock(&self.items)
+    }
+
+    /// Does something with the player's items, and tells the game what came of
+    /// it.
+    pub(crate) fn with_items<T>(&self, numbers: &Numbers, does: impl FnOnce(&mut Items) -> T) -> T {
+        let mut items = self.items();
+        let done = does(&mut items);
+        for (slot, stack) in items.news() {
+            self.outbox.send(show::slot(slot, &stack, numbers));
+        }
+        done
     }
 
     pub(crate) fn swing(&self, hand: u8) {
@@ -129,7 +190,15 @@ impl Players {
             uuid,
             name,
             outbox,
-            now: Mutex::new(Now { spot, swung: None }),
+            now: Mutex::new(Now {
+                spot,
+                // That is what `arrive` is told with at first.
+                awaited: Some(0),
+                puts: 0,
+                is_sneaking: false,
+                swung: None,
+            }),
+            items: Mutex::default(),
         });
         let mut all = lock(&self.all);
         let old = all.values().find(|other| other.uuid == uuid).cloned();
@@ -159,6 +228,24 @@ impl Players {
 
     pub(crate) fn tell_all(&self, frames: &Frames) {
         tell(&lock(&self.all), frames);
+    }
+
+    /// Tells all whose feet are no further from a block than `distance`.
+    pub(crate) fn tell_near(&self, place: Place, distance: f64, frames: &Frames) {
+        for player in lock(&self.all).values() {
+            if player.spot().distance(place) <= distance {
+                player.outbox.send(Arc::clone(frames));
+            }
+        }
+    }
+
+    pub(crate) fn find(&self, uuid: u128) -> Option<Arc<Player>> {
+        let all = lock(&self.all);
+        all.values().find(|player| player.uuid == uuid).cloned()
+    }
+
+    pub(crate) fn all(&self) -> Vec<Arc<Player>> {
+        lock(&self.all).values().cloned().collect()
     }
 
     pub(crate) fn count(&self) -> usize {

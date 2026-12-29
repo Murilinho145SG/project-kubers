@@ -12,6 +12,7 @@ const STRING: u8 = 8;
 const LIST: u8 = 9;
 const COMPOUND: u8 = 10;
 const INTS: u8 = 11;
+const LONG: u8 = 4;
 const LONGS: u8 = 12;
 /// How deep trees may go, which is the game's own limit.
 const DEEPEST: usize = 512;
@@ -37,6 +38,10 @@ impl Tag {
 
     pub(crate) fn int(value: i32) -> Self {
         Self::Leaf(INT, value.to_be_bytes().into())
+    }
+
+    pub(crate) fn long(value: i64) -> Self {
+        Self::Leaf(LONG, value.to_be_bytes().into())
     }
 
     /// Text without anything that Java writes in its own way, as names are.
@@ -69,6 +74,13 @@ impl Tag {
             Self::Leaf(INT, bytes) => Some(i32::from_be_bytes(bytes.as_ref().try_into().ok()?)),
             // The game writes some whole numbers as small as they fit.
             Self::Leaf(BYTE, bytes) => bytes.first().map(|&byte| byte.cast_signed().into()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn as_long(&self) -> Option<i64> {
+        match self {
+            Self::Leaf(LONG, bytes) => Some(i64::from_be_bytes(bytes[..].try_into().ok()?)),
             _ => None,
         }
     }

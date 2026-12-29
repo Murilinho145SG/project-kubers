@@ -11,7 +11,12 @@ mod bytes;
 mod catalog;
 mod chunk;
 mod entry;
+mod forge;
 mod frame;
+mod hands;
+mod items;
+mod level;
+mod mods;
 mod nbt;
 mod numbers;
 mod outbox;
@@ -19,10 +24,12 @@ mod players;
 mod region;
 mod server;
 mod session;
+mod show;
 mod states;
 mod store;
 mod tags;
 mod view;
+mod whole;
 mod world;
 
 use std::io;
@@ -30,6 +37,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use kubers_core::KrsMod;
 use thiserror::Error;
 
 pub use catalog::{Catalog, CatalogError, Sources};
@@ -45,6 +53,8 @@ pub struct Settings {
     pub address: SocketAddr,
     /// The folder of the world, which need not be there yet.
     pub world: PathBuf,
+    /// The mods, which its players need too.
+    pub mods: Vec<KrsMod>,
     /// How many may play at once.
     pub most_players: usize,
     /// How many columns far they see at most, of 16 blocks each.

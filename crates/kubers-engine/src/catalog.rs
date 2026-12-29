@@ -8,6 +8,7 @@ use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use kubers_core::KrsMod;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
@@ -83,6 +84,9 @@ pub enum CatalogError {
         /// The version that was given.
         found: String,
     },
+    /// The game has no numbers left for the blocks of mods.
+    #[error("the mods have more blocks than the game can tell apart")]
+    Full,
     /// Something that the engine needs is not there.
     #[error("Minecraft says nothing of {0}")]
     Missing(String),
@@ -119,8 +123,15 @@ pub struct Catalog {
     pub(crate) told: Vec<(&'static str, Vec<String>)>,
     pub(crate) tags: Tags,
     pub(crate) states: Arc<States>,
+    /// The names of all blocks and of all items, by their numbers.
+    pub(crate) blocks: Vec<String>,
+    pub(crate) items: Vec<String>,
     /// What each item puts in the world, by the item's number.
     placed: Vec<Option<State>>,
+    /// How many of each item fit in one slot, when there are mods to ask for that.
+    stacks: Vec<u8>,
+    /// The numbers of all else, such as sounds.
+    names: Names,
     /// The number of players among all creatures.
     pub(crate) player_type: i32,
 }
@@ -146,13 +157,13 @@ struct Entry {
 }
 
 impl Catalog {
-    /// Reads what a version says of itself.
+    /// Reads what a version says of itself, and puts to it what mods add.
     ///
     /// # Errors
     ///
     /// Fails when something cannot be read or is missing, or the engine is not
     /// made for the version.
-    pub fn read(sources: &Sources) -> Result<Self, CatalogError> {
+    pub fn read(sources: &Sources, mods: &[KrsMod]) -> Result<Self, CatalogError> {
         let jar = &sources.jar;
         let file = File::open(jar).map_err(CatalogError::file(jar))?;
         let broken = |error: ZipError| CatalogError::file(jar)(error.into());
@@ -200,19 +211,32 @@ impl Catalog {
             crate::tags::TagError::Json(error) => CatalogError::malformed(jar)(error),
         })?;
 
-        let states = States::new(report(&sources.reports, "blocks")?);
-        let items = names
-            .get("item")
-            .ok_or_else(|| CatalogError::Missing("items".into()))?;
-        let mut placed = vec![None; items.len()];
-        for (item, &number) in items {
-            let slot = usize::try_from(number)
-                .ok()
-                .and_then(|at| placed.get_mut(at));
-            if let Some(slot) = slot {
-                *slot = states.usual(item);
+        let mut states = States::new(report(&sources.reports, "blocks")?);
+        let mut blocks = in_order(&names, "block")?;
+        let mut items = in_order(&names, "item")?;
+        // As the game does it: first the blocks of all mods, and their items
+        // before the others.
+        for it in mods {
+            for block in &it.blocks {
+                states.add(&it.id, block).ok_or(CatalogError::Full)?;
+                blocks.push(format!("{}:{}", it.id, block.id));
             }
         }
+        items.extend(blocks[blocks.len() - count_blocks(mods)..].iter().cloned());
+        for it in mods {
+            items.extend(it.items.iter().map(|item| format!("{}:{}", it.id, item.id)));
+        }
+        let stacks = if mods.is_empty() {
+            Vec::new()
+        } else {
+            stacks(&sources.reports, &items, mods)
+        };
+        for registry in ["block", "item"] {
+            names.remove(registry);
+        }
+        let numbers_of = |names: &[String]| (names.iter().cloned().zip(0..)).collect();
+        names.insert("item".to_owned(), numbers_of(&items));
+        let placed = items.iter().map(|item| states.usual(item)).collect();
         let player_type = names
             .get("entity_type")
             .and_then(|types| types.get("minecraft:player"));
@@ -223,7 +247,11 @@ impl Catalog {
             told,
             tags,
             states: Arc::new(states),
+            blocks,
+            items,
             placed,
+            stacks,
+            names,
             player_type,
         })
     }
@@ -239,6 +267,25 @@ impl Catalog {
         *self.placed.get(usize::try_from(item).ok()?)?
     }
 
+    /// The number that something in one of the game's registries has, by its
+    /// name, which need not say that it is the game's own.
+    pub(crate) fn known(&self, registry: &str, name: &str) -> Option<i32> {
+        let entries = self.names.get(registry)?;
+        entries.get(&with_origin(name)).copied()
+    }
+
+    pub(crate) fn item(&self, number: i32) -> Option<&str> {
+        let item = self.items.get(usize::try_from(number).ok()?)?;
+        Some(item)
+    }
+
+    /// How many of an item fit in one slot.
+    pub(crate) fn stack(&self, item: i32) -> i32 {
+        let stack = usize::try_from(item).ok();
+        let stack = stack.and_then(|item| self.stacks.get(item));
+        stack.map_or(FULL, |&stack| stack).into()
+    }
+
     /// The number of an entry in one of the registries that players are told of.
     pub(crate) fn number(&self, registry: &str, name: &str) -> Result<i32, CatalogError> {
         let missing = || CatalogError::Missing(format!("{name} in {registry}"));
@@ -250,6 +297,63 @@ impl Catalog {
         let is_it = |entry: &String| plain(entry) == name;
         let place = entries.iter().position(is_it).ok_or_else(missing)?;
         i32::try_from(place).map_err(|_| missing())
+    }
+}
+
+/// As many as fit in one slot of most items.
+const FULL: u8 = 64;
+
+/// How many of each item fit in one slot. Those that the game says nothing of are
+/// like most.
+fn stacks(reports: &Path, items: &[String], mods: &[KrsMod]) -> Vec<u8> {
+    #[derive(Deserialize)]
+    struct About {
+        components: Components,
+    }
+    #[derive(Deserialize)]
+    struct Components {
+        #[serde(rename = "minecraft:max_stack_size")]
+        stack: Option<u8>,
+    }
+    let of_mods: HashMap<_, _> = mods
+        .iter()
+        .flat_map(|it| it.items.iter().map(move |item| (it, item)))
+        .map(|(it, item)| (format!("{}:{}", it.id, item.id), item.stack))
+        .collect();
+    let folder = reports.join("minecraft/components");
+    let stack = |item: &String| {
+        let own = || {
+            let about: About = report(&folder.join("item"), item.strip_prefix(OWN)?).ok()?;
+            about.components.stack
+        };
+        of_mods.get(item).copied().or_else(own).unwrap_or(FULL)
+    };
+    items.iter().map(stack).collect()
+}
+
+fn count_blocks(mods: &[KrsMod]) -> usize {
+    mods.iter().map(|it| it.blocks.len()).sum()
+}
+
+/// The names in one of the game's registries, by their numbers.
+fn in_order(names: &Names, registry: &str) -> Result<Vec<String>, CatalogError> {
+    let missing = || CatalogError::Missing(format!("the registry {registry}"));
+    let numbered = names.get(registry).ok_or_else(missing)?;
+    let mut ordered = vec![String::new(); numbered.len()];
+    for (name, &number) in numbered {
+        let place = usize::try_from(number).ok();
+        let place = place.and_then(|place| ordered.get_mut(place));
+        name.clone_into(place.ok_or_else(missing)?);
+    }
+    Ok(ordered)
+}
+
+/// A name with the game's own prefix, if it has none.
+pub(crate) fn with_origin(name: &str) -> String {
+    if name.contains(':') {
+        name.to_owned()
+    } else {
+        format!("{OWN}{name}")
     }
 }
 

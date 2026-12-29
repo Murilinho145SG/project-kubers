@@ -18,20 +18,32 @@ const VIEW_DISTANCE: i32 = 10;
 
 /// Runs a server until its owner stops it.
 pub(crate) fn run(server: &Server, data: GameData) -> anyhow::Result<ExitCode> {
-    let mods = fs::read_dir(server.mods()).context("cannot read the mods")?;
-    if mods.count() > 0 {
-        // Without them, what is theirs would be missing from the world.
-        anyhow::bail!(
-            "the engine in Rust takes no mods yet; for mods, make a server with --engine java"
-        );
+    let folder = server.mods();
+    let mods = kubers_krs::find(&folder).context("cannot read the mods")?;
+    let mods = kubers_krs::for_engine(&mods)?;
+    let others = fs::read_dir(&folder).context("cannot read the mods")?;
+    for other in others {
+        let other = other.context("cannot read the mods")?.path();
+        if other
+            .extension()
+            .is_some_and(|kind| kind.eq_ignore_ascii_case("jar"))
+        {
+            // Without it, what is its own would be missing from the world.
+            anyhow::bail!(
+                "{} is a mod in Java, which the engine in Rust cannot run; for it, make a server \
+                 with --engine java",
+                other.file_name().unwrap_or_default().display()
+            );
+        }
     }
     let GameData { reports, jar } = data;
-    let catalog = Catalog::read(&Sources { reports, jar })?;
+    let catalog = Catalog::read(&Sources { reports, jar }, &mods)?;
     let settings = Settings {
         name: server.settings.name.clone(),
         // The door stands in front of it.
         address: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
         world: server.world(),
+        mods,
         most_players: MOST_PLAYERS,
         view_distance: VIEW_DISTANCE,
         note,

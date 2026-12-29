@@ -6,13 +6,14 @@ use std::sync::Arc;
 
 use tokio::io::AsyncRead;
 
-use crate::bytes::{Malformed, Place, Put, Take};
-use crate::chunk::State;
+use crate::bytes::{Malformed, Put, Take};
 use crate::entry::{Guest, read_view};
-use crate::frame::{Frames, Incoming, frame, packet};
+use crate::frame::{Incoming, frame, packet};
+use crate::hands::Eating;
 use crate::outbox::Outbox;
-use crate::players::{Moment, Player, Spot, put_spot};
+use crate::players::{Moment, Player};
 use crate::server::Shared;
+use crate::show::{self, OWN_ID};
 use crate::view::View;
 
 /// Ticks from one sign of life to the next, and until one is given up on.
@@ -24,18 +25,12 @@ const PACKETS: u32 = 2000;
 /// owed.
 const LINE: u32 = 20;
 const TALKATIVE: u32 = 200;
-/// How far away a block may be that a player reaches, with some to spare for a
-/// slow connection.
-const REACH: f64 = 7.0;
 /// The edge of the world.
 const EDGE: f64 = 29_999_984.0;
-/// The first of the nine slots in the hand, among all slots.
-const HANDS: i16 = 36;
-const OTHER_HAND: usize = 9;
 
 /// Why somebody has to go.
 #[derive(Debug)]
-enum Leaving {
+pub(crate) enum Leaving {
     /// They went by themselves.
     Gone(io::Error),
     /// The server sends them home.
@@ -48,24 +43,22 @@ impl From<Malformed> for Leaving {
     }
 }
 
-struct Session<'a> {
-    shared: &'a Shared,
-    player: Arc<Player>,
+pub(crate) struct Session<'a> {
+    pub(crate) shared: &'a Shared,
+    pub(crate) player: Arc<Player>,
     view: View,
     /// The players that the game knows of.
     seen: HashSet<i32>,
-    tick: u64,
+    pub(crate) tick: u64,
     /// The tick of the last sign of life that was asked for, until it comes.
     asked: Option<u64>,
     /// Packets that came in this second.
     packets: u32,
     owed: u32,
-    /// Whether the game knows where its player is. Until then what it says of
-    /// that is not true.
-    has_arrived: bool,
-    /// The items in the hand and in the other one.
-    items: [Option<State>; 10],
-    held: usize,
+    /// What the player is eating.
+    pub(crate) eating: Option<Eating>,
+    /// The tick when they last walked over a block.
+    walked: u64,
 }
 
 /// Plays, until the player leaves or has to.
@@ -91,7 +84,8 @@ pub(crate) async fn play<R: AsyncRead + Unpin>(
     shared
         .players
         .tell_all(&shared.say(&format!("{} joined the game", player.name)));
-    player.outbox.send(arrive(&shared.spawn, shared));
+    player.outbox.send(show::arrive(&shared.spawn, 0, numbers));
+    shared.mods.joined(&player, shared.settings.note);
 
     let mut session = Session {
         shared,
@@ -102,14 +96,13 @@ pub(crate) async fn play<R: AsyncRead + Unpin>(
         asked: None,
         packets: 0,
         owed: 0,
-        has_arrived: false,
-        items: [None; 10],
-        held: 0,
+        eating: None,
+        walked: 0,
     };
     let leaving = loop {
         let done = tokio::select! {
             packet = from.next() => match packet {
-                Ok(packet) => session.hear(&packet),
+                Ok(packet) => session.hear(&packet).await,
                 Err(error) => Err(Leaving::Gone(error)),
             },
             changed = moments.changed() => {
@@ -117,7 +110,7 @@ pub(crate) async fn play<R: AsyncRead + Unpin>(
                     break Leaving::Sent("The server is closing");
                 }
                 let moment = Arc::clone(&moments.borrow_and_update());
-                session.live(&moment)
+                session.live(&moment).await
             }
             () = session.player.outbox.over() => {
                 Err(Leaving::Gone(io::ErrorKind::TimedOut.into()))
@@ -198,11 +191,11 @@ fn welcome(outbox: &Outbox, shared: &Shared) {
     outbox.send(frame(&spawn));
 
     let mut time = packet(to_player.set_time);
-    time.long(0);
+    time.long(shared.world.now().cast_signed());
     time.count(1);
     time.var(shared.clock);
-    // Noon, and going on from there.
-    time.var(6000);
+    // From there on it goes by itself.
+    time.var(shared.world.time_of_day());
     time.float(0.0);
     time.float(1.0);
     outbox.send(frame(&time));
@@ -211,24 +204,21 @@ fn welcome(outbox: &Outbox, shared: &Shared) {
     event.byte(COLUMNS_COME);
     event.float(0.0);
     outbox.send(frame(&event));
-}
 
-/// What a game calls its own player.
-const OWN_ID: i32 = 0;
-
-/// Puts the player somewhere.
-fn arrive(spot: &Spot, shared: &Shared) -> Frames {
-    let mut packet = packet(shared.catalog.numbers.play_to.player_position);
-    packet.var(OWN_ID);
-    put_spot(&mut packet, spot);
-    // All of it as it is, and none added to where they were.
-    packet.int(0);
-    frame(&packet)
+    let commands = &shared.mods.commands;
+    if let Some(text) = shared
+        .catalog
+        .known("command_argument_type", "brigadier:string")
+        .filter(|_| !commands.is_empty())
+    {
+        let names = commands.iter().map(|command| command.name.as_str());
+        outbox.send(show::commands(names, text, &shared.catalog.numbers));
+    }
 }
 
 impl Session<'_> {
     /// Does what has to be done every tick.
-    fn live(&mut self, moment: &Moment) -> Result<(), Leaving> {
+    async fn live(&mut self, moment: &Moment) -> Result<(), Leaving> {
         self.tick += 1;
         self.owed = self.owed.saturating_sub(1);
         if self.tick.is_multiple_of(20) {
@@ -245,6 +235,7 @@ impl Session<'_> {
         }
         self.view.follow(&self.player, self.shared);
         self.look_around(moment);
+        self.eat().await;
         Ok(())
     }
 
@@ -284,7 +275,7 @@ impl Session<'_> {
     }
 
     /// Does what a packet from the game says.
-    fn hear(&mut self, packet: &[u8]) -> Result<(), Leaving> {
+    async fn hear(&mut self, packet: &[u8]) -> Result<(), Leaving> {
         self.packets += 1;
         if self.packets > PACKETS {
             return Err(Leaving::Sent("Your game sends too much"));
@@ -299,7 +290,7 @@ impl Session<'_> {
         } else if id == from_player.move_player_rot {
             self.go(&mut packet, false, true)?;
         } else if id == from_player.accept_teleportation {
-            self.has_arrived = true;
+            self.player.arrived(packet.var()?);
         } else if id == from_player.keep_alive {
             let answer = packet.long()?.cast_unsigned();
             self.asked = self.asked.filter(|asked| *asked != answer);
@@ -308,20 +299,28 @@ impl Session<'_> {
         } else if id == from_player.client_information {
             self.view.look(read_view(&mut packet)?, self.shared);
         } else if id == from_player.player_action {
-            self.dig(&mut packet)?;
+            self.act(&mut packet).await?;
         } else if id == from_player.use_item_on {
-            self.build(&mut packet)?;
+            self.use_on(&mut packet).await?;
+        } else if id == from_player.use_item {
+            self.use_item(&mut packet).await?;
+        } else if id == from_player.player_input {
+            const SNEAKS: u8 = 32;
+            self.player.sneak(packet.byte()? & SNEAKS != 0);
+        } else if id == from_player.chat_command {
+            // As long as Java lets any text be.
+            self.command(packet.string(32_767)?).await?;
         } else if id == from_player.set_carried_item {
-            let slot = usize::try_from(packet.short()?).map_err(|_| Malformed)?;
-            self.held = Some(slot).filter(|slot| *slot < 9).ok_or(Malformed)?;
+            self.player.items().hold(packet.short()?)?;
+            self.eating = None;
         } else if id == from_player.set_creative_mode_slot {
-            self.take_item(&mut packet)?;
+            self.player.items().hear(&mut packet)?;
         } else if id == from_player.swing {
             const OTHER: u8 = 3;
             self.player
                 .swing(if packet.var()? == 0 { 0 } else { OTHER });
         } else if id == from_player.chat {
-            self.talk(packet.string(256)?)?;
+            self.talk(packet.string(256)?).await?;
         }
         Ok(())
     }
@@ -339,13 +338,33 @@ impl Session<'_> {
             (spot.yaw, spot.pitch) = (packet.float()?, packet.float()?);
         }
         spot.is_on_ground = packet.byte()? & 1 != 0;
-        if self.has_arrived {
-            self.player.go(spot);
+        if self.player.go(spot) && moves && spot.is_on_ground {
+            self.walk();
         }
         Ok(())
     }
 
-    fn talk(&mut self, text: &str) -> Result<(), Leaving> {
+    /// Tells the mod whose block the player walks over, at most once in a tick.
+    fn walk(&mut self) {
+        let shared = self.shared;
+        if shared.mods.is_empty() || self.walked == self.tick {
+            return;
+        }
+        self.walked = self.tick;
+        let mut below = self.player.spot();
+        // Just inside of what they stand on.
+        below.y -= 1.0e-5;
+        let place = below.place();
+        if let Some(state) = shared.world.get_seen(place) {
+            let block = shared.catalog.states.block(state);
+            let note = shared.settings.note;
+            shared.mods.stepped_on(block, place, &self.player, note);
+        }
+    }
+
+    /// Counts what a player says, and refuses it when that is too much or could
+    /// pass for something else.
+    fn weigh(&mut self, text: &str) -> Result<(), Leaving> {
         self.owed += LINE;
         if self.owed > TALKATIVE {
             return Err(Leaving::Sent("You wrote too much at once"));
@@ -353,105 +372,35 @@ impl Session<'_> {
         if text.contains(|letter: char| letter.is_control() || letter == '§') {
             return Err(Malformed.into());
         }
+        Ok(())
+    }
+
+    async fn talk(&mut self, text: &str) -> Result<(), Leaving> {
+        self.weigh(text)?;
+        let Some(text) = self.shared.mods.hear(text, &self.player).await else {
+            return Ok(());
+        };
         let line = format!("<{}> {text}", self.player.name);
         self.shared.players.tell_all(&self.shared.say(&line));
         Ok(())
     }
 
-    /// Remembers what a player took from the list of all items.
-    fn take_item(&mut self, packet: &mut Take<'_>) -> Result<(), Malformed> {
-        let slot = packet.short()? - HANDS;
-        let count = packet.var()?;
-        let item = if count > 0 {
-            self.shared.catalog.placed_by(packet.var()?)
-        } else {
-            None
+    /// Does what the player wrote after a slash.
+    async fn command(&mut self, line: &str) -> Result<(), Leaving> {
+        self.weigh(line)?;
+        let (name, words) = line.split_once(' ').unwrap_or((line, ""));
+        let mods = &self.shared.mods;
+        let refusal = match mods.commands.iter().find(|command| command.name == name) {
+            None => "There is no such command",
+            Some(command) if command.is_for_operators => {
+                "Only operators may use this command, and this server has none yet"
+            }
+            Some(command) => {
+                mods.command(command, words, &self.player).await;
+                return Ok(());
+            }
         };
-        // Slots that hold no hand's items do not matter yet.
-        if let Some(kept) = usize::try_from(slot)
-            .ok()
-            .and_then(|slot| self.items.get_mut(slot))
-        {
-            *kept = item;
-        }
+        self.player.outbox.send(self.shared.say(refusal));
         Ok(())
-    }
-
-    fn dig(&mut self, packet: &mut Take<'_>) -> Result<(), Malformed> {
-        /// What a game says when a player begins with a block, which is all
-        /// that it takes here, gives up on it and is done with it.
-        const BEGINS: i32 = 0;
-        const DIGS: std::ops::RangeInclusive<i32> = 0..=2;
-        let action = packet.var()?;
-        let place = packet.place()?;
-        packet.byte()?;
-        let number = packet.var()?;
-        if DIGS.contains(&action) {
-            let is_done = action == BEGINS
-                && self.reaches(place)
-                && self.shared.world.change(place, |_| Some(0));
-            self.answer(number, (!is_done).then_some(place));
-        }
-        Ok(())
-    }
-
-    fn build(&mut self, packet: &mut Take<'_>) -> Result<(), Malformed> {
-        let is_other_hand = packet.var()? != 0;
-        let against = packet.place()?;
-        let side = packet.var()?;
-        for _ in 0..3 {
-            packet.float()?;
-        }
-        packet.flag()?;
-        packet.flag()?;
-        let number = packet.var()?;
-        let Place { x, y, z } = against;
-        let place = match side {
-            0 => Place { x, y: y - 1, z },
-            1 => Place { x, y: y + 1, z },
-            2 => Place { x, y, z: z - 1 },
-            3 => Place { x, y, z: z + 1 },
-            4 => Place { x: x - 1, y, z },
-            5 => Place { x: x + 1, y, z },
-            _ => return Err(Malformed),
-        };
-        let held = if is_other_hand { OTHER_HAND } else { self.held };
-        let is_done = self.items[held].is_some_and(|block| {
-            let catalog = &self.shared.catalog;
-            let is_free = |state| state == 0 || catalog.states.is_fluid(state);
-            // Only what the player sees is there to build on.
-            self.reaches(against)
-                && self.shared.world.get(against).is_some_and(|it| it != 0)
-                && self
-                    .shared
-                    .world
-                    .change(place, |old| is_free(old).then_some(block))
-        });
-        self.answer(number, (!is_done).then_some(place));
-        Ok(())
-    }
-
-    fn reaches(&self, place: Place) -> bool {
-        const EYES: f64 = 1.62;
-        let spot = self.player.spot();
-        let far = |from: f64, to: i32| from - (f64::from(to) + 0.5);
-        let (x, y, z) = (
-            far(spot.x, place.x),
-            far(spot.y + EYES, place.y),
-            far(spot.z, place.z),
-        );
-        x * x + y * y + z * z <= REACH * REACH
-    }
-
-    /// Tells the game that the server is done with what it did, and what is
-    /// there really when that came to nothing.
-    fn answer(&self, number: i32, undone: Option<Place>) {
-        let world = &self.shared.world;
-        if let Some((place, state)) = undone.and_then(|place| Some((place, world.get(place)?))) {
-            self.player.outbox.send(world.tell_block(place, state));
-        }
-        let mut packet = packet(self.shared.catalog.numbers.play_to.block_changed_ack);
-        packet.var(number);
-        self.player.outbox.send(frame(&packet));
     }
 }

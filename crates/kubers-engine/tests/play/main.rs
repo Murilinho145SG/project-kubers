@@ -4,6 +4,7 @@
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 mod game;
+mod mods;
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
@@ -18,13 +19,14 @@ fn open(most_players: usize) -> Engine {
 
 fn open_world(world: &Path, most_players: usize) -> Engine {
     let folder = tempfile::tempdir().unwrap();
-    let catalog = Catalog::read(&game::sources(folder.path(), "26.1.2")).unwrap();
+    let catalog = Catalog::read(&game::sources(folder.path(), "26.1.2"), &[]).unwrap();
     let settings = Settings {
         name: "Test".to_owned(),
         address: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
         world: world.to_owned(),
         most_players,
         view_distance: 4,
+        mods: Vec::new(),
         note: |_| {},
     };
     Engine::open(catalog, settings).unwrap()
@@ -43,7 +45,7 @@ fn the_list_of_servers_shows_it() {
 #[test]
 fn only_its_own_version_is_taken() {
     let folder = tempfile::tempdir().unwrap();
-    let error = Catalog::read(&game::sources(folder.path(), "1.21")).unwrap_err();
+    let error = Catalog::read(&game::sources(folder.path(), "1.21"), &[]).unwrap_err();
     assert!(error.to_string().contains("not 1.21"), "{error}");
 }
 
@@ -83,9 +85,7 @@ fn players_get_the_world_and_see_each_other() {
     ana.wait("add_entity");
 
     ben.chat("hello");
-    ana.wait_for("system_chat", |packet| {
-        String::from_utf8_lossy(packet).contains("<Ben> hello")
-    });
+    ana.hear("<Ben> hello");
     drop(ben);
     ana.wait("player_info_remove");
     engine.close().unwrap();
@@ -150,9 +150,7 @@ fn nonsense_ends_only_the_game_that_sent_it() {
     Game::shout(engine.address(), &[0xff; 64]);
     std::thread::sleep(Duration::from_millis(100));
     ana.chat("still here");
-    ana.wait_for("system_chat", |packet| {
-        String::from_utf8_lossy(packet).contains("still here")
-    });
+    ana.hear("still here");
     assert_eq!(engine.players(), ["Ana"]);
     engine.close().unwrap();
 }
