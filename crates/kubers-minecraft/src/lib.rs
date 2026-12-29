@@ -17,7 +17,7 @@ use serde::Deserialize;
 use thiserror::Error;
 
 pub use command::{Player, Start};
-pub use server::ServerStart;
+pub use server::{GameData, ServerStart};
 pub use skin::Skin;
 
 use crate::version::{File, Listed, Manifest, Version};
@@ -44,6 +44,9 @@ pub enum MinecraftError {
     /// Mojang has no server for this version, or one that kubers cannot start.
     #[error("kubers cannot run a server of Minecraft {0}")]
     NoServer(String),
+    /// The game did not say what kubers asked it.
+    #[error("Minecraft {0} does not say what is in it")]
+    NoReports(String),
     /// Mojang has no Java for this computer.
     #[error("Mojang has no {0} for this computer")]
     NoJava(String),

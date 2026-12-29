@@ -1,0 +1,87 @@
+//! A Minecraft server made of Rust alone. No Java runs in it.
+//!
+//! It works on all cores: each player has a task of their own, each column of
+//! the world its own lock, and what many are told is put together once.
+//!
+//! It knows how the game talks, but has nothing of the game in it. The numbers
+//! and names come from what the player's own copy says of itself, in a
+//! [`Catalog`].
+
+mod bytes;
+mod catalog;
+mod chunk;
+mod entry;
+mod frame;
+mod nbt;
+mod numbers;
+mod outbox;
+mod players;
+mod region;
+mod server;
+mod session;
+mod states;
+mod store;
+mod tags;
+mod view;
+mod world;
+
+use std::io;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use thiserror::Error;
+
+pub use catalog::{Catalog, CatalogError, Sources};
+pub use server::Engine;
+pub use store::StoreError;
+
+/// What the owner of a server decides.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    /// What players see it called.
+    pub name: String,
+    /// Where players come in.
+    pub address: SocketAddr,
+    /// The folder of the world, which need not be there yet.
+    pub world: PathBuf,
+    /// How many may play at once.
+    pub most_players: usize,
+    /// How many columns far they see at most, of 16 blocks each.
+    pub view_distance: i32,
+    /// Tells the owner what goes wrong while the server runs.
+    pub note: fn(&str),
+}
+
+/// How much a server has to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Load {
+    /// How many play.
+    pub players: usize,
+    /// How many columns of the world are in memory.
+    pub columns: usize,
+    /// By how much the latest tick was late. Players notice from about 50 ms on.
+    pub slowest_tick: Duration,
+}
+
+/// The server could not be opened.
+#[derive(Debug, Error)]
+pub enum EngineError {
+    /// The game's data lacks something.
+    #[error(transparent)]
+    Catalog(#[from] CatalogError),
+    /// The world cannot be opened.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    /// The system gives no threads.
+    #[error("cannot start threads: {0}")]
+    Threads(io::Error),
+    /// Players cannot be let in there.
+    #[error("cannot listen on {address}: {source}")]
+    Listen {
+        /// Where players were to come in.
+        address: SocketAddr,
+        /// What went wrong.
+        source: io::Error,
+    },
+}

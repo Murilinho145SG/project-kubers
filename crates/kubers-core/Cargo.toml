@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 kubers-version.workspace = true
+md-5.workspace = true
 
 [lints]
 workspace = true

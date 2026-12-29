@@ -5,6 +5,7 @@ use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use kubers_files::write_whole;
 use kubers_net::Progress;
@@ -53,6 +54,62 @@ impl Minecraft {
             .fetch(vec![download(server, jar.clone())], progress)?;
         let class_path = unpack(&jar, &folder)?.ok_or_else(missing)?;
         Ok(ServerStart { java, class_path })
+    }
+}
+
+/// What a version of the game says of itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameData {
+    /// The folder of reports with the numbers of its packets, blocks and items.
+    pub reports: PathBuf,
+    /// The jar with the server's own code and data.
+    pub jar: PathBuf,
+}
+
+impl Minecraft {
+    /// Has a version of the game write down what it knows of itself, which takes
+    /// some seconds and is done only once.
+    ///
+    /// # Errors
+    ///
+    /// Fails like [`Minecraft::prepare_server`], and when the game writes
+    /// nothing.
+    pub fn prepare_data(
+        &self,
+        id: &str,
+        progress: &Progress,
+        step: impl Fn(Step),
+    ) -> Result<GameData, MinecraftError> {
+        let start = self.prepare_server(id, progress, step)?;
+        let folder = inside(&self.folder.join("servers"), id)?;
+        let reports = folder.join("reports");
+        if !reports.exists() {
+            // Under another name until it is whole.
+            let unfinished = folder.join("reports.new");
+            if unfinished.exists() {
+                fs::remove_dir_all(&unfinished).map_err(MinecraftError::file(&unfinished))?;
+            }
+            fs::create_dir_all(&unfinished).map_err(MinecraftError::file(&unfinished))?;
+            let class_path = std::env::join_paths(&start.class_path).unwrap_or_default();
+            let done = Command::new(&start.java)
+                .arg("-cp")
+                .arg(class_path)
+                .args(["net.minecraft.data.Main", "--reports", "--output", "."])
+                .current_dir(&unfinished)
+                .stdin(Stdio::null())
+                .output()
+                .map_err(MinecraftError::file(&start.java))?;
+            let written = unfinished.join("reports");
+            if !done.status.success() || !written.exists() {
+                return Err(MinecraftError::NoReports(id.to_owned()));
+            }
+            fs::rename(&written, &reports).map_err(MinecraftError::file(&reports))?;
+            fs::remove_dir_all(&unfinished).map_err(MinecraftError::file(&unfinished))?;
+        }
+        // The first one listed is the game's own.
+        let jar = start.class_path.into_iter().next();
+        let jar = jar.ok_or_else(|| MinecraftError::NoServer(id.to_owned()))?;
+        Ok(GameData { reports, jar })
     }
 }
 

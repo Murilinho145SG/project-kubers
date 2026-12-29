@@ -357,6 +357,13 @@ settings in `server.properties`.
 Minecraft's servers ask Mojang who players are, so accounts without Microsoft are turned
 away. `online-mode=false` lets them in, and with them anyone under any name.
 
+With `--engine rust` a new server runs in kubers' own engine, which is all in Rust. It is at its
+beginning: players walk, build and talk on Minecraft 26.1.2, without creatures or mods. It does not
+ask Mojang who players are, so it lets in only those on the same computer until you change the
+address in `kubers.json`. A new world is flat. For one with terrain, copy the `world` folder of a
+server that ran without mods; it can go back there too. The world is saved every half a minute and
+when the server closes.
+
 ## Roadmap
 
 - [x] Check mods before the game opens
@@ -364,7 +371,7 @@ away. `online-mode=false` lets them in, and with them anyone under any name.
 - [ ] Load faster: *works with NeoForge, more to come*
 - [ ] Fabric layer: *works, dedicated servers are new*
 - [ ] NeoForge layer: *works, dedicated servers are new*
-- [ ] Servers: *`kubers server` runs them; joining from the launcher to come*
+- [ ] Servers: *`kubers server` runs them; an engine in Rust has begun; joining from the launcher to come*
 - [ ] Both kinds in one game: *works on Minecraft 26.1.2*
 - [ ] **Mods of kubers' own**: *work on Minecraft 26.1.2, still young*
 - [ ] kubers' own launcher: *works with offline accounts and modpacks; Microsoft accounts to come*

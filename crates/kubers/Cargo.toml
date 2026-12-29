@@ -21,6 +21,7 @@ kubers-boost.workspace = true
 kubers-bridge.workspace = true
 kubers-core.workspace = true
 kubers-crash.workspace = true
+kubers-engine.workspace = true
 kubers-fabric.workspace = true
 kubers-files.workspace = true
 kubers-instance.workspace = true

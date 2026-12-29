@@ -1,0 +1,95 @@
+//! The numbers of the packets. How each is laid out is known only for one
+//! version, so the engine is for that one.
+
+use std::collections::HashMap;
+
+use serde::Deserialize;
+
+use crate::catalog::CatalogError;
+
+/// What the game's report says of a packet.
+#[derive(Debug, Deserialize)]
+pub(crate) struct Packet {
+    protocol_id: i32,
+}
+
+/// The packets by the part of the talk they belong to, by who gets them, and by
+/// name.
+pub(crate) type Report = HashMap<String, HashMap<String, HashMap<String, Packet>>>;
+
+macro_rules! numbers {
+    ($($part:ident $way:ident { $($name:ident)* })*) => {
+        /// The numbers of the packets that the engine knows. Those that players
+        /// get are in `to_player`, those that they send in `from_player`.
+        #[derive(Debug)]
+        pub(crate) struct Numbers {
+            $(pub(crate) $part: $part,)*
+        }
+
+        $(
+            #[derive(Debug)]
+            #[allow(
+                non_camel_case_types,
+                clippy::struct_field_names,
+                reason = "each is named as its field is, and its fields as the game names packets"
+            )]
+            pub(crate) struct $part {
+                $(pub(crate) $name: i32,)*
+            }
+        )*
+
+        impl Numbers {
+            pub(crate) fn read(report: &Report) -> Result<Self, CatalogError> {
+                Ok(Self {
+                    $($part: $part {
+                        $($name: number(report, stringify!($part), stringify!($way), stringify!($name))?,)*
+                    },)*
+                })
+            }
+        }
+    };
+}
+
+numbers! {
+    login_to clientbound {
+        login_disconnect login_finished login_compression
+    }
+    login_from serverbound {
+        hello login_acknowledged
+    }
+    configuration_to clientbound {
+        custom_payload disconnect finish_configuration registry_data select_known_packs
+        update_enabled_features update_tags
+    }
+    configuration_from serverbound {
+        client_information finish_configuration select_known_packs
+    }
+    play_to clientbound {
+        add_entity animate block_changed_ack block_update chunk_batch_finished chunk_batch_start
+        disconnect entity_position_sync forget_level_chunk game_event keep_alive
+        level_chunk_with_light login move_entity_pos_rot player_abilities player_info_remove
+        player_info_update player_position remove_entities rotate_head set_chunk_cache_center
+        set_default_spawn_position set_time system_chat
+    }
+    play_from serverbound {
+        accept_teleportation chat chunk_batch_received client_information keep_alive move_player_pos
+        move_player_pos_rot move_player_rot player_action set_carried_item
+        set_creative_mode_slot swing use_item_on
+    }
+}
+
+impl Numbers {
+    /// The version that the engine knows the packets of.
+    pub(crate) const VERSION: &str = "26.1.2";
+}
+
+fn number(report: &Report, part: &str, way: &str, name: &str) -> Result<i32, CatalogError> {
+    let part = part.split('_').next().unwrap_or(part);
+    let packet = report
+        .get(part)
+        .and_then(|ways| ways.get(way))
+        .and_then(|packets| packets.get(&format!("minecraft:{name}")));
+    packet
+        .map(|packet| packet.protocol_id)
+        .ok_or_else(|| CatalogError::Missing(format!("the packet {name}")))
+}

@@ -8,7 +8,7 @@ mod door;
 mod mods;
 mod properties;
 
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -68,6 +68,17 @@ impl ServerError {
     }
 }
 
+/// What runs the world of a server.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Engine {
+    /// Minecraft's own server, which mods in Java need.
+    #[default]
+    Java,
+    /// kubers' own, which has no Java in it.
+    Rust,
+}
+
 /// What the owner of a server decides.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
@@ -75,6 +86,9 @@ pub struct Settings {
     pub name: String,
     /// Its version of Minecraft.
     pub minecraft: String,
+    /// What runs its world.
+    #[serde(default)]
+    pub engine: Engine,
     /// The memory that the game may use, in megabytes.
     #[serde(default = "default_memory")]
     pub memory: u32,
@@ -106,7 +120,7 @@ impl Server {
     /// # Errors
     ///
     /// Fails when there is one already, or the folder cannot be written to.
-    pub fn create(folder: &Path, minecraft: &str) -> Result<Self, ServerError> {
+    pub fn create(folder: &Path, minecraft: &str, engine: Engine) -> Result<Self, ServerError> {
         let file = folder.join(SETTINGS);
         if file.exists() {
             return Err(ServerError::Taken(folder.to_owned()));
@@ -118,8 +132,16 @@ impl Server {
         let settings = Settings {
             name: name.into_owned(),
             minecraft: minecraft.to_owned(),
+            engine,
             memory: default_memory(),
-            address: default_address(),
+            address: match engine {
+                Engine::Java => default_address(),
+                // Nobody asks Mojang who players are there, so the owner has to
+                // open it to others knowingly.
+                Engine::Rust => {
+                    SocketAddr::new(Ipv4Addr::LOCALHOST.into(), default_address().port())
+                }
+            },
         };
         let malformed = |source| ServerError::Settings {
             path: file.clone(),
@@ -159,6 +181,12 @@ impl Server {
     #[must_use]
     pub fn mods(&self) -> PathBuf {
         self.folder.join(MODS)
+    }
+
+    /// The folder of its world, which is where the game's own server has it.
+    #[must_use]
+    pub fn world(&self) -> PathBuf {
+        self.folder.join("world")
     }
 
     /// Whether the owner agreed to Mojang's terms, without which the game does

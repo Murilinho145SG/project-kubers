@@ -1,0 +1,281 @@
+//! The trees of named values that the game keeps its files in.
+//!
+//! Whatever the engine has no use for is kept byte for byte, so that a file
+//! which is written back loses nothing.
+
+use crate::bytes::{Malformed, Put, Take};
+
+const END: u8 = 0;
+const BYTE: u8 = 1;
+const INT: u8 = 3;
+const STRING: u8 = 8;
+const LIST: u8 = 9;
+const COMPOUND: u8 = 10;
+const INTS: u8 = 11;
+const LONGS: u8 = 12;
+/// How deep trees may go, which is the game's own limit.
+const DEEPEST: usize = 512;
+
+/// One value.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Tag {
+    /// A number, text or a row of numbers, by its kind and as it is written.
+    Leaf(u8, Box<[u8]>),
+    /// Values of one kind.
+    List(u8, Vec<Tag>),
+    Compound(Compound),
+}
+
+/// Values by their names, in the order of the file.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Compound(Vec<(Box<[u8]>, Tag)>);
+
+impl Tag {
+    pub(crate) fn byte(value: u8) -> Self {
+        Self::Leaf(BYTE, [value].into())
+    }
+
+    pub(crate) fn int(value: i32) -> Self {
+        Self::Leaf(INT, value.to_be_bytes().into())
+    }
+
+    /// Text without anything that Java writes in its own way, as names are.
+    pub(crate) fn name(text: &str) -> Self {
+        let length = u16::try_from(text.len()).unwrap_or(u16::MAX);
+        let mut bytes = length.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&text.as_bytes()[..length.into()]);
+        Self::Leaf(STRING, bytes.into())
+    }
+
+    pub(crate) fn longs(values: &[i64]) -> Self {
+        let mut bytes = Vec::with_capacity(4 + values.len() * 8);
+        bytes.int(i32::try_from(values.len()).unwrap_or(i32::MAX));
+        for &value in values {
+            bytes.long(value);
+        }
+        Self::Leaf(LONGS, bytes.into())
+    }
+
+    pub(crate) fn names(names: &[&str]) -> Self {
+        Self::List(STRING, names.iter().map(|name| Self::name(name)).collect())
+    }
+
+    pub(crate) fn compounds(values: Vec<Compound>) -> Self {
+        Self::List(COMPOUND, values.into_iter().map(Self::Compound).collect())
+    }
+
+    pub(crate) fn as_int(&self) -> Option<i32> {
+        match self {
+            Self::Leaf(INT, bytes) => Some(i32::from_be_bytes(bytes.as_ref().try_into().ok()?)),
+            // The game writes some whole numbers as small as they fit.
+            Self::Leaf(BYTE, bytes) => bytes.first().map(|&byte| byte.cast_signed().into()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn as_text(&self) -> Option<&str> {
+        match self {
+            Self::Leaf(STRING, bytes) => str::from_utf8(bytes.get(2..)?).ok(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn as_ints(&self) -> Option<Vec<i32>> {
+        let Self::Leaf(INTS, bytes) = self else {
+            return None;
+        };
+        let (values, _) = bytes.get(4..)?.as_chunks();
+        Some(values.iter().copied().map(i32::from_be_bytes).collect())
+    }
+
+    pub(crate) fn as_longs(&self) -> Option<Vec<i64>> {
+        let Self::Leaf(LONGS, bytes) = self else {
+            return None;
+        };
+        let (values, _) = bytes.get(4..)?.as_chunks();
+        Some(values.iter().copied().map(i64::from_be_bytes).collect())
+    }
+
+    pub(crate) fn as_compound(&self) -> Option<&Compound> {
+        match self {
+            Self::Compound(compound) => Some(compound),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn as_list(&self) -> Option<&[Self]> {
+        match self {
+            Self::List(_, values) => Some(values),
+            _ => None,
+        }
+    }
+
+    fn kind(&self) -> u8 {
+        match self {
+            Self::Leaf(kind, _) => *kind,
+            Self::List(..) => LIST,
+            Self::Compound(_) => COMPOUND,
+        }
+    }
+
+    fn read(kind: u8, from: &mut Take<'_>, depth: usize) -> Result<Self, Malformed> {
+        if depth > DEEPEST {
+            return Err(Malformed);
+        }
+        let start = from.0;
+        let mut leaf = |length: usize| Ok(Self::Leaf(kind, from.raw(length)?.into()));
+        match kind {
+            BYTE => leaf(1),
+            2 => leaf(2),
+            INT | 5 => leaf(4),
+            4 | 6 => leaf(8),
+            7 => leaf(row(start, 1)?),
+            STRING => {
+                let (length, _) = start.split_first_chunk().ok_or(Malformed)?;
+                leaf(2 + usize::from(u16::from_be_bytes(*length)))
+            }
+            INTS => leaf(row(start, 4)?),
+            LONGS => leaf(row(start, 8)?),
+            LIST => {
+                let kind = from.byte()?;
+                let count = from.int()?;
+                let mut values = Vec::new();
+                for _ in 0..count {
+                    values.push(Self::read(kind, from, depth + 1)?);
+                }
+                Ok(Self::List(kind, values))
+            }
+            COMPOUND => Compound::read(from, depth + 1).map(Self::Compound),
+            _ => Err(Malformed),
+        }
+    }
+
+    fn write(&self, to: &mut Vec<u8>) {
+        match self {
+            Self::Leaf(_, bytes) => to.raw(bytes),
+            Self::List(kind, values) => {
+                to.byte(*kind);
+                to.int(i32::try_from(values.len()).unwrap_or(i32::MAX));
+                for value in values {
+                    value.write(to);
+                }
+            }
+            Self::Compound(compound) => compound.write(to),
+        }
+    }
+}
+
+impl Compound {
+    /// Reads a whole file.
+    pub(crate) fn read_file(bytes: &[u8]) -> Result<Self, Malformed> {
+        let mut from = Take(bytes);
+        if from.byte()? != COMPOUND {
+            return Err(Malformed);
+        }
+        name(&mut from)?;
+        Self::read(&mut from, 0)
+    }
+
+    /// Writes a whole file.
+    pub(crate) fn write_file(&self) -> Vec<u8> {
+        // It has a name too, which is always empty.
+        let mut bytes = vec![COMPOUND, 0, 0];
+        self.write(&mut bytes);
+        bytes
+    }
+
+    pub(crate) fn get(&self, name: &str) -> Option<&Tag> {
+        let mut values = self.0.iter();
+        values
+            .find(|(a_name, _)| a_name.as_ref() == name.as_bytes())
+            .map(|(_, value)| value)
+    }
+
+    pub(crate) fn set(&mut self, name: &str, value: Tag) {
+        let mut values = self.0.iter_mut();
+        match values.find(|(a_name, _)| a_name.as_ref() == name.as_bytes()) {
+            Some((_, old)) => *old = value,
+            None => self.0.push((name.as_bytes().into(), value)),
+        }
+    }
+
+    pub(crate) fn remove(&mut self, name: &str) {
+        self.0
+            .retain(|(a_name, _)| a_name.as_ref() != name.as_bytes());
+    }
+
+    /// All names that are text, with their values.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&str, &Tag)> {
+        let values = self.0.iter();
+        values.filter_map(|(name, value)| Some((str::from_utf8(name).ok()?, value)))
+    }
+
+    fn read(from: &mut Take<'_>, depth: usize) -> Result<Self, Malformed> {
+        let mut values = Vec::new();
+        loop {
+            let kind = from.byte()?;
+            if kind == END {
+                return Ok(Self(values));
+            }
+            let name = name(from)?.into();
+            values.push((name, Tag::read(kind, from, depth)?));
+        }
+    }
+
+    fn write(&self, to: &mut Vec<u8>) {
+        for (name, value) in &self.0 {
+            to.byte(value.kind());
+            to.raw(&u16::try_from(name.len()).unwrap_or(u16::MAX).to_be_bytes());
+            to.raw(name);
+            value.write(to);
+        }
+        to.byte(END);
+    }
+}
+
+/// The length of what begins with how many of something there are.
+fn row(start: &[u8], size: usize) -> Result<usize, Malformed> {
+    let count = usize::try_from(Take(start).int()?).map_err(|_| Malformed)?;
+    count.checked_mul(size).ok_or(Malformed).map(|all| all + 4)
+}
+
+fn name<'a>(from: &mut Take<'a>) -> Result<&'a [u8], Malformed> {
+    let [high, low] = [from.byte()?, from.byte()?];
+    from.raw(u16::from_be_bytes([high, low]).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_nobody_asked_about_is_written_back_as_it_was() {
+        let mut file = vec![COMPOUND, 0, 0];
+        // A double, a list of texts, an empty list and rows of all kinds.
+        file.extend(b"\x06\0\x01d\x7f\xf8\0\0\0\0\0\x01");
+        file.extend(b"\x09\0\x01l\x08\0\0\0\x02\0\x01a\0\x02\xc0\x80");
+        file.extend(b"\x09\0\x01e\0\0\0\0\0");
+        file.extend(b"\x07\0\x01b\0\0\0\x02\x01\x02");
+        file.extend(b"\x0b\0\x01i\0\0\0\x01\xff\xff\xff\xfe");
+        file.extend(b"\x0a\0\x01c\x01\0\x01x\x05\0");
+        file.push(END);
+        let read = Compound::read_file(&file).unwrap();
+        assert_eq!(read.write_file(), file);
+        assert_eq!(read.get("i").unwrap().as_ints().unwrap(), [-2]);
+        let inner = read.get("c").unwrap().as_compound().unwrap();
+        assert_eq!(inner.get("x").unwrap().as_int(), Some(5));
+    }
+
+    #[test]
+    fn broken_files_are_refused() {
+        // Lists in lists without end, and rows longer than the file.
+        let mut deep = vec![COMPOUND, 0, 0, LIST, 0, 0];
+        deep.extend([LIST, 0, 0, 0, 1].repeat(100_000));
+        assert!(Compound::read_file(&deep).is_err());
+        let long = b"\x0a\0\0\x0c\0\0\x7f\xff\xff\xff";
+        assert!(Compound::read_file(long).is_err());
+        let endless = b"\x0a\0\0\x09\0\0\0\x7f\xff\xff\xff";
+        assert!(Compound::read_file(endless).is_err());
+        assert!(Compound::read_file(&[]).is_err());
+    }
+}

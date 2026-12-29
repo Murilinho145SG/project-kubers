@@ -42,6 +42,7 @@ sys-locale = "0.3"
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 thiserror = "2"
+tokio = { version = "1", default-features = false, features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 toml = "1"
 ureq = "3"
 wasmi = { version = "2", default-features = false, features = ["auto-dispatch", "std", "validate"] }
@@ -53,6 +54,7 @@ kubers-boost = { path = "crates/kubers-boost" }
 kubers-bridge = { path = "crates/kubers-bridge" }
 kubers-core = { path = "crates/kubers-core" }
 kubers-crash = { path = "crates/kubers-crash" }
+kubers-engine = { path = "crates/kubers-engine" }
 kubers-fabric = { path = "crates/kubers-fabric" }
 kubers-files = { path = "crates/kubers-files" }
 kubers-instance = { path = "crates/kubers-instance" }

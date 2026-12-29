@@ -85,7 +85,7 @@ fn a_crash_report_is_explained_whatever_the_exit_code() {
 #[test]
 fn a_crash_of_a_server_is_explained_as_one() {
     let folder = TempDir::new().unwrap();
-    kubers_server::Server::create(folder.path(), "26.1.2").unwrap();
+    kubers_server::Server::create(folder.path(), "26.1.2", kubers_server::Engine::Java).unwrap();
     let reports = folder.path().join("crash-reports");
     fs::create_dir(&reports).unwrap();
     let report = "Description: x\n\njava.lang.RuntimeException: Could not execute entrypoint stage \

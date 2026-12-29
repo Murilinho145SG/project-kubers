@@ -1,6 +1,7 @@
 //! The `kubers` command: wires the feature crates together.
 
 mod arguments;
+mod engine;
 mod game;
 mod launcher;
 mod mods;

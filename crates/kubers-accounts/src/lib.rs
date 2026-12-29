@@ -3,8 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+pub use kubers_core::is_player_name as is_name;
+use kubers_core::offline_uuid;
 use kubers_files::write_whole;
-use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -60,22 +61,12 @@ impl Account {
         if !is_name(name) {
             return Err(AccountError::Name);
         }
-        let mut uuid: [u8; 16] = Md5::digest(format!("OfflinePlayer:{name}")).into();
-        uuid[6] = uuid[6] & 0x0f | 0x30;
-        uuid[8] = uuid[8] & 0x3f | 0x80;
         Ok(Self {
             name: name.to_owned(),
-            uuid: format!("{:032x}", u128::from_be_bytes(uuid)),
+            uuid: format!("{:032x}", offline_uuid(name)),
             kind: Kind::Offline,
         })
     }
-}
-
-/// Whether the game takes a name for a player.
-#[must_use]
-pub fn is_name(name: &str) -> bool {
-    let is_right = |letter: char| letter.is_ascii_alphanumeric() || letter == '_';
-    (3..=16).contains(&name.len()) && name.chars().all(is_right)
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]

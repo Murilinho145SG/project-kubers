@@ -45,7 +45,10 @@ finds the root cause and says what to do about it.
    Modrinth and CurseForge, playing). Next come Microsoft accounts.
 9. **Play together** (started: `kubers server` runs a dedicated server with mods of all three
    kinds, behind a door that tells kubers which ones). Next, the launcher joins a server with
-   the right mods. Later comes a second engine, all in Rust.
+   the right mods.
+10. **A server all in Rust** (started: a world where players walk, build and talk, kept in the
+   game's own files, on Minecraft 26.1.2). Next it runs kubers' own mods. Those of Java
+   need the classes of Minecraft's own server, and stay with it.
 
 Do not build for a later stage before its turn.
 
@@ -290,6 +293,16 @@ What dedicated servers teach:
   terms are asked for.
 - NeoForge passes over a plain client on the class path, but takes a plain server for its own
   changed one and says that it is missing. The `locator` claims it first.
+- `net.minecraft.data.Main --reports` writes the numbers of all packets, blocks and items in under a
+  second. The numbers of what is in `data/` are their places in the order of their names.
+- Since 26.1 the overworld is in `world/dimensions/minecraft/overworld/region`, and where players appear
+  is in `spawn` of `level.dat`. The game works out light and `Heightmaps` again when they are missing.
+- A game that has the same `minecraft:core` pack needs only the names of what is in it, and gets
+  the world in 28 registries and one packet of tags.
+- With 100 players walking close together, soon after opening, the game's own server took 3.1 cores and
+  1.1 GB, that in Rust 0.15 cores and 90 MB. Java was still warming up, and it does far more.
+- Simulated players have to wait for their place before they walk, and take the place that the server
+  puts them back to, or it passes over all that they do and the numbers mean nothing.
 - Fabric Loader takes out of each class what is marked with `@Environment` or
   `@EnvironmentInterface` for the other side, before Mixin. Without that a server ends in a
   `NoClassDefFoundError` for a class of the client, as with Farmer's Delight. Forgified Fabric's
@@ -337,6 +350,7 @@ change to a feature should land in its crate and nowhere else.
 | `kubers-boost`    | feature | Makes the game load faster, from inside the game.           |
 | `kubers-bridge`   | feature | Loads Fabric mods beside NeoForge's and connects the two.   |
 | `kubers-crash`    | feature | Works out from a crash report which mod is behind it.       |
+| `kubers-engine`   | feature | Runs a server's world without Java.                        |
 | `kubers-fabric`   | feature | Loads Fabric mods without Fabric Loader.                    |
 | `kubers-instance` | feature | Finds the game, loader and overrides of a launcher's instance. |
 | `kubers-jars`     | feature | Reads a mods folder: jars, bundled jars and their manifests. |
@@ -642,6 +656,27 @@ Mojang. The window has to say so.
 - A server whose mods cannot be loaded stays closed, or it would drop what is theirs from the world.
 - It has neither `kubers-boost` nor `kubers-screen`.
 
+`kubers-engine` is the server without Java, which `kubers server --engine rust` runs:
+
+- It is for one version, `Numbers::VERSION`, for how packets are laid out is written in its code.
+  Numbers and names are not: they come from the reports that the player's own copy of the game
+  writes about itself (`prepare_data`), once, which takes the only Java there is.
+- Nothing waits for all players. Each has a task of their own, each column of the world a lock of
+  its own, and no lock is held while something is sent.
+- What many are told is put together once and shared (`Frames`). A tick only notes where everyone
+  is (`Moment`). What of it a player sees is worked out in that player's task.
+- An `Outbox` never waits: one who reads too slowly is let go.
+- Whatever a game sends may be a lie. Numbers have to be finite, places within reach, and what
+  makes no sense ends that one connection.
+- The world is in the game's own files, so either engine opens what the other left. What the engine has
+  no use for in a column goes back as it was (`nbt.rs`), all but what was in chests that are gone.
+- A column that cannot be read, as one with blocks of mods, is shown empty and never written over.
+- A changed column goes to a free place in its file, and the file points to it only once it is safely
+  there (`region.rs`). Never write over what is still pointed to.
+- What the game's own server has not made yet is flat, for the engine makes no terrain.
+- It asks nobody who players are yet, so a new one listens only on its own computer.
+- It refuses to open with mods in the folder, or what is theirs would be missing.
+
 `kubers-setup` is what `kubers setup` opens, for those who stay with another launcher:
 
 - It copies the program to `kubers/` in the launcher's own folder, for a launcher in
@@ -764,6 +799,9 @@ means the file holds more than one concern: split it by responsibility.
   machines to the pipes and cables of Java mods.
 - After changing `kubers-server`, or how a loader starts, run `kubers server` with each kind of
   mods and with all of them, and join it with the same mods.
+- After changing `kubers-engine`, join it with a real game, build and dig there with others about, and
+  compare the load of a hundred simulated players with before. Open a world of the game's own
+  server too, change it, and open it there again.
 - After changing `kubers-screen`, watch a game with NeoForge's mods and one with
   Fabric's alone open, from the first window to the title.
 - After changing `kubers-launcher` or what is behind it, open it with `XDG_DATA_HOME` set

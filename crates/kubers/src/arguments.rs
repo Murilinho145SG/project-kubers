@@ -69,6 +69,12 @@ pub(crate) struct Run {
     pub(crate) command: Vec<OsString>,
 }
 
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub(crate) enum Engine {
+    Java,
+    Rust,
+}
+
 #[derive(Debug, Args)]
 pub(crate) struct Server {
     /// The server's folder.
@@ -77,6 +83,10 @@ pub(crate) struct Server {
     /// The Minecraft version, for making a new server.
     #[arg(long)]
     pub(crate) minecraft: Option<String>,
+    /// What runs the world of a new server: Minecraft's own server in Java, or
+    /// kubers' own in Rust, which is not finished and takes no mods yet.
+    #[arg(long, value_enum, requires = "minecraft", default_value = "java")]
+    pub(crate) engine: Engine,
     #[command(flatten)]
     pub(crate) language: LanguageChoice,
 }

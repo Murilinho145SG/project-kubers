@@ -8,11 +8,11 @@ use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::thread;
 
 use kubers_protocol::{Connection, Origin, ProtocolError};
-use kubers_server::{Door, Server, ServerError};
+use kubers_server::{Door, Engine, Server, ServerError};
 use tempfile::TempDir;
 
 fn server(folder: &TempDir) -> Server {
-    let mut server = Server::create(folder.path(), "26.1.2").unwrap();
+    let mut server = Server::create(folder.path(), "26.1.2", Engine::Java).unwrap();
     server.settings.address = SocketAddr::from(([127, 0, 0, 1], 0));
     server
 }
@@ -79,10 +79,10 @@ fn servers_are_kept_in_their_folder() {
     let folder = TempDir::new().unwrap();
     let missing = Server::open(folder.path());
     assert!(matches!(missing, Err(ServerError::NoServer(_))));
-    let made = Server::create(folder.path(), "26.1.2").unwrap();
+    let made = Server::create(folder.path(), "26.1.2", Engine::Java).unwrap();
     let opened = Server::open(folder.path()).unwrap();
     assert_eq!(opened.settings, made.settings);
-    let again = Server::create(folder.path(), "26.2");
+    let again = Server::create(folder.path(), "26.2", Engine::Java);
     assert!(matches!(again, Err(ServerError::Taken(_))));
 
     // Asking is not agreeing.

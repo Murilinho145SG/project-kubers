@@ -9,16 +9,22 @@ use anyhow::Context;
 use kubers_core::Side;
 use kubers_minecraft::{Minecraft, Step};
 use kubers_net::{Net, Progress};
-use kubers_server::{Door, Server, ServerError};
+use kubers_server::{Door, Engine, Server, ServerError};
 
-use crate::arguments;
 use crate::game::Game;
+use crate::{arguments, engine};
 
 /// Runs the server in a folder, which is made when a version of Minecraft is
 /// given and there is none yet.
 pub(crate) fn run(run: &arguments::Server) -> anyhow::Result<ExitCode> {
     let server = match (Server::open(&run.path), &run.minecraft) {
-        (Err(ServerError::NoServer(_)), Some(minecraft)) => Server::create(&run.path, minecraft)?,
+        (Err(ServerError::NoServer(_)), Some(minecraft)) => {
+            let engine = match run.engine {
+                arguments::Engine::Java => Engine::Java,
+                arguments::Engine::Rust => Engine::Rust,
+            };
+            Server::create(&run.path, minecraft, engine)?
+        }
         (Err(error @ ServerError::NoServer(_)), None) => {
             return Err(error).context("to make one, say which Minecraft: --minecraft 26.1.2");
         }
@@ -55,6 +61,10 @@ pub(crate) fn run(run: &arguments::Server) -> anyhow::Result<ExitCode> {
             Step::Game | Step::Assets => "getting the server",
         });
     };
+    if server.settings.engine == Engine::Rust {
+        let data = minecraft.prepare_data(&settings.minecraft, &Progress::default(), step)?;
+        return engine::run(&server, data);
+    }
     let start = minecraft.prepare_server(&settings.minecraft, &Progress::default(), step)?;
 
     server.close_in()?;
@@ -80,7 +90,7 @@ pub(crate) fn run(run: &arguments::Server) -> anyhow::Result<ExitCode> {
     .run(&command)
 }
 
-fn note(text: &str) {
+pub(crate) fn note(text: &str) {
     use std::io::Write;
     let _ = writeln!(std::io::stderr(), "kubers: {text}");
 }
