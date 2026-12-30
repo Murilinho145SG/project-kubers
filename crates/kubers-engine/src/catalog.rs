@@ -300,6 +300,13 @@ impl Catalog {
         stack.map_or(FULL, |&stack| stack).into()
     }
 
+    /// What there is of what a game says that there is, in one slot.
+    pub(crate) fn check(&self, stack: &Stack) -> Option<Stack> {
+        self.item(stack.item)?;
+        let count = stack.count.min(self.stack(stack.item));
+        Some(stack.of(count))
+    }
+
     /// So many of an item, as they lie in slots.
     pub(crate) fn in_stacks(&self, item: i32, count: i32) -> impl Iterator<Item = Stack> + use<> {
         let most = self.stack(item);

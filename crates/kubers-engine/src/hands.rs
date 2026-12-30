@@ -1,6 +1,8 @@
 //! What players do with their hands: break blocks, place them and use them, and
 //! use items. Mods have a say in all of that.
 
+use std::sync::Arc;
+
 use kubers_core::KrsQuestion;
 
 use crate::bytes::{Malformed, Place, Put, Take};
@@ -8,14 +10,14 @@ use crate::chunk::State;
 use crate::frame::{frame, packet};
 use crate::items::Items;
 use crate::mods::{ByPlayer, Event};
+use crate::placing::Placing;
 use crate::session::Session;
 use crate::show;
 use crate::stack::Stack;
-use crate::states::FACING;
 
 /// How far away a block may be that a player reaches, with some to spare for a
 /// slow connection.
-const REACH: f64 = 7.0;
+pub(crate) const REACH: f64 = 7.0;
 /// How many ticks it takes until throwing something is forgotten, and how many of
 /// them there may be.
 const THROW: u32 = 20;
@@ -70,9 +72,7 @@ impl Session<'_> {
     /// Throws items away, for others to take up.
     pub(crate) fn throw(&mut self, stack: Option<Stack>) {
         let catalog = &self.shared.catalog;
-        // A game may name what is not there.
-        let is_known = |stack: &Stack| catalog.item(stack.item).is_some();
-        let Some(stack) = stack.filter(is_known) else {
+        let Some(stack) = stack.and_then(|stack| catalog.check(&stack)) else {
             return;
         };
         // As with the game's own server, too many too fast are just gone.
@@ -80,11 +80,8 @@ impl Session<'_> {
             return;
         }
         self.thrown += THROW;
-        let count = stack.count.min(catalog.stack(stack.item));
         let spot = self.player.spot();
-        self.shared
-            .ground
-            .throw(stack.of(count), &spot, self.player.uuid);
+        self.shared.ground.throw(stack, &spot, self.player.uuid);
     }
 
     async fn dig(&self, place: Place) -> bool {
@@ -129,7 +126,7 @@ impl Session<'_> {
         let is_done = match there {
             Some(there) if self.reaches(against) => {
                 self.use_block(there, against, is_other_hand).await
-                    || self.build(place, is_other_hand).await
+                    || self.build(place, side, is_other_hand).await
             }
             _ => false,
         };
@@ -138,8 +135,8 @@ impl Session<'_> {
     }
 
     /// Gives whether that is all that comes of it.
-    async fn use_block(&self, there: State, place: Place, is_other_hand: bool) -> bool {
-        let (shared, player) = (self.shared, &self.player);
+    async fn use_block(&mut self, there: State, place: Place, is_other_hand: bool) -> bool {
+        let (shared, player) = (self.shared, &Arc::clone(&self.player));
         let block = shared.catalog.states.block(there);
         let event = || Event::by(ByPlayer::MayUse, block, place, player);
         if shared.mods.are_against(KrsQuestion::Use, event).await {
@@ -159,6 +156,9 @@ impl Session<'_> {
                 return true;
             }
         }
+        if !means_item && !is_other_hand && self.open_chest(place) {
+            return true;
+        }
         self.use_held(is_other_hand, Some(place)).await
     }
 
@@ -176,7 +176,7 @@ impl Session<'_> {
         shared.mods.tell(whom, event, player).await
     }
 
-    async fn build(&self, place: Place, is_other_hand: bool) -> bool {
+    async fn build(&self, place: Place, side: usize, is_other_hand: bool) -> bool {
         let (shared, player) = (self.shared, &self.player);
         let states = &shared.catalog.states;
         let item = {
@@ -191,7 +191,13 @@ impl Session<'_> {
         let Some(new) = item.and_then(|item| shared.catalog.placed_by(item)) else {
             return false;
         };
-        let new = self.turned(new);
+        let placing = Placing {
+            place,
+            side,
+            spot: player.spot(),
+            is_sneaking: player.is_sneaking(),
+        };
+        let new = placing.form(new, states, |at| shared.world.get(at));
         let block = states.block(new);
         let event = || Event::by(ByPlayer::MayPlace, block, place, player);
         if shared.mods.are_against(KrsQuestion::Place, event).await {
@@ -249,23 +255,6 @@ impl Session<'_> {
             items.held()
         };
         self.shared.catalog.item(stack?.item)
-    }
-
-    /// The form that a block of a mod is placed in, with its front to the player.
-    /// Those of the game have rules of their own, and stay as they usually are.
-    fn turned(&self, block: State) -> State {
-        let states = &self.shared.catalog.states;
-        if !states.is_of_a_mod(block) {
-            return block;
-        }
-        // From the south on, over the west.
-        let front = match self.player.spot().yaw.rem_euclid(360.0) {
-            45.0..135.0 => "east",
-            135.0..225.0 => "south",
-            225.0..315.0 => "west",
-            _ => "north",
-        };
-        states.with(block, FACING, front).unwrap_or(block)
     }
 
     fn reaches(&self, place: Place) -> bool {

@@ -110,12 +110,21 @@ fn of_world(name: &str) -> Option<Call> {
             let (place, item) = (request.place()?, request.text()?);
             Ok(host.reach()?.drop_item(place, item, request.number()?))
         },
+        "offer_item_" => |host, request| move_items(host, request, true),
+        "request_item_" => |host, request| move_items(host, request, false),
         "particles_" => |host, request| {
             let (place, kind) = (request.place()?, request.text()?);
             Ok(host.reach()?.particles(place, kind, request.number()?))
         },
         _ => return None,
     })
+}
+
+fn move_items(host: &Host, request: &mut Reader<'_>, puts: bool) -> Result<i32, Wrong> {
+    // All sides of what holds items so far are alike.
+    let (place, _side) = (request.place()?, request.number()?);
+    let (item, count) = (request.text()?, request.number()?);
+    Ok(host.reach()?.move_items(place, item, count, puts))
 }
 
 fn of_players(name: &str) -> Option<Call> {
@@ -203,10 +212,8 @@ fn of_what_is_missing(name: &str) -> Option<Call> {
         "insert_" | "extract_" | "use_energy_" | "set_bar_" | "set_text_" | "open_block_"
         | "open_screen_" | "fill_tank_" | "drain_tank_" => |_, _| Ok(reach::NOT_YOURS),
         "add_energy_" => |_, _| Ok(-reach::NOT_YOURS),
-        // Nothing in the world takes anything in.
-        "offer_item_" | "request_item_" | "offer_energy_" | "offer_fluid_" | "request_fluid_" => {
-            |_, _| Ok(0)
-        }
+        // Nothing in the world takes these in.
+        "offer_energy_" | "offer_fluid_" | "request_fluid_" => |_, _| Ok(0),
         _ => return None,
     })
 }

@@ -5,6 +5,7 @@ use crate::chunk::State;
 use crate::frame::{Frames, add, frame, packet};
 use crate::items::{Items, SLOTS};
 use crate::moment::put_spot;
+use crate::nbt::Tag;
 use crate::numbers::Numbers;
 use crate::players::Spot;
 use crate::stack::{Stack, put_stack};
@@ -34,7 +35,7 @@ pub(crate) fn above_hand(text: &str, numbers: &Numbers) -> Frames {
 /// called there.
 pub(crate) fn in_own_words(name: &str, with: &[&str], numbers: &Numbers) -> Frames {
     let mut packet = packet(numbers.play_to.system_chat);
-    packet.own_words(name, with, "red");
+    packet.own_words(name, with, Some("red"));
     packet.flag(false);
     frame(&packet)
 }
@@ -121,14 +122,78 @@ pub(crate) fn eaten(numbers: &Numbers) -> Frames {
     frame(&packet)
 }
 
-/// What is in one of the player's slots.
-pub(crate) fn slot(slot: i16, stack: Option<&Stack>, numbers: &Numbers) -> Frames {
+/// What is in a slot of a screen. The player's own is the first one.
+pub(crate) fn slot(
+    [window, state]: [i32; 2],
+    slot: i16,
+    stack: Option<&Stack>,
+    numbers: &Numbers,
+) -> Frames {
     let mut packet = packet(numbers.play_to.container_set_slot);
-    // Their own, in no particular state.
-    packet.var(0);
-    packet.var(0);
+    packet.var(window);
+    packet.var(state);
     packet.short(slot);
     put_stack(&mut packet, stack);
+    frame(&packet)
+}
+
+/// Opens a screen of one of the game's kinds. Its title is what somebody called
+/// it, or what the game does.
+pub(crate) fn screen(
+    window: i32,
+    kind: i32,
+    title: &str,
+    own_title: Option<&Tag>,
+    numbers: &Numbers,
+) -> Frames {
+    let mut packet = packet(numbers.play_to.open_screen);
+    packet.var(window);
+    packet.var(kind);
+    match own_title {
+        Some(title) => title.put(&mut packet),
+        None => packet.own_words(title, &[], None),
+    }
+    frame(&packet)
+}
+
+/// All that is in a screen, and what hangs on the mouse.
+pub(crate) fn content(
+    [window, state]: [i32; 2],
+    slots: &[Option<Stack>],
+    carried: Option<&Stack>,
+    numbers: &Numbers,
+) -> Frames {
+    let mut packet = packet(numbers.play_to.container_set_content);
+    packet.var(window);
+    packet.var(state);
+    packet.count(slots.len());
+    for stack in slots {
+        put_stack(&mut packet, stack.as_ref());
+    }
+    put_stack(&mut packet, carried);
+    frame(&packet)
+}
+
+pub(crate) fn on_mouse(stack: Option<&Stack>, numbers: &Numbers) -> Frames {
+    let mut packet = packet(numbers.play_to.set_cursor_item);
+    put_stack(&mut packet, stack);
+    frame(&packet)
+}
+
+pub(crate) fn close_screen(window: i32, numbers: &Numbers) -> Frames {
+    let mut packet = packet(numbers.play_to.container_close);
+    packet.var(window);
+    frame(&packet)
+}
+
+/// Moves the lid of a chest, by how many look into it.
+pub(crate) fn lid(place: Place, viewers: u8, block: i32, numbers: &Numbers) -> Frames {
+    const LID: u8 = 1;
+    let mut packet = packet(numbers.play_to.block_event);
+    packet.place(place);
+    packet.byte(LID);
+    packet.byte(viewers);
+    packet.var(block);
     frame(&packet)
 }
 

@@ -11,10 +11,12 @@ use crate::bytes::{Place, Put};
 use crate::catalog::Catalog;
 use crate::chunk::{Chunk, Facts, State};
 use crate::frame::{Frames, frame, packet};
+use crate::holder::Chest;
+use crate::nbt::Compound;
 use crate::outbox::Outbox;
 use crate::region::RegionAt;
-use crate::states::States;
-use crate::store::{Kept, Store, StoreError, Wait};
+use crate::store::{Kept, Store, StoreError};
+use crate::waits::Wait;
 
 /// How many parts the list of columns is in. Only those who look for a column
 /// in the same one at the very same time wait.
@@ -44,6 +46,8 @@ struct Column {
     is_sealed: bool,
     /// The blocks that wait, each with the tick that it waits for.
     waits: Vec<(Place, String, u64)>,
+    /// The blocks that hold items, as far as they have ever been opened.
+    chests: BTreeMap<Place, Arc<Chest>>,
     /// How often it was changed, and how often it had been when it was saved.
     changes: u64,
     saved: u64,
@@ -55,7 +59,9 @@ struct Column {
 
 impl Column {
     fn is_needed(&self) -> bool {
-        !self.viewers.is_empty() || self.changes != self.saved
+        // What somebody has open must not be read anew by the next one.
+        let is_open = |chest: &Arc<Chest>| Arc::strong_count(chest) > 1;
+        !self.viewers.is_empty() || self.changes != self.saved || self.chests.values().any(is_open)
     }
 
     /// Whether what is on disk is not what is here. The time that is left for a
@@ -74,7 +80,9 @@ pub(crate) struct World {
     /// What a column is like that nobody has changed.
     untouched: Chunk,
     store: Store,
-    states: Arc<States>,
+    catalog: Arc<Catalog>,
+    /// By which number the game draws each form of a block, if not like most.
+    drawn: Vec<Option<i32>>,
     note: fn(&str),
     /// Whether the owner was told of a column that cannot be read.
     has_noted: AtomicBool,
@@ -99,17 +107,19 @@ impl World {
         untouched: Chunk,
         store: Store,
         biome: i32,
-        catalog: &Catalog,
+        catalog: &Arc<Catalog>,
         note: fn(&str),
     ) -> Result<Self, StoreError> {
         let numbers = &catalog.numbers;
+        let number_of = |name: &Option<_>| catalog.known("block_entity_type", (*name)?);
         Ok(Self {
             now: AtomicU64::new(store.level.time()?),
             waiting: Mutex::default(),
             shards: (0..SHARDS).map(|_| Shard::default()).collect(),
             untouched,
             store,
-            states: Arc::clone(&catalog.states),
+            drawn: catalog.states.drawn().iter().map(number_of).collect(),
+            catalog: Arc::clone(catalog),
             note,
             has_noted: AtomicBool::new(false),
             saving: Mutex::new(()),
@@ -132,6 +142,7 @@ impl World {
                 chunk: None,
                 is_sealed: false,
                 waits: Vec::new(),
+                chests: BTreeMap::new(),
                 changes: 0,
                 saved: 0,
                 told: None,
@@ -145,6 +156,7 @@ impl World {
     /// Only those who need this very column wait for that.
     fn chunk<'a>(&self, at: ColumnAt, column: &'a mut Column) -> &'a mut Chunk {
         let (is_sealed, waits) = (&mut column.is_sealed, &mut column.waits);
+        let chests = &mut column.chests;
         column.chunk.get_or_insert_with(|| {
             // The other players of this thread go on in another one.
             match tokio::task::block_in_place(|| self.store.read(at)) {
@@ -157,6 +169,14 @@ impl World {
                         let ticks = u64::try_from(wait.ticks).unwrap_or_default();
                         (wait.place, wait.block, self.now() + ticks)
                     }));
+                    for (place, held) in kept.held {
+                        let state = kept.chunk.get(place.x, place.y, place.z);
+                        let holder = state.and_then(|state| self.catalog.states.holder(state));
+                        if let Some(holder) = holder {
+                            let chest = Chest::from_file(place, holder, held, &self.catalog);
+                            chests.insert(place, Arc::new(chest));
+                        }
+                    }
                     kept.chunk
                 }
                 Err(error) => {
@@ -187,7 +207,9 @@ impl World {
             packet.int(at.x);
             packet.int(at.z);
             let facts = Facts {
-                fluids: self.states.fluids(),
+                fluids: self.catalog.states.fluids(),
+                lights: self.catalog.states.lights(),
+                drawn: &self.drawn,
                 biome: self.biome,
             };
             self.chunk(at, &mut column).write(&mut packet, facts);
@@ -314,12 +336,12 @@ impl World {
 
     /// Changes a block if `change` gives another for the one that is there, and
     /// tells all who see it. Nobody else gets in between, and neither while `then`
-    /// gets the old one and the new one.
+    /// gets the old one and the new one, and what the old one held if it is gone.
     pub(crate) fn change(
         &self,
         place: Place,
         change: impl FnOnce(State) -> Option<State>,
-        then: impl FnOnce(State, State),
+        then: impl FnOnce(State, State, Option<Arc<Chest>>),
     ) -> bool {
         let at = ColumnAt::of(place);
         let column = self.column(at);
@@ -341,8 +363,30 @@ impl World {
         for (_, viewer) in &column.viewers {
             viewer.send(Arc::clone(&told));
         }
-        then(old, new);
+        let states = &self.catalog.states;
+        let is_other = states.block(old) != states.block(new);
+        let chest = is_other.then(|| column.chests.remove(&place)).flatten();
+        then(old, new, chest);
         true
+    }
+
+    /// What the block at a place holds, if it is there to hold items.
+    pub(crate) fn chest(&self, place: Place) -> Option<Arc<Chest>> {
+        let at = ColumnAt::of(place);
+        let column = self.column(at);
+        let mut column = lock(&column);
+        let state = self.chunk(at, &mut column).get(place.x, place.y, place.z)?;
+        let holder = self.catalog.states.holder(state)?;
+        let new = || {
+            let nothing = Compound::default();
+            Arc::new(Chest::from_file(place, holder, nothing, &self.catalog))
+        };
+        Some(Arc::clone(column.chests.entry(place).or_insert_with(new)))
+    }
+
+    /// Takes in that what a block holds is another now.
+    pub(crate) fn note_change(&self, place: Place) {
+        lock(&self.column(ColumnAt::of(place))).changes += 1;
     }
 
     /// The packet that says which block is somewhere.
@@ -383,9 +427,12 @@ impl World {
                         block: block.clone(),
                         ticks: i32::try_from(until.saturating_sub(self.now())).unwrap_or(i32::MAX),
                     });
+                    let held = locked.chests.iter();
+                    let held = held.map(|(place, it)| (*place, it.to_file(&self.catalog)));
                     let kept = Kept {
                         chunk: chunk.clone(),
                         waits: waits.collect(),
+                        held: held.collect(),
                     };
                     region.push(((at, kept), locked.changes));
                 }

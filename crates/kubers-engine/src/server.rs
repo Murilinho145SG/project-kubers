@@ -17,11 +17,13 @@ use crate::catalog::Catalog;
 use crate::chunk::{Chunk, State};
 use crate::frame::{Frames, Incoming, frame, packet};
 use crate::ground::Ground;
+use crate::items::Items;
 use crate::litter::Litter;
 use crate::mods::{Mods, Waiting};
 use crate::moment::{Ids, Moment};
 use crate::outbox::{Outbox, deliver};
 use crate::people::{Known, People};
+use crate::placing::{mended, other_half};
 use crate::players::{Player, Players, Spot};
 use crate::store::{Store, StoreError};
 use crate::world::World;
@@ -41,7 +43,7 @@ const LAYERS: [&str; 4] = ["bedrock", "dirt", "dirt", "grass_block"];
 /// What all tasks have in common.
 #[derive(Debug)]
 pub(crate) struct Shared {
-    pub(crate) catalog: Catalog,
+    pub(crate) catalog: Arc<Catalog>,
     pub(crate) settings: Settings,
     pub(crate) world: World,
     pub(crate) players: Players,
@@ -65,6 +67,7 @@ pub(crate) struct Shared {
 impl Shared {
     /// Gives the mods too, which have yet to be started.
     fn new(catalog: Catalog, mut settings: Settings) -> Result<(Self, Vec<Waiting>), EngineError> {
+        let catalog = Arc::new(catalog);
         let mut layers = Vec::new();
         for name in LAYERS {
             layers.push(catalog.block(name)?);
@@ -112,7 +115,7 @@ impl Shared {
         if let Some(there) = self.players.find(uuid) {
             return there.is_kept.then(|| Known {
                 spot: Some(there.spot()),
-                items: there.items().clone(),
+                items: self.items_of(&there),
             });
         }
         let known = tokio::task::block_in_place(|| self.people.read(uuid, &self.catalog));
@@ -126,6 +129,14 @@ impl Shared {
             .ok()
     }
 
+    /// All that a player has, as if they had closed what is open.
+    fn items_of(&self, player: &Player) -> Items {
+        let mut items = player.items().clone();
+        // Without room for it, it is thrown away when they do.
+        drop(items.put_away(|item| self.catalog.stack(item)));
+        items
+    }
+
     /// Writes down where a player is and what they have.
     pub(crate) fn keep(&self, player: &Player) {
         let is_in = self.players.find(player.uuid);
@@ -133,7 +144,7 @@ impl Shared {
         if !player.is_kept || is_in.is_none_or(|other| other.id != player.id) {
             return;
         }
-        let items = player.items().clone();
+        let items = self.items_of(player);
         let kept = self
             .people
             .write(player.uuid, &player.spot(), &items, &self.catalog);
@@ -171,8 +182,37 @@ impl Shared {
         chain: u32,
         change: impl FnOnce(State) -> Option<State>,
     ) -> bool {
+        let mut changed = None;
+        let is_done = self.change_alone(place, chain, |state| {
+            let new = change(state)?;
+            changed = Some((state, new));
+            Some(new)
+        });
+        // The other half of a large chest goes along.
+        if let Some((old, new)) = changed.filter(|_| is_done) {
+            let states = &self.catalog.states;
+            for (state, is_there) in [(old, false), (new, true)] {
+                if let Some((other, half)) = other_half(place, state, states) {
+                    self.change_alone(other, chain, |there| {
+                        mended(there, state, half, is_there, states)
+                    });
+                }
+            }
+        }
+        is_done
+    }
+
+    fn change_alone(
+        &self,
+        place: Place,
+        chain: u32,
+        change: impl FnOnce(State) -> Option<State>,
+    ) -> bool {
         let states = &self.catalog.states;
-        self.world.change(place, change, |old, new| {
+        self.world.change(place, change, |old, new, chest| {
+            for (stack, by) in chest.iter().flat_map(|chest| chest.end()) {
+                self.ground.spill(&stack, place, by);
+            }
             let names = [old, new].map(|state| states.block(state));
             self.mods.changed(place, names, chain, self.settings.note);
         })

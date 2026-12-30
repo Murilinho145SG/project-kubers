@@ -3,10 +3,12 @@
 
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
+mod chests;
 mod game;
 mod ground;
 mod kept;
 mod mods;
+mod reports;
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;
@@ -21,7 +23,7 @@ fn open(most_players: usize) -> Engine {
 
 fn open_world(world: &Path, most_players: usize) -> Engine {
     let folder = tempfile::tempdir().unwrap();
-    let catalog = Catalog::read(&game::sources(folder.path(), "26.1.2"), &[]).unwrap();
+    let catalog = Catalog::read(&reports::sources(folder.path(), "26.1.2"), &[]).unwrap();
     let settings = Settings {
         name: "Test".to_owned(),
         address: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
@@ -47,7 +49,7 @@ fn the_list_of_servers_shows_it() {
 #[test]
 fn only_its_own_version_is_taken() {
     let folder = tempfile::tempdir().unwrap();
-    let error = Catalog::read(&game::sources(folder.path(), "1.21"), &[]).unwrap_err();
+    let error = Catalog::read(&reports::sources(folder.path(), "1.21"), &[]).unwrap_err();
     assert!(error.to_string().contains("not 1.21"), "{error}");
 }
 

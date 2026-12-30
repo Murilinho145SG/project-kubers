@@ -1079,6 +1079,8 @@ remember in the same form. It is new, and does not have all of the game yet:
   server opens. It says which mod it was, and what that needs.
 - Everyone builds freely, so health, hunger and experience do nothing.
 - `explode`, `summon` and `command` give errors.
+- `offer_item` and `request_item` reach chests, barrels, dispensers, droppers and hoppers. Nothing else
+  takes items, and hoppers do not move any by themselves.
 - There are no operators, so nobody can use a command that is only for them.
 - What lies outside of what any player sees is out of reach.
 

@@ -10,7 +10,7 @@ use crate::chunk::{BOTTOM, HEIGHT};
 pub(crate) struct Malformed;
 
 /// Where a block is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct Place {
     pub(crate) x: i32,
     pub(crate) y: i32,
@@ -112,12 +112,13 @@ pub(crate) trait Put {
 
     /// Words that a game has in its player's language, by what they are called
     /// there, with what goes into them.
-    fn own_words(&mut self, name: &str, with: &[&str], color: &str) {
+    fn own_words(&mut self, name: &str, with: &[&str], color: Option<&str>) {
         const LIST: u8 = 9;
         const COMPOUND: u8 = 10;
         const END: u8 = 0;
         self.byte(COMPOUND);
-        for (key, value) in [("translate", name), ("color", color)] {
+        let color = color.map(|color| ("color", color));
+        for (key, value) in [("translate", name)].into_iter().chain(color) {
             put_named(self, STRING, key);
             put_java(self, value);
         }

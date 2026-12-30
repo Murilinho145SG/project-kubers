@@ -685,6 +685,14 @@ Mojang. The window has to say so.
   come to rest. The game does not write down which shapes blocks have: `shapes.rs` is a simple likeness.
 - What blocks leave comes from the game's own tables (`loot.rs`), as without a tool. What such a table asks
   that the engine does not understand is not met: rather nothing than too much.
+- What blocks hold is in their column (`holder.rs`), with a lock of its own that is taken after the
+  column's, and for two chests in the order of their places. `Shared::change` spills it when the block goes.
+- What a click does is decided here (`menu.rs`), by the game's own rules. A game does it too, says what came
+  of it, and is told only of what differs. Each item in a chest says whose it was (`kubers:by`): that one
+  gets it back as it was, and others only what is checked.
+- A column too long for its place in the file gets one of its own (`.mcc`), as in the game.
+- The game draws chests, signs, beds and the like only when it is told of each (`drawn_as`), and Java's server
+  only when the file has something of them. Blocks that do not fill their place need light in it (`light.rs`).
 - What the game's own server has not made yet is flat, for the engine makes no terrain.
 - It asks nobody who players are yet, so a new one listens only on its own computer.
 - It refuses to open with Java's mods in the folder, or with a `.krs` that needs what it does not have

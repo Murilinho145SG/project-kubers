@@ -8,12 +8,13 @@ use std::time::{Duration, Instant};
 use kubers_core::{KrsBlock, KrsCommand, KrsItem, KrsMod, KrsQuestion};
 use kubers_engine::{Catalog, Engine, Settings};
 
-use crate::game::{self, Game, STONE_ITEM, place, take_place};
+use crate::game::{CHEST_ITEM, Game, STONE_ITEM, place, take_place};
+use crate::reports;
 
 /// What the mod adds comes behind all that the game has.
-const BOX_ITEM: u8 = 2;
-const BOX: u8 = 5;
-const BOX_LIT: u8 = 6;
+const BOX_ITEM: u8 = 3;
+const BOX: u8 = 17;
+const BOX_LIT: u8 = 18;
 const BOX_LEAVES: &str = r#"{"pools": [{"rolls": 1, "entries": [{
     "type": "minecraft:item", "name": "try:box"}]}]}"#;
 const TOP: (i64, i64, i64) = (2, -60, 1);
@@ -38,7 +39,9 @@ fn made_up() -> KrsMod {
             is_food: false,
         }],
         loot: [("try:box".to_owned(), BOX_LEAVES.to_owned())].into(),
-        commands: ["fail", "spin", "break", "rule"].map(command).into(),
+        commands: ["fail", "spin", "break", "put", "take", "rule"]
+            .map(command)
+            .into(),
         asks: vec![KrsQuestion::Break, KrsQuestion::Chat],
         program: wat::parse_str(include_str!("try.wat")).unwrap(),
     }
@@ -47,7 +50,7 @@ fn made_up() -> KrsMod {
 fn open(world: &Path) -> Engine {
     let folder = tempfile::tempdir().unwrap();
     let mods = vec![made_up()];
-    let catalog = Catalog::read(&game::sources(folder.path(), "26.1.2"), &mods).unwrap();
+    let catalog = Catalog::read(&reports::sources(folder.path(), "26.1.2"), &mods).unwrap();
     let settings = Settings {
         name: "Test".to_owned(),
         address: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
@@ -200,5 +203,28 @@ fn what_a_mod_breaks_and_drops_lies_around() {
         *left.entry(packet[4]).or_default() += packet[3];
         assert!(left.values().sum::<u8>() <= 41, "{left:?}");
     }
+    engine.close().unwrap();
+}
+
+#[test]
+fn a_mod_puts_items_into_chests_and_takes_them_out() {
+    let world = tempfile::tempdir().unwrap();
+    let engine = open(world.path());
+    let mut ana = join_with_box(&engine);
+    ana.hold(CHEST_ITEM);
+    // Beside the box, where the mod looks for it.
+    ana.build(place(TOP.0 + 1, TOP.1 - 1, TOP.2), 2);
+    ana.wait_for("block_changed_ack", |packet| packet == [2]);
+    use_box(&mut ana);
+    ana.hear("used 1");
+    ana.build(place(TOP.0 + 1, TOP.1, TOP.2), 3);
+    ana.wait("container_set_content");
+    ana.command("put");
+    ana.wait_for("container_set_slot", |packet| {
+        packet == [1, 2, 0, 0, 40, STONE_ITEM, 0, 0]
+    });
+    // All of them, though it wants more.
+    ana.command("take");
+    ana.wait_for("container_set_slot", |packet| packet == [1, 3, 0, 0, 0]);
     engine.close().unwrap();
 }

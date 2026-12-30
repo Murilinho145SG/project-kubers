@@ -13,14 +13,14 @@ use crate::catalog::Catalog;
 use crate::items::{BAG, HANDS, Items};
 use crate::nbt::{Compound, Tag};
 use crate::players::Spot;
+use crate::shelf;
 use crate::stack::Stack;
 use crate::store::ColumnError;
 use crate::whole::write_whole;
 
 const OVERWORLD: &str = "minecraft:overworld";
-/// Items that nothing is known of and whose place was taken, as when a mod is
-/// gone. They come back with it.
-const ASIDE: &str = "kubers:aside";
+/// The list of what someone carries.
+const CARRIED: &str = "Inventory";
 /// What a player has on, by the names in the file, each with its slot.
 const WORN: [(&str, usize); 5] = [
     ("head", 5),
@@ -65,8 +65,8 @@ impl People {
             return Ok(Known::default());
         };
         let mut items = Items::default();
-        for Listed { slot, stack, .. } in listed(&file, catalog) {
-            if let (Some(slot), Some(stack)) = (slot, stack) {
+        for (number, stack, _) in shelf::read(&file, CARRIED, |it| slot(it).is_some(), catalog) {
+            if let Some(slot) = slot(number) {
                 items.set(slot, Some(stack));
             }
         }
@@ -170,60 +170,19 @@ fn number(slot: usize) -> Option<u8> {
     u8::try_from(number).ok()
 }
 
-/// Something in the list of what someone carries.
-struct Listed<'a> {
-    /// Its slot, unless that is taken.
-    slot: Option<usize>,
-    /// Nothing for what is not known.
-    stack: Option<Stack>,
-    written: &'a Compound,
-}
-
-fn listed<'a>(file: &'a Compound, catalog: &Catalog) -> Vec<Listed<'a>> {
-    let mut taken = Vec::new();
-    let mut all = Vec::new();
-    for list in ["Inventory", ASIDE] {
-        let list = file.get(list).and_then(Tag::as_list).unwrap_or_default();
-        for written in list.iter().filter_map(Tag::as_compound) {
-            let at = written.get("Slot").and_then(Tag::as_int);
-            let is_its = |slot: &usize| number(*slot).map(i32::from) == at;
-            let slot = HANDS.chain(BAG).find(is_its);
-            let slot = slot.filter(|slot| !taken.contains(slot));
-            taken.extend(slot);
-            all.push(Listed {
-                slot,
-                stack: Stack::from_file(written, catalog),
-                written,
-            });
-        }
-    }
-    all
+/// The slot that a number in the list stands for.
+fn slot(listed: u8) -> Option<usize> {
+    HANDS.chain(BAG).find(|slot| number(*slot) == Some(listed))
 }
 
 fn put_items(file: &mut Compound, items: &Items, catalog: &Catalog) {
     let mut list = Vec::new();
     for slot in HANDS.chain(BAG) {
         if let (Some(stack), Some(number)) = (items.get(slot), number(slot)) {
-            let mut item = stack.to_file(catalog);
-            item.set("Slot", Tag::byte(number));
-            list.push(item);
+            list.push((number, stack.to_file(catalog)));
         }
     }
-    let mut aside = Vec::new();
-    for it in listed(file, catalog) {
-        match it.slot {
-            // The player has had it since, and it is where they put it.
-            Some(_) if it.stack.is_some() => {}
-            Some(slot) if items.get(slot).is_none() => list.push(it.written.clone()),
-            _ => aside.push(it.written.clone()),
-        }
-    }
-    file.set("Inventory", Tag::compounds(list));
-    if aside.is_empty() {
-        file.remove(ASIDE);
-    } else {
-        file.set(ASIDE, Tag::compounds(aside));
-    }
+    shelf::write(file, CARRIED, |it| slot(it).is_some(), list, catalog);
     let worn = file.get("equipment").and_then(Tag::as_compound);
     let mut worn = worn.cloned().unwrap_or_default();
     for (name, slot) in WORN {

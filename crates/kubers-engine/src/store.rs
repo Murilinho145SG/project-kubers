@@ -11,17 +11,17 @@ use thiserror::Error;
 
 use crate::bytes::{Malformed, Place};
 use crate::chunk::{BOTTOM, Chunk, Cube, SECTIONS};
+use crate::held;
 use crate::level::Level;
 use crate::nbt::{Compound, Tag};
 use crate::region::{RegionAt, Regions};
 use crate::states::{Named, States};
+use crate::waits::{self, Wait};
 use crate::world::ColumnAt;
 
 /// What a column that is done is marked with. The game's own server keeps those
 /// that it has only begun too.
 const DONE: &str = "minecraft:full";
-/// The blocks that wait for something, in a column.
-const WAITS: &str = "block_ticks";
 
 /// The world's files cannot be used.
 #[derive(Debug, Error)]
@@ -64,15 +64,6 @@ impl From<Malformed> for ColumnError {
     }
 }
 
-/// A block that is to be told when some time has passed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Wait {
-    pub(crate) place: Place,
-    pub(crate) block: String,
-    /// The ticks until then.
-    pub(crate) ticks: i32,
-}
-
 /// What is kept of a column.
 #[derive(Debug, Clone)]
 pub(crate) struct Kept {
@@ -80,6 +71,8 @@ pub(crate) struct Kept {
     /// The blocks of mods that wait for something. Those of the game's own are
     /// left as they are.
     pub(crate) waits: Vec<Wait>,
+    /// What the file has of blocks that hold items.
+    pub(crate) held: Vec<(Place, Compound)>,
 }
 
 #[derive(Debug)]
@@ -134,52 +127,11 @@ impl Store {
             return Ok(None);
         };
         let chunk = self.blocks(&column)?;
-        let waits = column.get(WAITS).and_then(Tag::as_list);
-        let waits = waits.unwrap_or_default().iter();
         Ok(Some(Kept {
+            waits: waits::read(&column, &self.states),
+            held: held::read(&column, at, &chunk, &self.states),
             chunk,
-            waits: waits.filter_map(|wait| self.wait(wait)).collect(),
         }))
-    }
-
-    /// One of the blocks that wait, if a mod's.
-    fn wait(&self, wait: &Tag) -> Option<Wait> {
-        let wait = wait.as_compound()?;
-        let block = wait.get("i")?.as_text()?;
-        let is_of_a_mod = self.states.is_of_a_mod(self.states.usual(block)?);
-        let number = |name| wait.get(name)?.as_int();
-        is_of_a_mod.then_some(Wait {
-            place: Place {
-                x: number("x")?,
-                y: number("y")?,
-                z: number("z")?,
-            },
-            block: block.to_owned(),
-            ticks: number("t")?,
-        })
-    }
-
-    /// Puts down which blocks of mods wait, among those of the game.
-    fn put_waits(&self, column: &mut Compound, waits: &[Wait]) {
-        let old = column.get(WAITS).and_then(Tag::as_list);
-        let others = old.unwrap_or_default().iter();
-        let others = others.filter(|wait| self.wait(wait).is_none());
-        let mut all: Vec<_> = others.filter_map(Tag::as_compound).cloned().collect();
-        all.extend(waits.iter().map(|wait| {
-            let mut tag = Compound::default();
-            tag.set("i", Tag::name(&wait.block));
-            let Place { x, y, z } = wait.place;
-            // None of them comes before others.
-            for (name, value) in [("x", x), ("y", y), ("z", z), ("t", wait.ticks), ("p", 0)] {
-                tag.set(name, Tag::int(value));
-            }
-            tag
-        }));
-        if all.is_empty() {
-            column.remove(WAITS);
-        } else {
-            column.set(WAITS, Tag::compounds(all));
-        }
     }
 
     /// The blocks of a column.
@@ -223,18 +175,13 @@ impl Store {
     /// Writes columns of one file, all of them or none.
     pub(crate) fn write(&self, at: RegionAt, columns: &[(ColumnAt, Kept)]) -> io::Result<()> {
         let mut written = Vec::new();
-        for (at, Kept { chunk, waits }) in columns {
+        for (at, Kept { chunk, waits, held }) in columns {
             let old = self.column(*at).map_err(io::Error::other)?;
-            let mut column = match old {
-                None => self.blank(*at),
-                Some(mut column) => {
-                    let before = self.blocks(&column).map_err(io::Error::other)?;
-                    self.forget_held(&mut column, &before, chunk);
-                    column
-                }
-            };
+            let mut column = old.unwrap_or_else(|| self.blank(*at));
+            let before = self.blocks(&column).map_err(io::Error::other)?;
+            held::write(&mut column, *at, [&before, chunk], held, &self.states);
             self.put(&mut column, chunk);
-            self.put_waits(&mut column, waits);
+            waits::write(&mut column, waits, &self.states);
             written.push((*at, column.write_file()));
         }
         self.regions.write(at, &written)
@@ -286,27 +233,6 @@ impl Store {
         column.remove("isLightOn");
         column.remove("Heightmaps");
     }
-
-    /// Takes out what was in chests and the like that are no longer there.
-    fn forget_held(&self, column: &mut Compound, before: &Chunk, now: &Chunk) {
-        let Some(held) = column.get("block_entities").and_then(Tag::as_list) else {
-            return;
-        };
-        let is_same = |held: &&Compound| {
-            let at = |name| held.get(name).and_then(Tag::as_int);
-            let (Some(x), Some(y), Some(z)) = (at("x"), at("y"), at("z")) else {
-                return true;
-            };
-            let block = |chunk: &Chunk| {
-                let named = self.states.name(chunk.get(x, y, z)?)?;
-                Some(named.block.as_str())
-            };
-            block(before) == block(now)
-        };
-        let held = held.iter().filter_map(Tag::as_compound);
-        let kept = held.filter(is_same).cloned().collect();
-        column.set("block_entities", Tag::compounds(kept));
-    }
 }
 
 fn sections(column: &Compound) -> impl Iterator<Item = &Compound> {
@@ -353,6 +279,7 @@ mod tests {
     use kubers_core::KrsBlock;
 
     use super::*;
+    use crate::waits::WAITS;
 
     const AT: ColumnAt = ColumnAt { x: -3, z: 40 };
 
@@ -386,6 +313,7 @@ mod tests {
         Kept {
             chunk: chunk.clone(),
             waits: Vec::new(),
+            held: Vec::new(),
         }
     }
 

@@ -7,6 +7,8 @@ use crate::bytes::Place;
 use crate::catalog::with_origin;
 use crate::chance::Chance;
 use crate::chunk::State;
+use crate::holder::with_slots;
+use crate::menu::{fill, take};
 use crate::players::{Player, Spot};
 use crate::server::Shared;
 use crate::show;
@@ -253,9 +255,49 @@ impl Reach {
             return TOO_MANY;
         }
         for stack in catalog.in_stacks(item, count) {
-            self.shared.ground.spill(&stack, place);
+            self.shared.ground.spill(&stack, place, None);
         }
         DONE
+    }
+
+    /// Puts items into a block that holds some, or takes them out of it. Gives how
+    /// many it was.
+    pub(super) fn move_items(&self, place: Place, name: &str, count: i32, puts: bool) -> i32 {
+        let catalog = &self.shared.catalog;
+        let Some(item) = catalog.known("item", name) else {
+            return -UNKNOWN_NAME;
+        };
+        if self.state(place).is_none() {
+            return -OUT_OF_REACH;
+        }
+        let chests = self.shared.chests_at(place);
+        if chests.is_empty() || chests.iter().any(|chest| chest.is_sealed()) {
+            return 0;
+        }
+        let count = count.max(0);
+        let moved = with_slots(&chests, None, catalog, |slots| {
+            if puts {
+                let mut left = (count > 0).then(|| Stack::plain(item, count));
+                let all = 0..slots.len();
+                fill(slots, &all, &mut left, catalog.stack(item));
+                return count - left.map_or(0, |stack| stack.count);
+            }
+            let mut left = count;
+            for slot in slots {
+                let is_it = |stack: &Stack| stack.is_like(&Stack::plain(item, 1));
+                if slot.as_ref().is_some_and(is_it) {
+                    left -= take(slot, left).map_or(0, |stack| stack.count);
+                }
+            }
+            count - left
+        });
+        let Some((moved, true)) = moved else {
+            return 0;
+        };
+        for chest in &chests {
+            self.shared.world.note_change(chest.place);
+        }
+        moved
     }
 
     pub(super) fn particles(&self, place: Place, name: &str, count: i32) -> i32 {

@@ -6,6 +6,8 @@
 //! file, and those of a file to the game and back. So whichever way an item
 //! goes, it loses nothing.
 
+use std::sync::Arc;
+
 use crate::bytes::{Malformed, Put, Take};
 use crate::catalog::Catalog;
 use crate::nbt::{Compound, Tag};
@@ -44,7 +46,8 @@ impl Special {
 pub(crate) struct Stack {
     pub(crate) item: i32,
     pub(crate) count: i32,
-    special: Special,
+    /// Shared, for stacks are looked at far more often than changed.
+    special: Arc<Special>,
 }
 
 impl Stack {
@@ -53,7 +56,7 @@ impl Stack {
         Self {
             item,
             count,
-            special: Special::default(),
+            special: Arc::default(),
         }
     }
 
@@ -68,6 +71,20 @@ impl Stack {
             count,
             ..self.clone()
         }
+    }
+
+    /// About how many bytes are special about it.
+    pub(crate) fn size(&self) -> usize {
+        let added = self.special.added.iter();
+        added.map(|(_, value)| value.len() + 1).sum::<usize>() + self.special.gone.len()
+    }
+
+    /// Whether it is what a game takes it for. That gives of special things only
+    /// how many there are.
+    pub(crate) fn is_as_told(&self, item: i32, count: i32, [added, gone]: [usize; 2]) -> bool {
+        let special = &self.special;
+        [self.item, self.count] == [item, count]
+            && [special.added.len(), special.gone.len()] == [added, gone]
     }
 
     /// Reads what a game says that is in a slot.
@@ -97,7 +114,7 @@ impl Stack {
         Ok(Some(Self {
             item,
             count,
-            special,
+            special: Arc::new(special),
         }))
     }
 
@@ -105,6 +122,9 @@ impl Stack {
     /// what makes no sense to them, so others get only what is known to make some.
     /// The rest is kept with the item, for nobody to read.
     pub(crate) fn for_others(&self, catalog: &Catalog) -> Self {
+        if self.size() == 0 {
+            return self.clone();
+        }
         let mut file = special_to_file(&self.special, catalog);
         if let Some(Tag::Compound(data)) = file.get(DATA)
             && let Some(unknown) = data.get(OF_GAME)
@@ -115,7 +135,7 @@ impl Stack {
             file.set(DATA, Tag::Compound(data));
         }
         Self {
-            special: special_from_file(&file, catalog),
+            special: Arc::new(special_from_file(&file, catalog)),
             ..*self
         }
     }
@@ -131,7 +151,7 @@ impl Stack {
         (count > 0).then_some(Self {
             item,
             count,
-            special,
+            special: Arc::new(special),
         })
     }
 

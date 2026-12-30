@@ -7,6 +7,7 @@ use std::sync::Arc;
 use tokio::io::AsyncRead;
 
 use crate::bytes::{Malformed, Put, Take};
+use crate::chests::Open;
 use crate::entry::{Guest, read_view};
 use crate::frame::{Incoming, frame, packet};
 use crate::hands::Eating;
@@ -60,6 +61,10 @@ pub(crate) struct Session<'a> {
     pub(crate) thrown: u32,
     /// What the player is eating.
     pub(crate) eating: Option<Eating>,
+    /// The screen that they have open.
+    pub(crate) open: Option<Open>,
+    /// How many they have opened.
+    pub(crate) windows: i32,
     /// The tick when they last walked over a block.
     walked: u64,
 }
@@ -116,6 +121,8 @@ pub(crate) async fn play<R: AsyncRead + Unpin>(
         owed: 0,
         thrown: 0,
         eating: None,
+        open: None,
+        windows: 0,
         walked: 0,
     };
     let leaving = loop {
@@ -140,6 +147,7 @@ pub(crate) async fn play<R: AsyncRead + Unpin>(
         }
     };
 
+    session.close_chest();
     session.view.close(session.player.id, shared);
     // While still in, so that coming back at once finds it.
     tokio::task::block_in_place(|| shared.keep(&session.player));
@@ -257,6 +265,7 @@ impl Session<'_> {
         }
         self.view.follow(&self.player, self.shared);
         self.look_around(moment);
+        self.watch_chest();
         self.eat().await;
         Ok(())
     }
@@ -343,8 +352,16 @@ impl Session<'_> {
             self.player.items().hold(packet.short()?)?;
             self.eating = None;
         } else if id == from_player.set_creative_mode_slot {
-            let thrown = self.player.items().hear(&mut packet)?;
+            let check = |stack| self.shared.catalog.check(&stack);
+            let thrown = self.player.items().hear(&mut packet, check)?;
             self.throw(thrown);
+        } else if id == from_player.container_click {
+            self.click(&mut packet)?;
+        } else if id == from_player.container_close {
+            let window = packet.var()?;
+            if self.open.as_ref().is_some_and(|open| open.window == window) {
+                self.close_chest();
+            }
         } else if id == from_player.swing {
             const OTHER: u8 = 3;
             self.player

@@ -12,7 +12,7 @@ const WORN: std::ops::Range<usize> = 5..9;
 /// Those in the bag, and those that the hand can take.
 pub(crate) const BAG: std::ops::Range<usize> = 9..36;
 pub(crate) const HANDS: std::ops::Range<usize> = 36..45;
-const OTHER_HAND: usize = 45;
+pub(crate) const OTHER_HAND: usize = 45;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Items {
@@ -21,6 +21,8 @@ pub(crate) struct Items {
     held: usize,
     /// The slots that the game has not been told of.
     changed: BTreeSet<usize>,
+    /// What hangs on the mouse while a screen is open.
+    pub(crate) carried: Option<Stack>,
 }
 
 impl Default for Items {
@@ -29,27 +31,46 @@ impl Default for Items {
             slots: [const { None }; SLOTS],
             held: 0,
             changed: BTreeSet::new(),
+            carried: None,
         }
     }
 }
 
 impl Items {
-    /// Takes in what a game says of a slot, and gives what it throws away.
-    pub(crate) fn hear(&mut self, packet: &mut Take<'_>) -> Result<Option<Stack>, Malformed> {
+    /// Takes in what a game says of a slot, and gives what it throws away. `check`
+    /// makes sure that there is such an item.
+    pub(crate) fn hear(
+        &mut self,
+        packet: &mut Take<'_>,
+        check: impl FnOnce(Stack) -> Option<Stack>,
+    ) -> Result<Option<Stack>, Malformed> {
         let slot = usize::try_from(packet.short()?);
-        let stack = Stack::read(packet)?;
+        let stack = Stack::read(packet)?.and_then(check);
         // Whatever is thrown away has a slot below zero.
         let Ok(slot) = slot else {
             return Ok(stack);
         };
-        if let Some(kept) = self.slots.get_mut(slot) {
-            *kept = stack;
-        }
+        self.note(slot, stack);
         Ok(None)
     }
 
     pub(crate) fn get(&self, slot: usize) -> Option<&Stack> {
         self.slots.get(slot)?.as_ref()
+    }
+
+    /// Takes in that something is in a slot which the game knows of by itself.
+    pub(crate) fn note(&mut self, slot: usize, stack: Option<Stack>) {
+        if let Some(kept) = self.slots.get_mut(slot) {
+            *kept = stack;
+        }
+    }
+
+    /// Puts what hangs on the mouse to the rest, and gives what there is no room
+    /// for. `most` tells how many of an item fit in one slot.
+    pub(crate) fn put_away(&mut self, most: impl Fn(i32) -> i32) -> Option<Stack> {
+        let stack = self.carried.take()?;
+        let left = self.give_some(&stack, most(stack.item));
+        (left > 0).then(|| stack.of(left))
     }
 
     /// Puts something in a slot, whatever was there.
@@ -226,7 +247,7 @@ mod tests {
         let mut items = Items::default();
         // Three of 9, with 5 being two bytes, and without 6.
         let said = [0, 36, 3, 9, 1, 1, 5, 2, 0xaa, 0xbb, 6];
-        assert_eq!(items.hear(&mut Take(&said)), Ok(None));
+        assert_eq!(items.hear(&mut Take(&said), Some), Ok(None));
         assert!(items.take(9, 1));
         let mut packet = Vec::new();
         put_stack(&mut packet, items.held());
@@ -244,14 +265,17 @@ mod tests {
         assert_eq!(items.drop_held(true), Some(Stack::plain(7, 2)));
         assert_eq!(items.drop_held(true), None);
         let said = [0xff, 0xff, 5, 7, 0, 0];
-        assert_eq!(items.hear(&mut Take(&said)), Ok(Some(Stack::plain(7, 5))));
+        assert_eq!(
+            items.hear(&mut Take(&said), Some),
+            Ok(Some(Stack::plain(7, 5)))
+        );
     }
 
     #[test]
     fn lies_are_refused() {
         let mut items = Items::default();
         let said = [0, 36, 3, 9, 0xff, 0xff, 0xff, 0xff, 7, 0];
-        assert_eq!(items.hear(&mut Take(&said)), Err(Malformed));
+        assert_eq!(items.hear(&mut Take(&said), Some), Err(Malformed));
         assert_eq!(items.hold(9), Err(Malformed));
         assert_eq!(items.hold(-1), Err(Malformed));
     }

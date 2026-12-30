@@ -6,7 +6,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -14,14 +14,17 @@ use flate2::Compression;
 use flate2::read::{GzDecoder, ZlibDecoder};
 use flate2::write::ZlibEncoder;
 
+use crate::whole::write_whole;
 use crate::world::ColumnAt;
 
 /// Files are made of pieces this long.
 const PIECE: usize = 4096;
 /// Where each column is, and then when each was written.
 const HEAD: usize = 2 * PIECE;
-/// How many pieces a column may take.
+/// How many pieces a column may take. A longer one has a file of its own.
 const MOST: usize = 255;
+/// What the kind has in it when a column has a file of its own.
+const ELSEWHERE: u8 = 0x80;
 /// No column is anywhere near as long.
 const LONGEST: u64 = 1 << 28;
 const GZIP: u8 = 1;
@@ -86,6 +89,11 @@ impl Regions {
         self.folder.join(format!("r.{}.{}.mca", at.x, at.z))
     }
 
+    /// Where a column goes that is too long for the file of its region.
+    fn own_path(&self, at: ColumnAt) -> PathBuf {
+        self.folder.join(format!("c.{}.{}.mcc", at.x, at.z))
+    }
+
     /// What is kept of a column, if anything.
     pub(crate) fn read(&self, at: ColumnAt) -> io::Result<Option<Vec<u8>>> {
         let region = RegionAt::of(at);
@@ -97,7 +105,7 @@ impl Regions {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             file => file?,
         };
-        read_column(&mut file, slot(at))
+        read_column(&mut file, slot(at), &self.own_path(at))
     }
 
     /// Writes columns of one file, all of them or none.
@@ -124,8 +132,19 @@ impl Regions {
         }
         let now = SystemTime::now().duration_since(UNIX_EPOCH);
         let now = now.map_or(0, |now| u32::try_from(now.as_secs()).unwrap_or(u32::MAX));
-        for (column, bytes) in columns {
-            let bytes = pack(bytes)?;
+        // All of them first, so that one that cannot be written leaves all alone.
+        let packed = columns.iter().map(|(at, bytes)| Ok((at, pack(bytes)?)));
+        let packed: Vec<_> = packed.collect::<io::Result<_>>()?;
+        let mut old = Vec::new();
+        for (column, mut bytes) in packed {
+            if bytes.len() > MOST * PIECE {
+                write_whole(&self.own_path(*column), &bytes[5..])?;
+                bytes = vec![0; PIECE];
+                bytes[..5].copy_from_slice(&[0, 0, 0, 1, ELSEWHERE | ZLIB]);
+            } else {
+                bytes.resize(bytes.len().next_multiple_of(PIECE), 0);
+                old.push(self.own_path(*column));
+            }
             let count = bytes.len() / PIECE;
             let size = u8::try_from(count).map_err(|_| broken("a column is too large"))?;
             let first = find_free(&mut is_used, count);
@@ -140,11 +159,16 @@ impl Regions {
         file.sync_data()?;
         file.seek(SeekFrom::Start(0))?;
         file.write_all(&head)?;
-        file.sync_data()
+        file.sync_data()?;
+        for path in old {
+            // Hardly any column has one, and one that stays is passed over.
+            drop(fs::remove_file(path));
+        }
+        Ok(())
     }
 }
 
-fn read_column(file: &mut File, slot: usize) -> io::Result<Option<Vec<u8>>> {
+fn read_column(file: &mut File, slot: usize, own: &Path) -> io::Result<Option<Vec<u8>>> {
     let mut head = Vec::new();
     file.take(PIECE as u64).read_to_end(&mut head)?;
     // The game makes files before it has anything to put in them.
@@ -164,8 +188,11 @@ fn read_column(file: &mut File, slot: usize) -> io::Result<Option<Vec<u8>>> {
     }
     let mut packed = vec![0; length - 1];
     file.read_exact(&mut packed)?;
+    if kind & ELSEWHERE != 0 {
+        packed = fs::read(own)?;
+    }
     let mut bytes = Vec::new();
-    match kind {
+    match kind & !ELSEWHERE {
         GZIP => GzDecoder::new(&*packed)
             .take(LONGEST)
             .read_to_end(&mut bytes)?,
@@ -178,17 +205,16 @@ fn read_column(file: &mut File, slot: usize) -> io::Result<Option<Vec<u8>>> {
     Ok(Some(bytes))
 }
 
-/// Packs a column the way it is in the file, filled up to whole pieces.
+/// Packs a column the way it is in the file.
 fn pack(bytes: &[u8]) -> io::Result<Vec<u8>> {
+    if bytes.len() as u64 >= LONGEST {
+        return Err(broken("a column is too large"));
+    }
     let mut packer = ZlibEncoder::new(vec![0, 0, 0, 0, ZLIB], Compression::default());
     packer.write_all(bytes)?;
     let mut column = packer.finish()?;
     let length = u32::try_from(column.len() - 4).map_err(|_| broken("a column is too large"))?;
     column[..4].copy_from_slice(&length.to_be_bytes());
-    column.resize(column.len().next_multiple_of(PIECE), 0);
-    if column.len() > MOST * PIECE {
-        return Err(broken("a column is too large"));
-    }
     Ok(column)
 }
 
@@ -267,14 +293,17 @@ mod tests {
     }
 
     #[test]
-    fn a_column_that_is_too_large_leaves_all_as_it_was() {
+    fn a_column_that_is_too_large_has_a_file_of_its_own() {
         let folder = tempfile::tempdir().unwrap();
         let regions = Regions::new(folder.path().to_owned());
         let region = RegionAt::of(HERE);
-        regions.write(region, &[(HERE, noise(10, 1))]).unwrap();
-        let both = [(HERE, noise(10, 2)), (THERE, noise(2 << 20, 1))];
-        assert!(regions.write(region, &both).is_err());
-        assert_eq!(regions.read(HERE).unwrap(), Some(noise(10, 1)));
-        assert_eq!(regions.read(THERE).unwrap(), None);
+        let own = folder.path().join("c.-1.33.mcc");
+        for (length, is_alone) in [(10, false), (2 << 20, true), (3 << 20, true), (10, false)] {
+            let both = [(HERE, noise(length, 2)), (THERE, noise(20, 1))];
+            regions.write(region, &both).unwrap();
+            assert_eq!(regions.read(HERE).unwrap(), Some(noise(length, 2)));
+            assert_eq!(regions.read(THERE).unwrap(), Some(noise(20, 1)));
+            assert_eq!(own.exists(), is_alone);
+        }
     }
 }

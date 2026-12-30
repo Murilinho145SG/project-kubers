@@ -7,6 +7,8 @@ use kubers_core::KrsBlock;
 use serde::Deserialize;
 
 use crate::chunk::State;
+use crate::holder::{Holder, drawn_as, holder_of};
+use crate::light::light_of;
 use crate::shapes::{Shape, shape_of};
 
 /// Tells where the front of a block is.
@@ -14,6 +16,8 @@ pub(crate) const FACING: &str = "facing";
 /// Tells which of its looks a block of a mod has, of which one is there always.
 pub(crate) const LOOK: &str = "look";
 const PLAIN: &str = "plain";
+/// The kind of most blocks, and of those of mods.
+const PLAIN_KIND: &str = "block";
 /// The ways that the front of a block can face, in the game's order.
 const FRONTS: [&str; 4] = ["north", "south", "west", "east"];
 
@@ -59,6 +63,12 @@ pub(crate) struct States {
     fluids: Vec<bool>,
     /// For each form, what of its place it fills.
     shapes: Vec<Option<Shape>>,
+    /// For each form, what it holds.
+    holders: Vec<Option<&'static Holder>>,
+    /// For each form, what the game draws it by, if not like most blocks.
+    drawn: Vec<Option<&'static str>>,
+    /// For each form, what it does to light from above.
+    lights: Vec<Option<usize>>,
 }
 
 impl States {
@@ -68,12 +78,11 @@ impl States {
             let kind = &block.definition.kind;
             let kind = kind.strip_prefix("minecraft:").unwrap_or(kind);
             for state in block.states {
-                let shape = shape_of(kind, &state.properties);
                 let named = Named {
                     block: name.clone(),
                     properties: state.properties,
                 };
-                all.put(state.id, named, state.default, shape);
+                all.put(state.id, named, state.default, kind);
             }
         }
         all
@@ -106,20 +115,26 @@ impl States {
                 // Plain, and with its front in the north.
                 let is_usual = number == 0 && *front == fronts[0];
                 let state = State::try_from(self.names.len()).ok()?;
-                self.put(state, named, is_usual, Some(Shape::WHOLE));
+                self.put(state, named, is_usual, PLAIN_KIND);
             }
         }
         Some(())
     }
 
-    fn put(&mut self, id: State, named: Named, is_usual: bool, shape: Option<Shape>) {
+    fn put(&mut self, id: State, named: Named, is_usual: bool, kind: &str) {
         let at = usize::from(id);
         if self.names.len() <= at {
             self.names.resize(at + 1, Named::default());
             self.fluids.resize(at + 1, false);
             self.shapes.resize(at + 1, None);
+            self.holders.resize(at + 1, None);
+            self.drawn.resize(at + 1, None);
+            self.lights.resize(at + 1, None);
         }
-        self.shapes[at] = shape;
+        self.shapes[at] = shape_of(kind, &named.properties);
+        self.holders[at] = holder_of(kind);
+        self.drawn[at] = drawn_as(kind);
+        self.lights[at] = light_of(kind, &named.properties);
         let water = named.properties.get("waterlogged");
         self.fluids[at] = water.is_some_and(|is| is == "true")
             || matches!(
@@ -136,6 +151,25 @@ impl States {
     /// What of its place a block fills, or nothing if things fall through it.
     pub(crate) fn shape(&self, state: State) -> Option<Shape> {
         *self.shapes.get(usize::from(state))?
+    }
+
+    /// What a block holds, if it holds items.
+    pub(crate) fn holder(&self, state: State) -> Option<&'static Holder> {
+        *self.holders.get(usize::from(state))?
+    }
+
+    /// For each form, what the game draws it by, if not like most blocks.
+    pub(crate) fn drawn(&self) -> &[Option<&'static str>] {
+        &self.drawn
+    }
+
+    /// For each form, what it does to light from above.
+    pub(crate) fn lights(&self) -> &[Option<usize>] {
+        &self.lights
+    }
+
+    pub(crate) fn property(&self, state: State, name: &str) -> Option<&str> {
+        Some(self.name(state)?.properties.get(name)?)
     }
 
     pub(crate) fn is_of_a_mod(&self, state: State) -> bool {

@@ -1,6 +1,7 @@
 //! A column of the world, 16 blocks wide, and how the game is told of it.
 
 use crate::bytes::{Malformed, Put};
+use crate::light::write_light;
 
 /// The number that the game has for a block in one of its forms.
 pub(crate) type State = u16;
@@ -12,9 +13,7 @@ pub(crate) const HEIGHT: usize = SECTIONS * 16;
 
 const AIR: State = 0;
 /// Blocks in a cube of 16.
-const CUBE: usize = 4096;
-/// Full light for a cube, two blocks to a byte.
-const LIT: [u8; CUBE / 2] = [0xff; CUBE / 2];
+pub(crate) const CUBE: usize = 4096;
 /// The heights that the game asks for: the surface, what stops movement, and
 /// the same without leaves.
 const HEIGHTMAPS: [i32; 3] = [1, 4, 5];
@@ -46,6 +45,10 @@ pub(crate) struct Cube {
 pub(crate) struct Facts<'a> {
     /// For every state, whether it is water or lava.
     pub(crate) fluids: &'a [bool],
+    /// For every state, what it does to light from above.
+    pub(crate) lights: &'a [Option<usize>],
+    /// For every state, by which number the game draws it, if not like most.
+    pub(crate) drawn: &'a [Option<i32>],
     /// The number of the only biome there is so far.
     pub(crate) biome: i32,
 }
@@ -153,18 +156,25 @@ impl Chunk {
     /// How many blocks from the bottom up to the highest that is not air, by `z`
     /// and then `x`.
     fn heights(&self) -> [usize; 256] {
+        self.highest(|state| (state != AIR).then_some(1))
+    }
+
+    /// The same for the highest that `counts` gives a number for, which is how
+    /// much of itself counts too.
+    fn highest(&self, counts: impl Fn(State) -> Option<usize>) -> [usize; 256] {
         let mut heights = [0; 256];
         for (number, section) in self.sections.iter().enumerate() {
             match section {
-                Section::Same(AIR) => {}
-                Section::Same(_) => heights = [(number + 1) * 16; 256],
+                Section::Same(state) => {
+                    if let Some(own) = counts(*state) {
+                        heights = [number * 16 + 15 + own; 256];
+                    }
+                }
                 Section::Mixed(states) => {
-                    for (at, _) in states
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, state)| **state != AIR)
-                    {
-                        heights[at % 256] = number * 16 + at / 256 + 1;
+                    for (at, state) in states.iter().enumerate() {
+                        if let Some(own) = counts(*state) {
+                            heights[at % 256] = number * 16 + at / 256 + own;
+                        }
                     }
                 }
             }
@@ -195,9 +205,48 @@ impl Chunk {
         }
         packet.count(blocks.len());
         packet.raw(&blocks);
-        // What blocks hold.
-        packet.count(0);
-        write_light(packet, &heights);
+        self.write_drawn(packet, facts);
+        let light = |state| *facts.lights.get(usize::from(state))?;
+        write_light(packet, &self.highest(light));
+    }
+}
+
+impl Chunk {
+    /// Every block that `finds` gives something for, with its place inside the
+    /// column.
+    pub(crate) fn find<T>(&self, finds: impl Fn(State) -> Option<T>) -> Vec<([u8; 2], i16, T)> {
+        const LOWEST: i16 = -64;
+        const { assert!(LOWEST as i32 == BOTTOM) };
+        let mut found = Vec::new();
+        for (bottom, section) in (LOWEST..).step_by(16).zip(&self.sections) {
+            let states: &[State] = match section {
+                Section::Same(AIR) => &[],
+                Section::Same(state) => &[*state; CUBE],
+                Section::Mixed(states) => &states[..],
+            };
+            for (at, state) in states.iter().enumerate() {
+                if let Some(it) = finds(*state) {
+                    let [y, z, x] = [at >> 8, at >> 4 & 15, at & 15]
+                        .map(|part| u8::try_from(part).unwrap_or_default());
+                    found.push(([x, z], bottom + i16::from(y), it));
+                }
+            }
+        }
+        found
+    }
+
+    /// Tells of the blocks that the game draws only when it is told of each.
+    fn write_drawn(&self, packet: &mut Vec<u8>, facts: Facts<'_>) {
+        /// In place of what is special about it.
+        const NOTHING: u8 = 0;
+        let drawn = self.find(|state| *facts.drawn.get(usize::from(state))?);
+        packet.count(drawn.len());
+        for ([x, z], y, kind) in drawn {
+            packet.byte(x << 4 | z);
+            packet.short(y);
+            packet.var(kind);
+            packet.byte(NOTHING);
+        }
     }
 }
 
@@ -291,54 +340,14 @@ fn pack(numbers: impl Iterator<Item = u64>, bits: u32) -> Vec<i64> {
     packed.into_iter().map(u64::cast_signed).collect()
 }
 
-/// Writes the light of the sky: all of it down to the highest block, and none
-/// below. The game works out the rest where something changes.
-fn write_light(packet: &mut Vec<u8>, heights: &[usize; 256]) {
-    let (mut lit, mut dark) = (0_i64, 0_i64);
-    let mut cubes: Vec<[u8; CUBE / 2]> = Vec::new();
-    let lowest = heights.iter().copied().min().unwrap_or_default();
-    let highest = heights.iter().copied().max().unwrap_or_default();
-    // The game also has one cube of light below the world and one above.
-    for number in 0..SECTIONS + 2 {
-        let (from, to) = (number * 16, number * 16 + 16);
-        // Counted from the bottom of the world, from which heights are too.
-        if to <= lowest + 16 {
-            dark |= 1 << number;
-            continue;
-        }
-        lit |= 1 << number;
-        if from >= highest + 16 {
-            cubes.push(LIT);
-            continue;
-        }
-        let mut cube = [0; CUBE / 2];
-        for at in (0..CUBE).filter(|at| from + at / 256 >= heights[at % 256] + 16) {
-            cube[at / 2] |= if at % 2 == 0 { 0x0f } else { 0xf0 };
-        }
-        cubes.push(cube);
-    }
-    let masks = [lit, 0, dark, (1 << (SECTIONS + 2)) - 1];
-    for mask in masks {
-        packet.count(usize::from(mask != 0));
-        if mask != 0 {
-            packet.long(mask);
-        }
-    }
-    packet.count(cubes.len());
-    for cube in cubes {
-        packet.count(cube.len());
-        packet.raw(&cube);
-    }
-    // No block gives light so far.
-    packet.count(0);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::bytes::Take;
 
     const FACTS: Facts<'_> = Facts {
+        lights: &[Some(1); 30_000],
+        drawn: &[None, None, None, Some(9)],
         fluids: &{
             let mut fluids = [false; 30_000];
             fluids[86] = true;
@@ -438,5 +447,16 @@ mod tests {
             assert_eq!(chunk.get(0, y, 0), None);
         }
         assert_eq!(chunk.get(0, 319, 0), Some(AIR));
+    }
+
+    #[test]
+    fn blocks_that_are_drawn_apart_are_told_with_their_places() {
+        let mut chunk = Chunk::empty();
+        chunk.set(-47, -64, 5, 3);
+        chunk.set(-48, 300, 15, 3);
+        let mut packet = Vec::new();
+        chunk.write_drawn(&mut packet, FACTS);
+        let expected = [2, 0x15, 0xff, 0xc0, 9, 0, 0x0f, 1, 44, 9, 0];
+        assert_eq!(packet, expected);
     }
 }

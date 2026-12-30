@@ -74,7 +74,7 @@ impl Ground {
         }
     }
 
-    fn put(&self, stack: Stack, at: [f64; 3], motion: [f64; 3], by: Option<u128>) {
+    fn put(&self, stack: Stack, [at, motion]: [[f64; 3]; 2], delay: i32, by: Option<u128>) {
         let left = Left {
             uuid: Chance::new().uuid(),
             stack,
@@ -84,7 +84,7 @@ impl Ground {
                 is_on_ground: false,
             },
             age: 0,
-            delay: if by.is_some() { THROWN } else { FRESH },
+            delay,
             by,
             written: Compound::default(),
         };
@@ -108,7 +108,8 @@ impl Ground {
             -pitch.sin() * FAR + 0.1 + chance.between(-0.1, 0.1),
             yaw.cos() * pitch.cos() * FAR + turn.sin() * aside,
         ];
-        self.put(stack, [from.x, from.y + HANDS, from.z], motion, Some(by));
+        let at = [from.x, from.y + HANDS, from.z];
+        self.put(stack, [at, motion], THROWN, Some(by));
     }
 
     /// Leaves items where a block was that they come from.
@@ -122,11 +123,11 @@ impl Ground {
             near(f64::from(z) + 0.5),
         ];
         let motion = [chance.between(-0.1, 0.1), 0.2, chance.between(-0.1, 0.1)];
-        self.put(stack, at, motion, None);
+        self.put(stack, [at, motion], FRESH, None);
     }
 
-    /// Spills items all over a place, in several parts.
-    pub(crate) fn spill(&self, stack: &Stack, place: Place) {
+    /// Spills items all over a place, in several parts. `by` is whose they were.
+    pub(crate) fn spill(&self, stack: &Stack, place: Place, by: Option<u128>) {
         let mut chance = Chance::new();
         let half = SIZE / 2.0;
         let mut within = |corner: i32| f64::from(corner) + chance.between(half, 1.0 - half);
@@ -138,7 +139,7 @@ impl Ground {
             left -= part;
             let mut about = |middle: f64| middle + 0.115 * (chance.part() - chance.part());
             let motion = [about(0.0), about(0.2), about(0.0)];
-            self.put(stack.of(part), at, motion, None);
+            self.put(stack.of(part), [at, motion], FRESH, by);
         }
     }
 

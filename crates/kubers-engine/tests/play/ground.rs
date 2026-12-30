@@ -59,7 +59,11 @@ fn what_lies_around_is_there_the_next_time() {
     let mut ana = Game::join(engine.address(), "Ana");
     ana.put_in_hand(&[5, STONE_ITEM, 0, 0]);
     ana.throw();
-    wait_for_item(&mut ana);
+    let (item, _) = wait_for_item(&mut ana);
+    // Once it lies still, for it has to be found where it appears later on.
+    ana.wait_for("entity_position_sync", |packet| {
+        packet[0] == item && packet.last() == Some(&1)
+    });
     // Saved with it there and by closing, but it is there only once.
     engine.save().unwrap();
     engine.close().unwrap();

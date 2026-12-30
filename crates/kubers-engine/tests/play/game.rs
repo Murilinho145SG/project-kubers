@@ -1,214 +1,28 @@
-//! A game that plays without showing anything, and files like those that a real
-//! one writes about itself.
+//! A game that plays without showing anything.
 
-use std::collections::HashMap;
-use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::path::Path;
 use std::time::Duration;
 
 use flate2::read::ZlibDecoder;
-use kubers_engine::Sources;
-use serde_json::json;
-use zip::ZipWriter;
-use zip::write::SimpleFileOptions;
+
+use crate::reports::number;
 
 pub(crate) const STONE_ITEM: u8 = 1;
 pub(crate) const STONE_STATE: u8 = 4;
+pub(crate) const CHEST_ITEM: u8 = 2;
+/// The first form of a chest: a small one with its front in the north. The other
+/// halves come next, and then the same for the other sides.
+pub(crate) const CHEST: u8 = 5;
+/// The screens of small and large chests.
+pub(crate) const SMALL: u8 = 2;
+pub(crate) const LARGE: u8 = 5;
 /// Something special about an item that the engine understands, and something that
 /// it does not.
 pub(crate) const DAMAGE: u8 = 3;
 pub(crate) const DYE: u8 = 43;
 /// The number of items among creatures and things.
 pub(crate) const ITEM: u8 = 1;
-const PROTOCOL: i32 = 775;
-
-type Packets = (&'static str, &'static str, &'static [&'static str]);
-
-/// The packets of the made-up game, each numbered by its place.
-const PACKETS: [Packets; 6] = [
-    (
-        "login",
-        "clientbound",
-        &["login_disconnect", "login_finished", "login_compression"],
-    ),
-    ("login", "serverbound", &["hello", "login_acknowledged"]),
-    (
-        "configuration",
-        "clientbound",
-        &[
-            "custom_payload",
-            "disconnect",
-            "finish_configuration",
-            "ping",
-            "registry_data",
-            "select_known_packs",
-            "update_enabled_features",
-            "update_tags",
-        ],
-    ),
-    (
-        "configuration",
-        "serverbound",
-        &[
-            "client_information",
-            "custom_payload",
-            "finish_configuration",
-            "pong",
-            "select_known_packs",
-        ],
-    ),
-    (
-        "play",
-        "clientbound",
-        &[
-            "add_entity",
-            "animate",
-            "block_changed_ack",
-            "block_update",
-            "chunk_batch_finished",
-            "chunk_batch_start",
-            "commands",
-            "container_set_content",
-            "container_set_slot",
-            "disconnect",
-            "entity_event",
-            "entity_position_sync",
-            "forget_level_chunk",
-            "game_event",
-            "keep_alive",
-            "level_chunk_with_light",
-            "level_event",
-            "level_particles",
-            "login",
-            "move_entity_pos_rot",
-            "player_abilities",
-            "player_info_remove",
-            "player_info_update",
-            "player_position",
-            "remove_entities",
-            "rotate_head",
-            "set_chunk_cache_center",
-            "set_default_spawn_position",
-            "set_entity_data",
-            "set_entity_motion",
-            "set_held_slot",
-            "set_subtitle_text",
-            "set_time",
-            "set_title_text",
-            "sound",
-            "system_chat",
-            "take_item_entity",
-            "update_mob_effect",
-        ],
-    ),
-    (
-        "play",
-        "serverbound",
-        &[
-            "accept_teleportation",
-            "chat",
-            "chat_command",
-            "chunk_batch_received",
-            "client_information",
-            "keep_alive",
-            "move_player_pos",
-            "move_player_pos_rot",
-            "move_player_rot",
-            "player_action",
-            "player_input",
-            "set_carried_item",
-            "set_creative_mode_slot",
-            "swing",
-            "use_item",
-            "use_item_on",
-        ],
-    ),
-];
-
-fn number(part: &str, way: &str, name: &str) -> u8 {
-    let (.., names) = PACKETS
-        .iter()
-        .find(|(a_part, a_way, _)| (*a_part, *a_way) == (part, way))
-        .unwrap();
-    let at = names.iter().position(|a_name| *a_name == name);
-    u8::try_from(at.unwrap_or_else(|| panic!("no packet {name}"))).unwrap()
-}
-
-/// Writes what the made-up game says of itself.
-pub(crate) fn sources(folder: &Path, version: &str) -> Sources {
-    let mut packets: HashMap<&str, HashMap<&str, serde_json::Value>> = HashMap::new();
-    for (part, way, names) in PACKETS {
-        let numbered = names.iter().enumerate();
-        let numbered = numbered.map(|(at, name)| {
-            let name = format!("minecraft:{name}");
-            (name, json!({ "protocol_id": at }))
-        });
-        let ways = packets.entry(part).or_default();
-        ways.insert(way, numbered.collect());
-    }
-    let names = ["air", "bedrock", "dirt", "grass_block", "stone"];
-    let blocks: HashMap<_, _> = names
-        .iter()
-        .enumerate()
-        .map(|(id, name)| {
-            let kind = if *name == "air" { "air" } else { "block" };
-            let block = json!({
-                "definition": { "type": format!("minecraft:{kind}") },
-                "states": [{ "id": id, "default": true }],
-            });
-            (format!("minecraft:{name}"), block)
-        })
-        .collect();
-    let numbered = names.iter().enumerate();
-    let numbered: HashMap<_, _> = numbered
-        .map(|(id, name)| (format!("minecraft:{name}"), json!({ "protocol_id": id })))
-        .collect();
-    let registries = json!({
-        "minecraft:block": { "entries": numbered },
-        "minecraft:item": { "entries": {
-            "minecraft:air": { "protocol_id": 0 },
-            "minecraft:stone": { "protocol_id": STONE_ITEM },
-        }},
-        "minecraft:data_component_type": { "entries": {
-            "minecraft:custom_data": { "protocol_id": 0 },
-            "minecraft:damage": { "protocol_id": DAMAGE },
-            "minecraft:dye": { "protocol_id": DYE },
-        } },
-        "minecraft:entity_type": { "entries": {
-            "minecraft:item": { "protocol_id": ITEM },
-            "minecraft:player": { "protocol_id": 3 },
-        } },
-    });
-    for (name, report) in [
-        ("packets", json!(packets)),
-        ("blocks", json!(blocks)),
-        ("registries", registries),
-    ] {
-        let file = folder.join(name).with_extension("json");
-        fs::write(file, report.to_string()).unwrap();
-    }
-    let jar = folder.join("server.jar");
-    let mut zip = ZipWriter::new(File::create(&jar).unwrap());
-    let about =
-        json!({ "name": version, "protocol_version": PROTOCOL, "world_version": 1 }).to_string();
-    for (name, text) in [
-        ("version.json", about.as_str()),
-        ("data/minecraft/worldgen/biome/plains.json", "{}"),
-        ("data/minecraft/dimension_type/overworld.json", "{}"),
-        ("data/minecraft/world_clock/overworld.json", "{}"),
-    ] {
-        zip.start_file(name, SimpleFileOptions::default()).unwrap();
-        zip.write_all(text.as_bytes()).unwrap();
-    }
-    zip.finish().unwrap();
-    Sources {
-        reports: folder.to_owned(),
-        jar,
-    }
-}
-
 fn put_var(to: &mut Vec<u8>, number: usize) {
     let mut left = number;
     while left > 0x7f {
@@ -394,6 +208,13 @@ impl Game {
         packet.extend([0; 3 * 4 + 2]);
         packet.push(order);
         self.send("use_item_on", &packet);
+    }
+
+    /// Clicks into the first screen that was opened. `state` is what it was told
+    /// last, and `claims` is what it says that came of the click.
+    pub(crate) fn click(&mut self, state: u8, slot: u8, [button, kind]: [u8; 2], claims: &[u8]) {
+        let click = [&[1, state, 0, slot, button, kind], claims].concat();
+        self.send("container_click", &click);
     }
 
     /// Throws away all that is in the hand.

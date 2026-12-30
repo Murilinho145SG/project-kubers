@@ -155,7 +155,8 @@ impl Player {
         let mut items = self.items();
         let done = does(&mut items);
         for (slot, stack) in items.news() {
-            self.outbox.send(show::slot(slot, stack.as_ref(), numbers));
+            self.outbox
+                .send(show::slot([0, 0], slot, stack.as_ref(), numbers));
         }
         done
     }
