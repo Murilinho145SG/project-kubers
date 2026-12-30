@@ -67,7 +67,7 @@ numbers! {
     play_to clientbound {
         add_entity animate block_changed_ack block_event block_update chunk_batch_finished
         chunk_batch_start commands container_close container_set_content container_set_data
-        container_set_slot custom_payload damage_event disconnect entity_event entity_position_sync forget_level_chunk game_event keep_alive
+        container_set_slot custom_payload damage_event disconnect entity_event entity_position_sync explode forget_level_chunk game_event keep_alive
         level_chunk_with_light level_event level_particles login move_entity_pos_rot open_screen
         player_abilities player_info_remove player_info_update player_position remove_entities
         rotate_head set_chunk_cache_center set_cursor_item set_default_spawn_position
@@ -77,7 +77,7 @@ numbers! {
     play_from serverbound {
         accept_teleportation attack chat chat_command chunk_batch_received client_information
         container_button_click container_click container_close interact keep_alive move_player_pos move_player_pos_rot
-        move_player_rot player_action player_input set_carried_item set_creative_mode_slot swing
+        move_player_rot player_abilities player_action player_input set_carried_item set_creative_mode_slot swing
         use_item use_item_on
     }
 }

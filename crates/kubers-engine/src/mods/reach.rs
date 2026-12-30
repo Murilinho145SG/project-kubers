@@ -228,6 +228,18 @@ impl Reach {
         DONE
     }
 
+    pub(super) fn explode(&self, place: Place, power: f32) -> i32 {
+        /// What mods are told that more is taken for.
+        const MOST: f32 = 16.0;
+        if self.state(place).is_none() {
+            return OUT_OF_REACH;
+        }
+        let power = if power.is_nan() { 0.0 } else { power };
+        let power = power.clamp(0.0, MOST);
+        self.shared.explode(place, power, self.chain + 1);
+        DONE
+    }
+
     pub(super) fn drop_item(&self, place: Place, name: &str, count: i32) -> i32 {
         let catalog = &self.shared.catalog;
         let Some(item) = catalog.known("item", name) else {

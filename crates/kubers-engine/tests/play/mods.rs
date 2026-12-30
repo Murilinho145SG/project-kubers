@@ -31,6 +31,7 @@ fn made_up() -> KrsMod {
             id: "box".to_owned(),
             has_front: false,
             looks: vec!["lit".to_owned()],
+            resistance: 1.5,
             storage: None,
         }],
         fluids: Vec::new(),
@@ -43,6 +44,7 @@ fn made_up() -> KrsMod {
             blow: None,
         }],
         mobs: Vec::new(),
+        resistances: [].into(),
         loot: [("try:box".to_owned(), BOX_LEAVES.to_owned())].into(),
         commands: ["fail", "spin", "break", "put", "take", "rule"]
             .map(command)

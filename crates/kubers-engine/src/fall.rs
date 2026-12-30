@@ -13,7 +13,7 @@ const AIR: f64 = 0.98;
 const SLIDES: f64 = 0.6;
 /// The most that anything goes in a tick.
 const FASTEST: f64 = 3.0;
-const ROOM: Size = Size {
+pub(crate) const ROOM: Size = Size {
     wide: SIZE,
     high: SIZE,
 };

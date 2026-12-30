@@ -76,8 +76,11 @@ fn read(package: Package) -> KrsMod {
         ..
     } = package;
     let loot = loot(&manifest);
+    let resistances = manifest.changes.resistances();
     let blocks = manifest.blocks.iter().map(|(id, block)| KrsBlock {
         id: id.clone(),
+        // As in the game, where both are one number for blocks of mods.
+        resistance: block.hardness,
         has_front: block.front,
         looks: block.looks.keys().cloned().collect(),
         storage: plain::storage(&manifest, id, block),
@@ -115,6 +118,7 @@ fn read(package: Package) -> KrsMod {
         id: manifest.id,
         name: manifest.name,
         loot,
+        resistances,
         asks,
         program,
     }

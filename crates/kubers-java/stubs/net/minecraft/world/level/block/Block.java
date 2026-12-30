@@ -24,6 +24,10 @@ public class Block extends BlockBehaviour implements ItemLike {
         return null;
     }
 
+    public float getExplosionResistance() {
+        return 0;
+    }
+
     public final BlockState defaultBlockState() {
         return null;
     }

@@ -7,6 +7,7 @@
 //! and names come from what the player's own copy says of itself, in a
 //! [`Catalog`].
 
+mod blast;
 mod buckets;
 mod bytes;
 mod catalog;
@@ -57,6 +58,7 @@ mod states;
 mod store;
 mod tags;
 mod touch;
+mod toughness;
 mod view;
 mod waits;
 mod wares;

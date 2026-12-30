@@ -222,6 +222,7 @@ pub(crate) fn made_up() -> KrsMod {
         id: id.to_owned(),
         has_front: false,
         looks: Vec::new(),
+        resistance: 1.5,
         storage: Some(storage),
     };
     let energy = |gives| {
@@ -284,6 +285,7 @@ pub(crate) fn made_up() -> KrsMod {
         }],
         mobs: Vec::new(),
         loot: [].into(),
+        resistances: [].into(),
         commands: commands().iter().map(command).collect(),
         asks: Vec::new(),
         program: program(),

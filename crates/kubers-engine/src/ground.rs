@@ -6,16 +6,18 @@ use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
 
+use crate::blast::Hit;
 use crate::bytes::Place;
 use crate::catalog::Catalog;
 use crate::chance::Chance;
-use crate::fall::{Fall, SIZE};
+use crate::fall::{Fall, ROOM, SIZE};
 use crate::kept::{Kept, sort};
 use crate::litter::Left;
 use crate::lying::{Look, Lying, gather};
 use crate::moment::Seen;
 use crate::nbt::Compound;
 use crate::players::Spot;
+use crate::solid::Room;
 use crate::stack::Stack;
 use crate::world::{ColumnAt, World};
 
@@ -103,6 +105,32 @@ impl Ground {
             let mut about = |middle: f64| middle + 0.115 * (chance.part() - chance.part());
             let motion = [about(0.0), about(0.2), about(0.0)];
             self.put(stack.of(part), [at, motion], FRESH, by);
+        }
+    }
+
+    /// Has an explosion get to all that lies around. `hit` tells what it does to
+    /// something that takes up a room and has its eyes somewhere.
+    pub(crate) fn hit(&self, catalog: &Catalog, hit: impl Fn(&Room, [f64; 3]) -> Option<Hit>) {
+        /// What items stand in half hearts, and where the game has their eyes.
+        const STANDS: f32 = 4.0;
+        const EYES: f64 = SIZE * 0.85;
+        for pile in self.kept.piles().values_mut() {
+            let before = pile.things.len();
+            pile.things.retain_mut(|it| {
+                let [x, y, z] = it.left.fall.at;
+                let Some(hit) = hit(&Room::of([x, y, z], ROOM), [x, y + EYES, z]) else {
+                    return true;
+                };
+                for (motion, push) in it.left.fall.motion.iter_mut().zip(hit.push) {
+                    *motion += push;
+                }
+                // What withers leave is made for that.
+                hit.harm <= STANDS
+                    || catalog.item(it.left.stack.item) == Some("minecraft:nether_star")
+            });
+            if pile.things.len() < before {
+                pile.changes += 1;
+            }
         }
     }
 

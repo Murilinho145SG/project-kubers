@@ -69,9 +69,7 @@ impl Session<'_> {
 
     /// Fills or empties a bucket where the player looks.
     pub(crate) fn use_bucket_in_world(&self, is_other_hand: bool, [yaw, pitch]: [f32; 2]) {
-        /// How high eyes are, also of those who sneak, and how far they reach who
-        /// build freely.
-        const EYES: [f64; 2] = [1.62, 1.27];
+        /// How far they reach who build freely.
         const REACH: f64 = 5.0;
         let (world, states) = (&self.shared.world, &self.shared.catalog.states);
         let Some(held) = self.held_item(is_other_hand) else {
@@ -81,8 +79,6 @@ impl Session<'_> {
         if fluid.is_none() && held != EMPTY {
             return;
         }
-        let spot = self.player.spot();
-        let eyes = EYES[usize::from(self.player.is_sneaking())];
         let shape = |place| {
             let state = world.get_seen(place)?;
             // Only an empty one gets hold of what flows from there.
@@ -92,8 +88,8 @@ impl Session<'_> {
                 None => states.shape(state),
             }
         };
-        let eyes = [spot.x, spot.y + eyes, spot.z];
-        let Some((place, side)) = target(eyes, direction(yaw, pitch), REACH, shape) else {
+        let Some((place, side)) = target(self.player.eyes(), direction(yaw, pitch), REACH, shape)
+        else {
             return;
         };
         match fluid {

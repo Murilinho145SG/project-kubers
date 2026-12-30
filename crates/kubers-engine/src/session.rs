@@ -353,6 +353,9 @@ impl Session<'_> {
         } else if id == from_player.player_input {
             const SNEAKS: u8 = 32;
             self.player.sneak(packet.byte()? & SNEAKS != 0);
+        } else if id == from_player.player_abilities {
+            const FLIES: u8 = 2;
+            self.player.fly(packet.byte()? & FLIES != 0);
         } else if id == from_player.chat_command {
             // As long as Java lets any text be.
             self.command(packet.string(32_767)?).await?;

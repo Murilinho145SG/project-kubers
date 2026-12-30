@@ -48,7 +48,7 @@ finds the root cause and says what to do about it.
    the right mods.
 10. **A server all in Rust** (started: a world where players walk, build and talk, kept in the
    game's own files, and kubers' own mods, on Minecraft 26.1.2). Next come what those mods still
-   miss: explosions, commands and hooks. Mods of Java need the classes of Minecraft's own
+   miss: commands and hooks. Mods of Java need the classes of Minecraft's own
    server, and stay with it.
 
 Do not build for a later stage before its turn.
@@ -414,8 +414,8 @@ can be tested with plain values.
   to its parent and then turns into the game. That needs no `unsafe`; macOS
   and Windows have no equivalent yet.
 
-`kubers-boost`, `kubers-bridge`, `kubers-fabric`, `kubers-krs`, `kubers-neoforge`,
-`kubers-screen` and `kubers-skins` have Java in them, for what has to run inside the game: agents added to the game's
+`kubers-boost`, `kubers-bridge`, `kubers-fabric`, `kubers-krs`, `kubers-minecraft`,
+`kubers-neoforge`, `kubers-screen` and `kubers-skins` have Java in them, for what has to run inside the game: agents added to the game's
 command, and mods. Third-party jars sit in `vendor/`, each listed in its README with
 its origin, checksum and license.
 
@@ -689,6 +689,9 @@ Mojang. The window has to say so.
 - Creatures do as the game's goals have it (`mind.rs`), by the game's numbers for steps (`step.rs`). A way is
   given up after 300 places (`path.rs`). Games are told of them every third tick, as by Java's server, and
   play the sounds of being hurt and dying themselves.
+- Explosions (`blast.rs`) go by the game's own numbers. How well blocks stand them is in none of its reports, so
+  `prepare_data` has a small program of ours ask the game (`Facts.java` in `kubers-minecraft`). What else is only
+  in its code can be had the same way.
 - The game works out by itself how items fall, so it is told where they are only once a second and when they
   come to rest. The game does not write down which shapes blocks have: `shapes.rs` is a simple likeness.
 - What blocks leave comes from the game's own tables (`loot.rs`), as without a tool. What such a table asks
@@ -855,6 +858,7 @@ means the file holds more than one concern: split it by responsibility.
   mods and with all of them, and join it with the same mods.
 - After changing `mods/` in `kubers-engine`, join with a real game and use the block of `examples/counter`
   before and after opening the server again, and try the starters `lamp`, `homes`, `lucky`, `wand`, `shop` and `machine`.
+  After changing `blast.rs`, have a mod blow up a box of some blocks on both engines and count what is gone.
   With `creature`, hatch, feed and hit some, and open the world in Java's server and here again.
 - After changing `flow.rs`, have Java's server prepare some fluids with `tick freeze`, let both engines go on
   with a copy of that world, and compare all blocks.

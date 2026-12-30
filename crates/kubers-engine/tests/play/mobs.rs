@@ -14,13 +14,13 @@ const EGG: u8 = FIRST_OF_MODS;
 const CLUB: u8 = EGG + 1;
 /// Its number comes behind that of players.
 const OX: u8 = 4;
-const LEAVES: &str = r#"{"pools": [{"rolls": 1, "entries": [{
+pub(crate) const LEAVES: &str = r#"{"pools": [{"rolls": 1, "entries": [{
     "type": "minecraft:item", "name": "minecraft:stone"}]}]}"#;
 /// Where games keep the health and whether it is a child, each with its form.
 const HEALTH: [u8; 2] = [9, 3];
 const IS_CHILD: [u8; 2] = [16, 8];
 
-fn made_up(asks: Vec<KrsQuestion>) -> KrsMod {
+pub(crate) fn made_up(asks: Vec<KrsQuestion>) -> KrsMod {
     let item = |id: &str, blow| KrsItem {
         id: id.to_owned(),
         stack: 1,
@@ -63,6 +63,7 @@ fn made_up(asks: Vec<KrsQuestion>) -> KrsMod {
             loot: LEAVES.to_owned(),
         }],
         loot: [].into(),
+        resistances: [].into(),
         commands: ["name", "wipe"].map(command).into(),
         asks,
         program: wat::parse_str(include_str!("mobs.wat")).unwrap(),
@@ -79,7 +80,7 @@ fn wait_for_ox(game: &mut Game) -> (u8, [f64; 3]) {
     (packet[0], take_at(&packet[18..]))
 }
 
-fn join_with_ox(engine: &Engine) -> (Game, u8) {
+pub(crate) fn join_with_ox(engine: &Engine) -> (Game, u8) {
     let mut game = Game::join(engine.address(), "Ana");
     game.wait("level_chunk_with_light");
     game.hold(EGG);

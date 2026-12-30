@@ -100,6 +100,7 @@ pub(crate) struct Now {
     /// How often it was asked to.
     puts: i32,
     is_sneaking: bool,
+    is_flying: bool,
     /// The hand that moved since the last tick, as the game numbers it.
     pub(crate) swung: Option<u8>,
 }
@@ -146,6 +147,21 @@ impl Player {
 
     pub(crate) fn sneak(&self, is_sneaking: bool) {
         lock(&self.now).is_sneaking = is_sneaking;
+    }
+
+    pub(crate) fn is_flying(&self) -> bool {
+        lock(&self.now).is_flying
+    }
+
+    pub(crate) fn fly(&self, is_flying: bool) {
+        lock(&self.now).is_flying = is_flying;
+    }
+
+    /// Where the eyes are, which is lower for those who sneak.
+    pub(crate) fn eyes(&self) -> [f64; 3] {
+        let now = lock(&self.now);
+        let high = if now.is_sneaking { 1.27 } else { 1.62 };
+        [now.spot.x, now.spot.y + high, now.spot.z]
     }
 
     pub(crate) fn items(&self) -> MutexGuard<'_, Items> {
@@ -212,6 +228,7 @@ impl Players {
                 awaited: Some(0),
                 puts: 0,
                 is_sneaking: false,
+                is_flying: false,
                 swung: None,
             }),
             items: Mutex::new(items),

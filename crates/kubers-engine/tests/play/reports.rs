@@ -73,6 +73,7 @@ const PACKETS: [Packets; 6] = [
             "disconnect",
             "entity_event",
             "entity_position_sync",
+            "explode",
             "forget_level_chunk",
             "game_event",
             "keep_alive",
@@ -121,6 +122,7 @@ const PACKETS: [Packets; 6] = [
             "move_player_pos",
             "move_player_pos_rot",
             "move_player_rot",
+            "player_abilities",
             "player_action",
             "player_input",
             "set_carried_item",
@@ -153,6 +155,17 @@ fn chest() -> serde_json::Value {
         }
     }
     json!({ "definition": { "type": "minecraft:chest" }, "states": states })
+}
+
+/// How well blocks stand explosions, as the real game has it.
+fn resistances() -> serde_json::Value {
+    json!({
+        "minecraft:bedrock": 3_600_000.0,
+        "minecraft:dirt": 0.5,
+        "minecraft:grass_block": 0.6,
+        "minecraft:stone": 6.0,
+        "minecraft:chest": 2.5,
+    })
 }
 
 /// Writes what the made-up game says of itself.
@@ -225,6 +238,7 @@ pub(crate) fn sources(folder: &Path, version: &str) -> Sources {
         } },
     });
     for (name, report) in [
+        ("resistances", resistances()),
         ("packets", json!(packets)),
         ("blocks", json!(blocks)),
         ("registries", registries),

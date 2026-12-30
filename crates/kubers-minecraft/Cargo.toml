@@ -18,5 +18,8 @@ zip.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 
+[build-dependencies]
+kubers-java.workspace = true
+
 [lints]
 workspace = true

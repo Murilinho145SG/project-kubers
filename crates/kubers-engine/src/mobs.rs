@@ -29,7 +29,7 @@ use crate::mods::{Being, Event};
 use crate::moment::Seen;
 use crate::nbt::Tag;
 use crate::server::Shared;
-use crate::solid::Solids;
+use crate::solid::{Room, Solids};
 use crate::world::{ColumnAt, World};
 
 /// All creatures.
@@ -102,6 +102,30 @@ impl Mobs {
         let all = piles.values().flat_map(|pile| &pile.things);
         let near = all.filter(|it| it.is_alive() && far(it.step.at, middle) <= most);
         near.take(MOST).map(Creature::being).collect()
+    }
+
+    /// All within that distance of a spot, with the room that each takes up and
+    /// where its eyes are.
+    pub(crate) fn within(&self, spot: [f64; 3], most: f64) -> Vec<(u128, Room, [f64; 3])> {
+        /// How high eyes are, as a part of all of it.
+        const EYES: f64 = 0.85;
+        let piles = self.0.piles();
+        let all = piles.values().flat_map(|pile| &pile.things);
+        let near = all.filter(|it| it.is_alive() && far(it.step.at, spot) <= most);
+        near.map(|it| {
+            let [x, y, z] = it.step.at;
+            (it.uuid, it.room(), [x, y + it.size().high * EYES, z])
+        })
+        .collect()
+    }
+
+    /// Adds to where it is going.
+    pub(crate) fn shove(&self, whom: u128, by: [f64; 3]) {
+        self.with(whom, |it| {
+            for (motion, by) in it.step.motion.iter_mut().zip(by) {
+                *motion += by;
+            }
+        });
     }
 
     pub(crate) fn place(&self, whom: u128) -> Option<Place> {

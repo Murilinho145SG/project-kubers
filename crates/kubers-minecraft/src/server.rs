@@ -17,10 +17,14 @@ use crate::{Minecraft, MinecraftError, Step, download, inside};
 /// The lists of what the jar holds, each in a folder of the same name. The
 /// server's own class path begins with the first too.
 const LISTS: [&str; 2] = ["versions", "libraries"];
+/// Asks the game for what its own reports leave out.
+const FACTS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/facts.jar"));
 
 /// A dedicated server that is ready to be started.
 #[derive(Debug)]
 pub struct ServerStart {
+    /// The version.
+    id: String,
     java: PathBuf,
     class_path: Vec<PathBuf>,
 }
@@ -53,7 +57,11 @@ impl Minecraft {
         self.net
             .fetch(vec![download(server, jar.clone())], progress)?;
         let class_path = unpack(&jar, &folder)?.ok_or_else(missing)?;
-        Ok(ServerStart { java, class_path })
+        Ok(ServerStart {
+            id: id.to_owned(),
+            java,
+            class_path,
+        })
     }
 }
 
@@ -90,21 +98,28 @@ impl Minecraft {
                 fs::remove_dir_all(&unfinished).map_err(MinecraftError::file(&unfinished))?;
             }
             fs::create_dir_all(&unfinished).map_err(MinecraftError::file(&unfinished))?;
-            let class_path = std::env::join_paths(&start.class_path).unwrap_or_default();
-            let done = Command::new(&start.java)
-                .arg("-cp")
-                .arg(class_path)
-                .args(["net.minecraft.data.Main", "--reports", "--output", "."])
-                .current_dir(&unfinished)
-                .stdin(Stdio::null())
-                .output()
-                .map_err(MinecraftError::file(&start.java))?;
             let written = unfinished.join("reports");
-            if !done.status.success() || !written.exists() {
+            start.ask(
+                &start.class_path,
+                &["net.minecraft.data.Main", "--reports", "--output", "."],
+                &unfinished,
+            )?;
+            if !written.exists() {
                 return Err(MinecraftError::NoReports(id.to_owned()));
             }
             fs::rename(&written, &reports).map_err(MinecraftError::file(&reports))?;
             fs::remove_dir_all(&unfinished).map_err(MinecraftError::file(&unfinished))?;
+        }
+        // Reports from before kubers asked for this do not have it.
+        let resistances = reports.join("resistances.json");
+        if !resistances.exists() {
+            const UNFINISHED: &str = "resistances.new";
+            let facts = folder.join("facts.jar");
+            write_whole(&facts, FACTS).map_err(MinecraftError::file(&facts))?;
+            let class_path = [&[facts], &start.class_path[..]].concat();
+            start.ask(&class_path, &["kubers.facts.Facts", UNFINISHED], &reports)?;
+            fs::rename(reports.join(UNFINISHED), &resistances)
+                .map_err(MinecraftError::file(&resistances))?;
         }
         // The first one listed is the game's own.
         let jar = start.class_path.into_iter().next();
@@ -114,6 +129,28 @@ impl Minecraft {
 }
 
 impl ServerStart {
+    /// Runs something of the game that writes files into a folder and ends.
+    fn ask(
+        &self,
+        class_path: &[PathBuf],
+        arguments: &[&str],
+        folder: &Path,
+    ) -> Result<(), MinecraftError> {
+        let done = Command::new(&self.java)
+            .arg("-cp")
+            .arg(std::env::join_paths(class_path).unwrap_or_default())
+            .args(arguments)
+            .current_dir(folder)
+            .stdin(Stdio::null())
+            .output()
+            .map_err(MinecraftError::file(&self.java))?;
+        if done.status.success() {
+            Ok(())
+        } else {
+            Err(MinecraftError::NoReports(self.id.clone()))
+        }
+    }
+
     /// The command, to be run in the server's folder. `memory` is in
     /// megabytes, and `port` where the server listens.
     #[must_use]

@@ -24,6 +24,7 @@ use crate::numbers::Numbers;
 use crate::stack::Stack;
 use crate::states::States;
 use crate::tags::{Names, Tags};
+use crate::toughness::Toughness;
 use crate::wares::{self, Ware};
 
 /// The registries that players' games are told of, in the order of the game's
@@ -145,6 +146,7 @@ pub struct Catalog {
     pub(crate) item_type: i32,
     /// What blocks leave when they break.
     pub(crate) loot: Loot,
+    pub(crate) toughness: Toughness,
     /// The creatures of mods.
     kinds: Vec<Arc<Kind>>,
 }
@@ -247,6 +249,7 @@ impl Catalog {
             entries.insert(name.to_owned(), last.map_or(0, |last| last + 1));
         }
         let kinds = Kind::all(mods, &names);
+        let toughness = Toughness::new(report(&sources.reports, "resistances")?, &states, mods);
         let placed = items.iter().map(|item| states.usual(item)).collect();
         let loot = Loot::read(&mut zip, &files, mods).map_err(CatalogError::file(jar))?;
         let kind = |name: &str| {
@@ -270,6 +273,7 @@ impl Catalog {
             player_type,
             item_type,
             loot,
+            toughness,
             kinds,
         })
     }

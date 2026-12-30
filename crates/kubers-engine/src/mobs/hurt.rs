@@ -19,6 +19,7 @@ const FEAR: u32 = 40;
 /// Why something is hurt, as the game and mods know it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Cause {
+    Explosion,
     Fall,
     Lava,
     Magic,
@@ -31,6 +32,7 @@ pub(crate) enum Cause {
 impl Cause {
     fn name(self) -> &'static str {
         match self {
+            Self::Explosion => "minecraft:explosion",
             Self::Fall => "minecraft:fall",
             Self::Lava => "minecraft:lava",
             Self::Magic => "minecraft:magic",

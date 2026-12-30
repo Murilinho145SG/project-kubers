@@ -227,6 +227,12 @@ impl States {
         Some(self.name(state)?.properties.get(name)?)
     }
 
+    /// Whether there is nothing at all in a place.
+    pub(crate) fn is_air(&self, state: State) -> bool {
+        const KINDS: [&str; 3] = ["minecraft:air", "minecraft:cave_air", "minecraft:void_air"];
+        KINDS.contains(&self.block(state))
+    }
+
     pub(crate) fn is_of_a_mod(&self, state: State) -> bool {
         !self.block(state).starts_with("minecraft:")
     }
@@ -314,6 +320,7 @@ mod tests {
             id: id.to_owned(),
             has_front,
             looks: looks.iter().map(|&look| look.to_owned()).collect(),
+            resistance: 1.5,
             storage: None,
         };
         states.add("a", &block("cube", false, &[])).unwrap();

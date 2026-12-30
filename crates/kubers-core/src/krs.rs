@@ -25,6 +25,8 @@ pub struct KrsMod {
     /// What blocks leave when they break, for each its table as the game has them.
     /// Those of others are there too, if the mod changes them.
     pub loot: BTreeMap<String, String>,
+    /// How well blocks of others stand explosions, where the mod changes that.
+    pub resistances: BTreeMap<String, f32>,
     /// What it wants to be asked before it happens.
     pub asks: Vec<KrsQuestion>,
     /// The program, in WebAssembly.
@@ -49,7 +51,7 @@ pub enum KrsQuestion {
 }
 
 /// A block of a mod.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct KrsBlock {
     /// Its name, without that of the mod.
     pub id: String,
@@ -57,6 +59,8 @@ pub struct KrsBlock {
     pub has_front: bool,
     /// How else it can look, besides `plain`.
     pub looks: Vec<String>,
+    /// How well it stands explosions. Stone has 6.
+    pub resistance: f32,
     /// What it holds and shows, if it is more than a block.
     pub storage: Option<KrsStorage>,
 }

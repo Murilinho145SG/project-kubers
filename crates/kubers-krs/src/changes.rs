@@ -57,6 +57,16 @@ struct Mob {
     drops: Option<Vec<Drop>>,
 }
 
+impl Changes {
+    /// How well blocks stand explosions now, by their whole names.
+    pub(crate) fn resistances(&self) -> BTreeMap<String, f32> {
+        let blocks = self.blocks.iter();
+        blocks
+            .filter_map(|(id, block)| Some((id.clone(), block.resistance?)))
+            .collect()
+    }
+}
+
 /// Something that a mod may have a say in.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]

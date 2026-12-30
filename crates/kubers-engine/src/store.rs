@@ -402,6 +402,7 @@ mod tests {
             id: "box".to_owned(),
             has_front: false,
             looks: Vec::new(),
+            resistance: 1.5,
             storage: None,
         };
         states.add("try", &of_a_mod).unwrap();

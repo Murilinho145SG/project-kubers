@@ -26,27 +26,44 @@ pub(crate) struct Loot(HashMap<String, Box<str>>);
 impl Shared {
     /// Leaves around a place what a block does when it breaks.
     pub(crate) fn leave(&self, place: Place, block: State) {
+        for (item, count) in self.left_by(block, None, &mut Chance::new()) {
+            self.pop_all(place, item, count);
+        }
+    }
+
+    /// The items that a block leaves this time, by their numbers. `power` is that of
+    /// the explosion that breaks it, if one does.
+    pub(crate) fn left_by(
+        &self,
+        block: State,
+        power: Option<f32>,
+        chance: &mut Chance,
+    ) -> Vec<(i32, i32)> {
         let catalog = &self.catalog;
-        let Some(block) = catalog.states.name(block) else {
-            return;
-        };
-        let left = catalog.loot.of(block, &mut Chance::new());
-        self.pop_all(place, left);
+        let left = catalog.states.name(block);
+        let left = left.map_or_default(|block| catalog.loot.of(block, power, chance));
+        self.numbered(left).collect()
     }
 
     /// Leaves what a table says that has nothing to do with a block.
     pub(crate) fn leave_all(&self, place: Place, table: &str, chance: &mut Chance) {
-        self.pop_all(place, roll(table, None, chance));
+        let of = Breaks {
+            block: None,
+            power: None,
+        };
+        for (item, count) in self.numbered(roll(table, of, chance)) {
+            self.pop_all(place, item, count);
+        }
     }
 
-    fn pop_all(&self, place: Place, items: Vec<(String, i32)>) {
-        let catalog = &self.catalog;
-        for (item, count) in items {
-            if let Some(item) = catalog.known("item", &item) {
-                for stack in catalog.in_stacks(item, count) {
-                    self.ground.pop(stack, place);
-                }
-            }
+    fn numbered(&self, items: Vec<(String, i32)>) -> impl Iterator<Item = (i32, i32)> {
+        let items = items.into_iter();
+        items.filter_map(|(item, count)| Some((self.catalog.known("item", &item)?, count)))
+    }
+
+    fn pop_all(&self, place: Place, item: i32, count: i32) {
+        for stack in self.catalog.in_stacks(item, count) {
+            self.ground.pop(stack, place);
         }
     }
 }
@@ -77,18 +94,31 @@ impl Loot {
 
     /// The items that a block leaves, by their names. One time they are others
     /// than the next.
-    pub(crate) fn of(&self, block: &Named, chance: &mut Chance) -> Vec<(String, i32)> {
+    fn of(&self, block: &Named, power: Option<f32>, chance: &mut Chance) -> Vec<(String, i32)> {
+        let of = Breaks {
+            block: Some(block),
+            power,
+        };
         let table = self.0.get(&block.block);
-        table.map_or_else(Vec::new, |table| roll(table, Some(block), chance))
+        table.map_or_default(|table| roll(table, of, chance))
     }
 }
 
+/// What a table is asked for.
+#[derive(Debug, Clone, Copy)]
+struct Breaks<'a> {
+    /// What breaks, if it is a block.
+    block: Option<&'a Named>,
+    /// How strong the explosion is that breaks it, if one does.
+    power: Option<f32>,
+}
+
 /// The items that a table comes to this time.
-fn roll(table: &str, block: Option<&Named>, chance: &mut Chance) -> Vec<(String, i32)> {
+fn roll(table: &str, of: Breaks<'_>, chance: &mut Chance) -> Vec<(String, i32)> {
     let Ok(table) = serde_json::from_str::<Value>(table) else {
         return Vec::new();
     };
-    let mut roll = Roll { block, chance };
+    let mut roll = Roll { of, chance };
     let mut items = Vec::new();
     for pool in list(&table, "pools") {
         if !roll.are_met(pool) {
@@ -126,8 +156,7 @@ fn list<'a>(of: &'a Value, key: &str) -> &'a [Value] {
 }
 
 struct Roll<'a> {
-    /// What breaks, if it is a block.
-    block: Option<&'a Named>,
+    of: Breaks<'a>,
     chance: &'a mut Chance,
 }
 
@@ -140,8 +169,9 @@ impl Roll<'_> {
     fn is_met(&mut self, condition: &Value) -> bool {
         let mut terms = list(condition, "terms").iter();
         match name(condition, "condition") {
-            // Nothing explodes, and the other half of a plant is there.
-            "survives_explosion" | "location_check" => true,
+            // The other half of a plant is there.
+            "location_check" => true,
+            "survives_explosion" => self.survives(),
             "any_of" => terms.any(|term| self.is_met(term)),
             "all_of" => terms.all(|term| self.is_met(term)),
             "inverted" => !self.is_met(&condition["term"]),
@@ -155,10 +185,20 @@ impl Roll<'_> {
         }
     }
 
+    /// Whether something is still there after the explosion, which fewer things
+    /// are the stronger it is.
+    fn survives(&mut self) -> bool {
+        let power = self.of.power;
+        power.is_none_or(|power| self.chance.part() * f64::from(power) <= 1.0)
+    }
+
     fn is_in_form(&self, properties: &Value) -> bool {
         let mut properties = properties.as_object().into_iter().flatten();
         properties.all(|(property, wanted)| {
-            let is = self.block.and_then(|block| block.properties.get(property));
+            let is = self
+                .of
+                .block
+                .and_then(|block| block.properties.get(property));
             let Some(is) = is else {
                 return false;
             };
@@ -228,6 +268,7 @@ impl Roll<'_> {
                 let (least, most) = (end("min", i32::MIN), end("max", i32::MAX));
                 count.min(most).max(least)
             }
+            "explosion_decay" => (0..count).map(|_| i32::from(self.survives())).sum(),
             // The others add nothing without an enchantment.
             "apply_bonus" if name(function, "formula") == "binomial_with_bonus_count" => {
                 let about = &function["parameters"];
@@ -293,7 +334,7 @@ mod tests {
                 .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
                 .collect(),
         };
-        loot.of(&block, &mut Chance::new())
+        loot.of(&block, None, &mut Chance::new())
     }
 
     #[test]
@@ -330,6 +371,23 @@ mod tests {
                 "{left:?}"
             );
         }
+    }
+
+    #[test]
+    fn an_explosion_leaves_one_part_of_as_many_as_it_is_strong() {
+        let table = r#"{"pools": [{"rolls": 1, "entries": [{
+            "type": "minecraft:item", "name": "a:b", "functions": [
+                {"function": "minecraft:set_count", "count": 4000},
+                {"function": "minecraft:explosion_decay"}]}]}]}"#;
+        let loot = Loot([("a:b".to_owned(), table.into())].into());
+        let block = Named {
+            block: "a:b".to_owned(),
+            ..Named::default()
+        };
+        let left = loot.of(&block, Some(4.0), &mut Chance::new());
+        assert!(matches!(&left[..], [(_, 800..1200)]), "{left:?}");
+        let left = loot.of(&block, Some(0.5), &mut Chance::new());
+        assert_eq!(left, [("a:b".to_owned(), 4000)]);
     }
 
     #[test]
