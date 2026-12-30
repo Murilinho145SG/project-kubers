@@ -12,9 +12,9 @@ use tokio::runtime::Runtime;
 use tokio::sync::{Semaphore, watch};
 use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
-use crate::bytes::{Place, Put};
+use crate::bytes::Put;
 use crate::catalog::Catalog;
-use crate::chunk::{Chunk, State};
+use crate::chunk::Chunk;
 use crate::entities::Entities;
 use crate::frame::{Frames, Incoming, frame, packet};
 use crate::ground::Ground;
@@ -26,8 +26,8 @@ use crate::mods::{Mods, Waiting};
 use crate::moment::{Ids, Moment};
 use crate::outbox::{Outbox, deliver};
 use crate::people::{Known, People};
-use crate::placing::{mended, other_half};
 use crate::players::{Player, Players, Spot};
+use crate::show;
 use crate::store::{Store, StoreError};
 use crate::waits::Waiter;
 use crate::world::World;
@@ -187,49 +187,9 @@ impl Shared {
         self.moments.subscribe()
     }
 
-    /// Changes a block if `change` gives another for the one that is there, and
-    /// tells the mods that have to do with it. `chain` is how many doings of mods
-    /// led to it, which is none when a player does it.
-    pub(crate) fn change(
-        &self,
-        place: Place,
-        chain: u32,
-        change: impl FnOnce(State) -> Option<State>,
-    ) -> bool {
-        let mut changed = None;
-        let is_done = self.change_alone(place, chain, |state| {
-            let new = change(state)?;
-            changed = Some((state, new));
-            Some(new)
-        });
-        // The other half of a large chest goes along.
-        if let Some((old, new)) = changed.filter(|_| is_done) {
-            let states = &self.catalog.states;
-            for (state, is_there) in [(old, false), (new, true)] {
-                if let Some((other, half)) = other_half(place, state, states) {
-                    self.change_alone(other, chain, |there| {
-                        mended(there, state, half, is_there, states)
-                    });
-                }
-            }
-        }
-        is_done
-    }
-
-    fn change_alone(
-        &self,
-        place: Place,
-        chain: u32,
-        change: impl FnOnce(State) -> Option<State>,
-    ) -> bool {
-        let states = &self.catalog.states;
-        self.world.change(place, change, |old, new, chest| {
-            for (stack, by) in chest.iter().flat_map(|chest| chest.end()) {
-                self.ground.spill(&stack, place, by);
-            }
-            let names = [old, new].map(|state| states.block(state));
-            self.mods.changed(place, names, chain, self.settings.note);
-        })
+    /// What time it is, as games are told.
+    pub(crate) fn time(&self) -> Frames {
+        show::time(&self.world.clock, self.clock, &self.catalog.numbers)
     }
 
     /// Words that appear in the chat.
@@ -383,7 +343,7 @@ async fn keep_time(shared: Arc<Shared>) {
         let moment = Moment::after(&last, players, player_type, things, &catalog.numbers);
         shared.moments.send_replace(Arc::new(moment));
         shared.give_energy();
-        let now = shared.world.tick();
+        let now = shared.world.clock.tick();
         let (mut blocks, mut fluids) = (Vec::new(), Vec::new());
         for (place, what) in shared.world.due() {
             match what {

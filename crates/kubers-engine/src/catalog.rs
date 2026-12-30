@@ -326,6 +326,11 @@ impl Catalog {
         self.kinds.iter().find(|kind| kind.name == name)
     }
 
+    /// Whether the game or a mod has creatures or things of that name.
+    pub(crate) fn has_entity(&self, name: &str) -> bool {
+        self.kind(name).is_some() || self.known("entity_type", name).is_some()
+    }
+
     /// The creature that an item brings.
     pub(crate) fn hatches(&self, item: i32) -> Option<&Arc<Kind>> {
         self.kinds.iter().find(|kind| kind.egg == Some(item))

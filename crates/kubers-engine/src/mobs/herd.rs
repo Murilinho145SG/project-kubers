@@ -49,7 +49,7 @@ pub(super) struct Herd {
     columns: HashMap<ColumnAt, Vec<u128>>,
 }
 
-pub(super) fn far(one: [f64; 3], other: [f64; 3]) -> f64 {
+pub(crate) fn far(one: [f64; 3], other: [f64; 3]) -> f64 {
     let [x, y, z] = [0, 1, 2].map(|axis| one[axis] - other[axis]);
     (x * x + y * y + z * z).sqrt()
 }

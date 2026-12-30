@@ -108,6 +108,24 @@ impl Ground {
         }
     }
 
+    /// All that lies around, by the numbers that games know, and where that is.
+    pub(crate) fn all(&self) -> Vec<(i32, [f64; 3])> {
+        let piles = self.kept.piles();
+        let all = piles.values().flat_map(|pile| &pile.things);
+        all.map(|it| (it.id, it.left.fall.at)).collect()
+    }
+
+    /// Takes away those of these numbers.
+    pub(crate) fn remove(&self, ids: &[i32]) {
+        for pile in self.kept.piles().values_mut() {
+            let before = pile.things.len();
+            pile.things.retain(|it| !ids.contains(&it.id));
+            if pile.things.len() < before {
+                pile.changes += 1;
+            }
+        }
+    }
+
     /// Has an explosion get to all that lies around. `hit` tells what it does to
     /// something that takes up a room and has its eyes somewhere.
     pub(crate) fn hit(&self, catalog: &Catalog, hit: impl Fn(&Room, [f64; 3]) -> Option<Hit>) {

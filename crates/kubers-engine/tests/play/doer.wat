@@ -1,6 +1,6 @@
 ;; Does what its commands say: "boom" explodes, with the power that is written as a
-;; digit behind it, and "run" hands its words to the game and says what went wrong,
-;; or that all is well.
+;; digit behind it, and "run" hands its words to the game, those between two ";" at a
+;; time, and says what went wrong with each, or that all is well.
 (module
   (import "kubers" "announce_" (func $announce (param i32 i32) (result i32)))
   (import "kubers" "reply" (func $reply (param i32)))
@@ -16,7 +16,7 @@
   (func (export "kubers_save") (result i32) (i32.const 0))
   (func (export "kubers_load"))
   (func (export "kubers_tell") (param $kind i32) (result i32)
-    (local $words i32) (local $length i32)
+    (local $words i32) (local $length i32) (local $end i32) (local $at i32)
     (if (i32.ne (local.get $kind) (i32.const 9)) (then (return (i32.const 0))))
     ;; Behind the name of the command.
     (local.set $words
@@ -26,14 +26,29 @@
         (i32.sub (i32.load8_u offset=4 (local.get $words)) (i32.const 48))))
       (drop (call $explode (i32.const 32) (i32.const 16)))
       (return (i32.const 1))))
-    (local.set $length (call $command
-      (local.get $words)
-      (i32.add (i32.const 4) (i32.load (local.get $words)))))
-    (if (i32.lt_s (local.get $length) (i32.const 0))
-      (then (drop (call $announce (i32.const 0) (i32.const 8))))
-      (else
-        (call $reply (i32.const 1028))
-        (i32.store (i32.const 1024) (local.get $length))
-        (drop (call $announce (i32.const 1024)
-          (i32.add (i32.const 4) (local.get $length))))))
+    (local.set $end
+      (i32.add (i32.add (local.get $words) (i32.const 4)) (i32.load (local.get $words))))
+    (loop $each
+      (local.set $at (i32.add (local.get $words) (i32.const 4)))
+      (block $found
+        (loop $letters
+          (br_if $found (i32.ge_u (local.get $at) (local.get $end)))
+          (br_if $found (i32.eq (i32.load8_u (local.get $at)) (i32.const 59)))
+          (local.set $at (i32.add (local.get $at) (i32.const 1)))
+          (br $letters)))
+      ;; Its length goes over what has been done.
+      (i32.store (local.get $words)
+        (i32.sub (i32.sub (local.get $at) (local.get $words)) (i32.const 4)))
+      (local.set $length (call $command
+        (local.get $words)
+        (i32.sub (local.get $at) (local.get $words))))
+      (if (i32.lt_s (local.get $length) (i32.const 0))
+        (then (drop (call $announce (i32.const 0) (i32.const 8))))
+        (else
+          (call $reply (i32.const 1028))
+          (i32.store (i32.const 1024) (local.get $length))
+          (drop (call $announce (i32.const 1024)
+            (i32.add (i32.const 4) (local.get $length))))))
+      (local.set $words (i32.sub (local.get $at) (i32.const 3)))
+      (br_if $each (i32.lt_u (local.get $at) (local.get $end))))
     (i32.const 1)))

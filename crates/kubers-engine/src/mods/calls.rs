@@ -38,7 +38,6 @@ pub(super) fn find(name: &str) -> Option<Call> {
         .or_else(|| of_stores(name))
         .or_else(|| of_players(name))
         .or_else(|| of_mobs(name))
-        .or_else(|| of_what_is_missing(name))
 }
 
 /// Those that need no world.
@@ -66,6 +65,10 @@ fn of_world(name: &str) -> Option<Call> {
         "announce_" => |host, request| {
             host.reach()?.announce(request.text()?);
             Ok(reach::DONE)
+        },
+        "command_" => |host, request| {
+            let failure = host.reach()?.command(request.text()?);
+            Ok(host.answer_text(failure))
         },
         "now_" => |host, _| {
             let now = host.reach()?.now();
@@ -318,19 +321,6 @@ fn of_mobs(name: &str) -> Option<Call> {
         "name_mob_" => |host, request| Ok(host.reach()?.name_mob(request.id()?, request.text()?)),
         "play_mob_" => |host, request| Ok(host.reach()?.play_mob(request.id()?, request.text()?)),
         "remove_mob_" => |host, request| Ok(host.reach()?.remove_mob(request.id()?)),
-        _ => return None,
-    })
-}
-
-/// What the engine does not have yet. Each says so in the way that the game does
-/// when there is nothing to be had, and the owner is told once.
-fn of_what_is_missing(name: &str) -> Option<Call> {
-    Some(match name {
-        "command_" => |host, _| {
-            host.reach()?.lacks("the game's commands");
-            let why = "this server does not have the game's commands yet";
-            Ok(host.answer(why.into()))
-        },
         _ => return None,
     })
 }

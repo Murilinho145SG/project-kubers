@@ -109,7 +109,7 @@ impl Store {
             Err(TryLockError::Error(source)) => return Err(failed(&path)(source)),
         }
 
-        let level = Level::new(folder);
+        let level = Level::new(folder, version);
         let spawn = level.spawn()?;
         Ok(Self {
             level,

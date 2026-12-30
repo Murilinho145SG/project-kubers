@@ -48,7 +48,7 @@ finds the root cause and says what to do about it.
    the right mods.
 10. **A server all in Rust** (started: a world where players walk, build and talk, kept in the
    game's own files, and kubers' own mods, on Minecraft 26.1.2). Next come what those mods still
-   miss: commands and hooks. Mods of Java need the classes of Minecraft's own
+   miss: hooks. Mods of Java need the classes of Minecraft's own
    server, and stay with it.
 
 Do not build for a later stage before its turn.
@@ -692,6 +692,12 @@ Mojang. The window has to say so.
 - Explosions (`blast.rs`) go by the game's own numbers. How well blocks stand them is in none of its reports, so
   `prepare_data` has a small program of ours ask the game (`Facts.java` in `kubers-minecraft`). What else is only
   in its code can be had the same way.
+- The game's commands (`mods/command.rs`) are there for mods alone, for there are no operators yet. Each is read
+  as a whole before anything is done, and what goes wrong is said in the game's own words. What is missing says so
+  (`Fault::missing`), and never passes for done.
+- The time of day is in `world_clocks.dat`, apart from the ticks of the world, and both engines go on with it.
+- Many blocks that change at once go to games as one (`change_many`): an `Outbox` holds 8192 frames, and one more
+  makes the player leave.
 - The game works out by itself how items fall, so it is told where they are only once a second and when they
   come to rest. The game does not write down which shapes blocks have: `shapes.rs` is a simple likeness.
 - What blocks leave comes from the game's own tables (`loot.rs`), as without a tool. What such a table asks
@@ -859,6 +865,8 @@ means the file holds more than one concern: split it by responsibility.
 - After changing `mods/` in `kubers-engine`, join with a real game and use the block of `examples/counter`
   before and after opening the server again, and try the starters `lamp`, `homes`, `lucky`, `wand`, `shop` and `machine`.
   After changing `blast.rs`, have a mod blow up a box of some blocks on both engines and count what is gone.
+  After changing `mods/command`, have a mod run many commands, right and wrong ones, on both engines and compare
+  what each says.
   With `creature`, hatch, feed and hit some, and open the world in Java's server and here again.
 - After changing `flow.rs`, have Java's server prepare some fluids with `tick freeze`, let both engines go on
   with a copy of that world, and compare all blocks.

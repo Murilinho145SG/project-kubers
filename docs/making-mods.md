@@ -1084,7 +1084,9 @@ remember in the same form. It is new, and does not have all of the game yet:
   has that group, as with `#minecraft:coals`. Those that begin with `c:` come from NeoForge. The server says
   so when it opens.
 - Everyone builds freely, so health, hunger and experience do nothing.
-- `command` gives an error.
+- `command` knows `say`, `tell`, `tellraw`, `title`, `give`, `clear`, `tp`, `effect`, `damage`, `kill`, `summon`,
+  `setblock`, `fill`, `playsound`, `particle`, `time`, and `execute` with `as`, `at`, `positioned`, `if` and
+  `unless`. For all else, and for what these cannot do yet, it gives an error that says so.
 - `explode` breaks blocks as in the game, but TNT that it gets to is gone and does not go off.
 - `offer_item` and `request_item` reach chests, barrels, dispensers, droppers, hoppers and the blocks of
   mods. Energy and fluids go only to blocks of mods. Hoppers do not move anything by themselves.

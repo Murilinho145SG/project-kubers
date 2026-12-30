@@ -2,12 +2,13 @@
 
 use crate::bytes::{Place, Put};
 use crate::chunk::State;
+use crate::clock::Clock;
 use crate::frame::{Frames, add, frame, packet};
 use crate::items::{Items, SLOTS};
 use crate::moment::put_spot;
 use crate::nbt::Tag;
 use crate::numbers::Numbers;
-use crate::players::Spot;
+use crate::players::{Spot, whole};
 use crate::stack::{Stack, put_stack};
 
 /// What a sound is of, by which players set how loud it is.
@@ -41,57 +42,133 @@ pub(crate) fn above_hand(text: &str, numbers: &Numbers) -> Frames {
 
 /// Words in the chat that each game has in its own language, by what they are
 /// called there.
-pub(crate) fn in_own_words(name: &str, with: &[&str], numbers: &Numbers) -> Frames {
+pub(crate) fn in_own_words(name: &str, with: &[&str], color: &str, numbers: &Numbers) -> Frames {
     let mut packet = packet(numbers.play_to.system_chat);
-    packet.own_words(name, with, Some("red"));
+    packet.own_words(name, with, Some(color));
     packet.flag(false);
     frame(&packet)
 }
 
 /// Something large, and something smaller below.
 pub(crate) fn title(text: &str, below: &str, numbers: &Numbers) -> Frames {
-    let mut frames = Vec::new();
     // Both are shown when the larger one comes.
-    for (id, text) in [
-        (numbers.play_to.set_subtitle_text, below),
-        (numbers.play_to.set_title_text, text),
-    ] {
-        let mut packet = packet(id);
-        packet.words(text);
-        add(&mut frames, &packet);
+    [small(below, numbers), large(text, numbers)]
+        .concat()
+        .into()
+}
+
+pub(crate) fn large(text: &str, numbers: &Numbers) -> Frames {
+    let mut packet = packet(numbers.play_to.set_title_text);
+    packet.words(text);
+    frame(&packet)
+}
+
+pub(crate) fn small(text: &str, numbers: &Numbers) -> Frames {
+    let mut packet = packet(numbers.play_to.set_subtitle_text);
+    packet.words(text);
+    frame(&packet)
+}
+
+/// How long titles take to come, stay and take to go, in ticks.
+pub(crate) fn title_times(times: [i32; 3], numbers: &Numbers) -> Frames {
+    let mut packet = packet(numbers.play_to.set_titles_animation);
+    for ticks in times {
+        packet.int(ticks);
     }
-    frames.into()
+    frame(&packet)
+}
+
+/// Takes the title away, and forgets the times too if they are to be as usual.
+pub(crate) fn no_title(is_as_usual: bool, numbers: &Numbers) -> Frames {
+    let mut packet = packet(numbers.play_to.clear_titles);
+    packet.flag(is_as_usual);
+    frame(&packet)
+}
+
+/// The time, by the clock of that number.
+pub(crate) fn time(clock: &Clock, number: i32, numbers: &Numbers) -> Frames {
+    let mut packet = packet(numbers.play_to.set_time);
+    packet.long(clock.now().cast_signed());
+    packet.count(1);
+    packet.var(number);
+    // From there on it goes by itself.
+    packet.var(clock.time_of_day());
+    packet.float(0.0);
+    packet.float(1.0);
+    frame(&packet)
+}
+
+/// How and where a sound is heard.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Heard {
+    pub(crate) at: [f64; 3],
+    /// What it is of, as the game numbers that.
+    pub(crate) of: i32,
+    pub(crate) volume: f32,
+    pub(crate) pitch: f32,
+}
+
+/// A sound by its name, which may be one that only the game has or its packs.
+pub(crate) fn named_sound(name: &str, heard: Heard, numbers: &Numbers) -> Frames {
+    let mut packet = packet(numbers.play_to.sound);
+    packet.var(0);
+    packet.string(name);
+    // As far as others are heard.
+    packet.flag(false);
+    put_heard(&mut packet, heard);
+    frame(&packet)
+}
+
+fn put_heard(packet: &mut Vec<u8>, heard: Heard) {
+    packet.var(heard.of);
+    for at in heard.at {
+        // In eighths of a block.
+        packet.int(whole(at * 8.0));
+    }
+    packet.float(heard.volume);
+    packet.float(heard.pitch);
+    packet.long(0);
 }
 
 pub(crate) fn sound(place: Place, sound: i32, of: Of, numbers: &Numbers) -> Frames {
     let mut packet = packet(numbers.play_to.sound);
     // Zero stands for one that has no number.
     packet.var(sound + 1);
-    packet.var(of as i32);
-    for at in [place.x, place.y, place.z] {
-        // In eighths of a block, and in its middle.
-        packet.int(at.wrapping_mul(8).wrapping_add(4));
-    }
-    packet.float(1.0);
-    packet.float(1.0);
-    packet.long(0);
+    let heard = Heard {
+        at: [place.x, place.y, place.z].map(|at| f64::from(at) + 0.5),
+        of: of as i32,
+        volume: 1.0,
+        pitch: 1.0,
+    };
+    put_heard(&mut packet, heard);
     frame(&packet)
 }
 
-pub(crate) fn particles(place: Place, kind: i32, count: i32, numbers: &Numbers) -> Frames {
+/// Particles, and where they are.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Cloud {
+    pub(crate) at: [f64; 3],
+    pub(crate) around: [f32; 3],
+    pub(crate) speed: f32,
+    pub(crate) count: i32,
+    pub(crate) kind: i32,
+    /// Whether they are seen from afar and by those who want fewer.
+    pub(crate) is_forced: bool,
+}
+
+pub(crate) fn cloud(cloud: &Cloud, numbers: &Numbers) -> Frames {
     let mut packet = packet(numbers.play_to.level_particles);
-    // Neither from afar nor for those who want fewer.
+    packet.flag(cloud.is_forced);
     packet.flag(false);
-    packet.flag(false);
-    for at in [place.x, place.y, place.z] {
-        packet.double(f64::from(at) + 0.5);
+    for at in cloud.at {
+        packet.double(at);
     }
-    // How far around, and how fast.
-    for part in [0.35, 0.35, 0.35, 0.02] {
+    for part in cloud.around {
         packet.float(part);
     }
-    packet.int(count);
-    packet.var(kind);
+    packet.float(cloud.speed);
+    packet.int(cloud.count);
+    packet.var(cloud.kind);
     frame(&packet)
 }
 
@@ -127,6 +204,18 @@ pub(crate) fn effect(effect: i32, level: i32, ticks: i32, numbers: &Numbers) -> 
     packet.var(ticks);
     packet.byte(SHOWN);
     frame(&packet)
+}
+
+/// These effects are no longer there, if they were.
+pub(crate) fn effects_over(effects: &[i32], numbers: &Numbers) -> Frames {
+    let mut frames = Vec::new();
+    for effect in effects {
+        let mut packet = packet(numbers.play_to.remove_mob_effect);
+        packet.var(OWN_ID);
+        packet.var(*effect);
+        add(&mut frames, &packet);
+    }
+    frames.into()
 }
 
 /// Has the game be done with what its player was eating.

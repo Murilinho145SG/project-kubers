@@ -1,5 +1,7 @@
 //! Explosions that a made-up mod sets off.
 
+use std::path::Path;
+
 use kubers_core::{KrsCommand, KrsMod};
 use kubers_engine::Engine;
 use tempfile::TempDir;
@@ -10,21 +12,25 @@ use crate::mods::open_with;
 
 /// Opens a server with a mod that does what its commands say.
 pub(crate) fn open() -> (TempDir, Engine) {
+    let world = tempfile::tempdir().unwrap();
+    let engine = open_at(world.path());
+    (world, engine)
+}
+
+pub(crate) fn open_at(world: &Path) -> Engine {
     let command = |id: &str| KrsCommand {
         id: id.to_owned(),
         is_for_operators: false,
     };
-    let world = tempfile::tempdir().unwrap();
-    let engine = open_with(
-        world.path(),
+    open_with(
+        world,
         KrsMod {
             commands: ["boom", "run"].map(command).into(),
             program: wat::parse_str(include_str!("doer.wat")).unwrap(),
             loot: [("minecraft:stone".to_owned(), mobs::LEAVES.to_owned())].into(),
             ..mobs::made_up(Vec::new())
         },
-    );
-    (world, engine)
+    )
 }
 
 fn fly(game: &mut Game, is_flying: bool) {

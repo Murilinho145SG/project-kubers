@@ -222,15 +222,7 @@ fn welcome(outbox: &Outbox, shared: &Shared) {
     spawn.float(0.0);
     outbox.send(frame(&spawn));
 
-    let mut time = packet(to_player.set_time);
-    time.long(shared.world.now().cast_signed());
-    time.count(1);
-    time.var(shared.clock);
-    // From there on it goes by itself.
-    time.var(shared.world.time_of_day());
-    time.float(0.0);
-    time.float(1.0);
-    outbox.send(frame(&time));
+    outbox.send(shared.time());
 
     let mut event = packet(to_player.game_event);
     event.byte(COLUMNS_COME);

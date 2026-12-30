@@ -21,6 +21,8 @@ const FEAR: u32 = 40;
 pub(crate) enum Cause {
     Explosion,
     Fall,
+    Generic,
+    Kill,
     Lava,
     Magic,
     MobAttack,
@@ -30,10 +32,29 @@ pub(crate) enum Cause {
 }
 
 impl Cause {
+    const ALL: [Self; 10] = [
+        Self::Explosion,
+        Self::Fall,
+        Self::Generic,
+        Self::Kill,
+        Self::Lava,
+        Self::Magic,
+        Self::MobAttack,
+        Self::OutOfWorld,
+        Self::PlayerAttack,
+        Self::Wither,
+    ];
+
+    pub(crate) fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|it| it.name() == name)
+    }
+
     fn name(self) -> &'static str {
         match self {
             Self::Explosion => "minecraft:explosion",
             Self::Fall => "minecraft:fall",
+            Self::Generic => "minecraft:generic",
+            Self::Kill => "minecraft:generic_kill",
             Self::Lava => "minecraft:lava",
             Self::Magic => "minecraft:magic",
             Self::MobAttack => "minecraft:mob_attack",

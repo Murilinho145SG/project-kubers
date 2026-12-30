@@ -74,6 +74,13 @@ impl Effects {
         self.0.push(Effect { name, level, ticks });
     }
 
+    /// Ends one, or all, and gives whether there was any of these.
+    pub(super) fn end(&mut self, name: Option<&str>) -> bool {
+        let before = self.0.len();
+        self.0.retain(|it| name.is_some_and(|name| it.name != name));
+        self.0.len() < before
+    }
+
     fn level(&self, name: &str) -> Option<i32> {
         let it = self.0.iter().find(|it| it.name == name)?;
         Some(it.level)

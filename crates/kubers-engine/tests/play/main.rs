@@ -5,6 +5,7 @@
 
 mod blasts;
 mod chests;
+mod commands;
 mod fluids;
 mod game;
 mod ground;

@@ -4,14 +4,15 @@
 //! never wait for each other.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::bytes::{Place, Put};
 use crate::catalog::Catalog;
 use crate::chunk::{Chunk, Facts, State};
+use crate::clock::Clock;
 use crate::flow::Flows;
-use crate::frame::{Frames, frame, packet};
+use crate::frame::{Frames, add, frame, packet};
 use crate::holder::Chest;
 use crate::nbt::Compound;
 use crate::outbox::Outbox;
@@ -94,8 +95,7 @@ pub(crate) struct World {
     pub(crate) givers: Givers,
     /// Where fluids may have to flow.
     pub(crate) flows: Flows,
-    /// The ticks that the world has gone through.
-    now: AtomicU64,
+    pub(crate) clock: Clock,
     /// Held while saving, for an older state must not come after a newer one.
     saving: Mutex<()>,
     biome: i32,
@@ -119,7 +119,7 @@ impl World {
         let numbers = &catalog.numbers;
         let number_of = |name: &Option<_>| catalog.known("block_entity_type", (*name)?);
         Ok(Self {
-            now: AtomicU64::new(store.level.time()?),
+            clock: Clock::new(store.level.times()?),
             waiting: Mutex::default(),
             givers: Givers::default(),
             flows: Flows::default(),
@@ -283,21 +283,7 @@ impl World {
 
     /// How many ticks the world has gone through.
     pub(crate) fn now(&self) -> u64 {
-        self.now.load(Ordering::Relaxed)
-    }
-
-    /// Goes on by a tick.
-    pub(crate) fn tick(&self) -> u64 {
-        self.now.fetch_add(1, Ordering::Relaxed) + 1
-    }
-
-    /// Where the sun and the moon are, in ticks of a day and by its moon. A new
-    /// world begins at noon.
-    pub(crate) fn time_of_day(&self) -> i32 {
-        /// After so many days the moon is the same.
-        const MOONS: u64 = 24_000 * 8;
-        const NOON: u64 = 6000;
-        i32::try_from((self.now() + NOON) % MOONS).unwrap_or_default()
+        self.clock.now()
     }
 
     /// Has a block or a fluid wait. One that waits already goes on doing so, as in
@@ -344,43 +330,51 @@ impl World {
         due
     }
 
-    /// Changes a block if `change` gives another for the one that is there, and
-    /// tells all who see it. Nobody else gets in between, and neither while `then`
-    /// gets the old one and the new one, and what the old one held if it is gone.
+    /// Changes the blocks at some places of a column for which `change` gives
+    /// others, unless these may not be touched, and gives whether any did. `then`
+    /// gets what each was and is, and what it held, before anyone else can see it.
     pub(crate) fn change(
         &self,
-        place: Place,
-        change: impl FnOnce(State) -> Option<State>,
-        then: impl FnOnce(State, State, Option<Arc<Chest>>),
+        at: ColumnAt,
+        places: impl Iterator<Item = Place>,
+        mut change: impl FnMut(Place, State) -> Option<State>,
+        mut then: impl FnMut(Place, [State; 2], Option<Arc<Chest>>),
     ) -> bool {
-        let at = ColumnAt::of(place);
         let column = self.column(at);
         let mut column = lock(&column);
         let column = &mut *column;
-        let old = self.chunk(at, column).get(place.x, place.y, place.z);
+        self.chunk(at, column);
         if column.is_sealed {
             return false;
         }
-        let new = old.and_then(|old| Some((old, change(old)?)));
-        let Some((old, new)) = new.filter(|(old, new)| old != new) else {
+        let states = &self.catalog.states;
+        let mut told = Vec::new();
+        for place in places {
+            let chunk = self.chunk(at, column);
+            let old = chunk.get(place.x, place.y, place.z);
+            let new = old.and_then(|old| Some([old, change(place, old)?]));
+            let Some([old, new]) = new.filter(|[old, new]| old != new) else {
+                continue;
+            };
+            chunk.set(place.x, place.y, place.z, new);
+            column.changes += 1;
+            add(&mut told, &self.block_packet(place, new));
+            let is_other = states.block(old) != states.block(new);
+            let chest = is_other.then(|| column.chests.remove(&place)).flatten();
+            if let Some(holder) = states.holder(new) {
+                self.givers.note(place, holder);
+            }
+            self.flows.note(place);
+            then(place, [old, new], chest);
+        }
+        if told.is_empty() {
             return false;
-        };
-        let chunk = self.chunk(at, column);
-        chunk.set(place.x, place.y, place.z, new);
-        column.changes += 1;
+        }
         column.told = None;
-        let told = self.tell_block(place, new);
+        let told = Frames::from(told);
         for (_, viewer) in &column.viewers {
             viewer.send(Arc::clone(&told));
         }
-        let states = &self.catalog.states;
-        let is_other = states.block(old) != states.block(new);
-        let chest = is_other.then(|| column.chests.remove(&place)).flatten();
-        if let Some(holder) = states.holder(new) {
-            self.givers.note(place, holder);
-        }
-        self.flows.note(place);
-        then(old, new, chest);
         true
     }
 
@@ -411,10 +405,14 @@ impl World {
 
     /// The packet that says which block is somewhere.
     pub(crate) fn tell_block(&self, place: Place, state: State) -> Frames {
+        frame(&self.block_packet(place, state))
+    }
+
+    fn block_packet(&self, place: Place, state: State) -> Vec<u8> {
         let mut packet = packet(self.block_packet);
         packet.place(place);
         packet.var(state.into());
-        frame(&packet)
+        packet
     }
 
     /// Where somebody stands who appears in the world.
@@ -470,7 +468,7 @@ impl World {
                 Err(error) => failed = Some(StoreError::Save(error)),
             }
         }
-        if let Err(error) = self.store.level.write_time(self.now()) {
+        if let Err(error) = self.store.level.write_times(&self.clock) {
             failed = Some(StoreError::Save(error));
         }
         for shard in &self.shards {

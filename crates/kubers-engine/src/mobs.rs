@@ -15,7 +15,8 @@ use std::io;
 use std::sync::Arc;
 
 use creature::{Creature, Deed};
-use herd::{Around, Herd, Watcher, far};
+pub(crate) use herd::far;
+use herd::{Around, Herd, Watcher};
 pub(crate) use hurt::{Blow, By, Cause};
 pub(crate) use kind::Kind;
 pub(crate) use looks::Traits;
@@ -37,7 +38,18 @@ use crate::world::{ColumnAt, World};
 pub(crate) struct Mobs(Kept<Creature>);
 
 /// The middle of the bottom of a place.
-fn middle(place: Place) -> [f64; 3] {
+/// A creature, for those who look for one.
+#[derive(Debug, Clone)]
+pub(crate) struct Marked {
+    pub(crate) uuid: u128,
+    pub(crate) kind: Arc<Kind>,
+    pub(crate) at: [f64; 3],
+    /// What somebody called it.
+    pub(crate) name: Option<String>,
+}
+
+/// Where the feet are of who stands in the middle of a block.
+pub(crate) fn middle(place: Place) -> [f64; 3] {
     let [x, y, z] = [place.x, place.y, place.z].map(f64::from);
     [x + 0.5, y, z + 0.5]
 }
@@ -61,7 +73,8 @@ impl Mobs {
         self.bring(kind, middle(place), is_child)
     }
 
-    fn bring(&self, kind: &Arc<Kind>, at: [f64; 3], is_child: bool) -> Being {
+    /// The same, at any spot.
+    pub(crate) fn bring(&self, kind: &Arc<Kind>, at: [f64; 3], is_child: bool) -> Being {
         let mut chance = Chance::new();
         let mut it = Creature::new(kind, chance.uuid(), at, self.0.ids.next());
         #[expect(clippy::cast_possible_truncation, reason = "it is an angle")]
@@ -144,10 +157,10 @@ impl Mobs {
         self.with(whom, heal).is_some()
     }
 
-    pub(crate) fn put(&self, whom: u128, place: Place) -> bool {
+    pub(crate) fn put(&self, whom: u128, at: [f64; 3]) -> bool {
         let put = |it: &mut Creature| {
             it.mind.halt();
-            it.step.at = middle(place);
+            it.step.at = at;
             it.step.motion = [0.0; 3];
             it.step.fallen = 0.0;
         };
@@ -172,6 +185,24 @@ impl Mobs {
     pub(crate) fn affect(&self, whom: u128, effect: String, level: i32, ticks: i32) -> bool {
         self.with(whom, |it| it.effects.add(effect, level, ticks))
             .is_some()
+    }
+
+    /// Ends one of its effects, or all, and gives whether it had any of these.
+    pub(crate) fn end_effects(&self, whom: u128, name: Option<&str>) -> bool {
+        self.with(whom, |it| it.effects.end(name)) == Some(true)
+    }
+
+    /// All that live.
+    pub(crate) fn all(&self) -> Vec<Marked> {
+        let piles = self.0.piles();
+        let all = piles.values().flat_map(|pile| &pile.things);
+        let marked = |it: &Creature| Marked {
+            uuid: it.uuid,
+            kind: Arc::clone(&it.kind),
+            at: it.step.at,
+            name: it.name.as_ref().and_then(Tag::as_text).map(str::to_owned),
+        };
+        all.filter(|it| it.is_alive()).map(marked).collect()
     }
 
     /// Whether its body has that animation, if it is there.

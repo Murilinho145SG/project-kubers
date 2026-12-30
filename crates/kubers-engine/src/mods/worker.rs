@@ -213,7 +213,7 @@ impl Worker {
             Kind::TooSlow => "kubers_krs.too_slow",
         };
         let with = [self.name.as_str(), failure.why.as_str()];
-        show::in_own_words(name, &with, &self.shared.catalog.numbers)
+        show::in_own_words(name, &with, "red", &self.shared.catalog.numbers)
     }
 
     fn save(&mut self) {

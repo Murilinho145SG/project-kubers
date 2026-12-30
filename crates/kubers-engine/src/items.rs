@@ -131,8 +131,13 @@ impl Items {
     }
 
     pub(crate) fn count(&self, item: i32) -> i32 {
+        self.count_all(|it| it == item)
+    }
+
+    /// How many there are of all items that `is_it` is for.
+    pub(crate) fn count_all(&self, is_it: impl Fn(i32) -> bool) -> i32 {
         let stacks = self.slots.iter().flatten();
-        let counts = stacks.filter(|it| it.item == item).map(|it| it.count);
+        let counts = stacks.filter(|it| is_it(it.item)).map(|it| it.count);
         counts.fold(0, i32::saturating_add)
     }
 
@@ -184,12 +189,20 @@ impl Items {
 
     /// Takes all of them, or none when there are not that many.
     pub(crate) fn take(&mut self, item: i32, count: i32) -> bool {
-        if self.count(item) < count {
-            return false;
+        let is_enough = self.count(item) >= count;
+        if is_enough {
+            self.take_some(|it| it == item, count);
         }
-        let mut left = count.max(0);
+        is_enough
+    }
+
+    /// Takes as many as there are of all items that `is_it` is for, up to `most`,
+    /// and gives how many that were.
+    pub(crate) fn take_some(&mut self, is_it: impl Fn(i32) -> bool, most: i32) -> i32 {
+        let most = most.max(0);
+        let mut left = most;
         for (number, slot) in self.slots.iter_mut().enumerate() {
-            let Some(stack) = slot.as_mut().filter(|it| it.item == item) else {
+            let Some(stack) = slot.as_mut().filter(|it| is_it(it.item)) else {
                 continue;
             };
             let taken = left.min(stack.count);
@@ -202,7 +215,7 @@ impl Items {
                 self.changed.insert(number);
             }
         }
-        true
+        most - left
     }
 
     /// The slots that the game has yet to be told of, each with what is in it.

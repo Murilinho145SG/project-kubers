@@ -5,7 +5,7 @@ use super::reach::{DONE, OUT_OF_REACH, Reach, UNKNOWN_NAME};
 use super::wire::Writer;
 use crate::bytes::Place;
 use crate::catalog::with_origin;
-use crate::mobs::{Blow, By, Cause};
+use crate::mobs::{Blow, By, Cause, middle};
 use crate::mods::Event;
 
 /// What a program gets for whether the creature is there.
@@ -53,16 +53,27 @@ impl Reach {
     }
 
     pub(super) fn hurt_mob(&self, mob: u128, amount: f32) -> i32 {
+        self.hurt_mob_by(mob, amount, Cause::Magic)
+    }
+
+    pub(super) fn hurt_mob_by(&self, mob: u128, amount: f32, cause: Cause) -> i32 {
         told(self.shared.hurt(&Blow {
             whom: mob,
             by: By::Nobody,
-            cause: Cause::Magic,
+            cause,
             amount,
             chain: self.chain + 1,
         }))
     }
 
     pub(super) fn affect_mob(&self, mob: u128, name: &str, seconds: i32, strength: i32) -> i32 {
+        // The game counts from 0 on.
+        let level = (strength - 1).max(0);
+        let ticks = seconds.saturating_mul(20).max(1);
+        self.affect_mob_for(mob, name, level, ticks)
+    }
+
+    pub(super) fn affect_mob_for(&self, mob: u128, name: &str, level: i32, ticks: i32) -> i32 {
         let shared = &self.shared;
         if shared.mobs.place(mob).is_none() {
             return OUT_OF_REACH;
@@ -70,17 +81,12 @@ impl Reach {
         if shared.catalog.known("mob_effect", name).is_none() {
             return UNKNOWN_NAME;
         }
-        // The game counts from 0 on.
-        let level = (strength - 1).max(0);
         let effect = with_origin(name);
         match effect.as_str() {
             // These are over at once.
             "minecraft:instant_health" => self.heal_mob(mob, 4.0 * 2.0_f32.powi(level.min(30))),
             "minecraft:instant_damage" => self.hurt_mob(mob, 6.0 * 2.0_f32.powi(level.min(30))),
-            _ => {
-                let ticks = seconds.saturating_mul(20).max(1);
-                told(shared.mobs.affect(mob, effect, level, ticks))
-            }
+            _ => told(shared.mobs.affect(mob, effect, level, ticks)),
         }
     }
 
@@ -89,7 +95,12 @@ impl Reach {
     }
 
     pub(super) fn move_mob(&self, mob: u128, to: Place) -> i32 {
-        told(self.state(to).is_some() && self.shared.mobs.put(mob, to))
+        told(self.put_mob(mob, middle(to)))
+    }
+
+    /// Gives whether it is there, and somebody sees where it goes.
+    pub(super) fn put_mob(&self, mob: u128, to: [f64; 3]) -> bool {
+        self.is_reached(to) && self.shared.mobs.put(mob, to)
     }
 
     pub(super) fn attack_with_mob(&self, mob: u128, whom: u128) -> i32 {

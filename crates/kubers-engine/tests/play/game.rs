@@ -254,12 +254,25 @@ impl Game {
     /// Passes over all packets until one of that name is the right one, and gives
     /// that.
     pub(crate) fn wait_for(&mut self, name: &str, is_it: impl Fn(&[u8]) -> bool) -> Vec<u8> {
-        let wanted = number("play", "clientbound", name);
+        self.wait_for_any(&[name], |_, packet| is_it(packet))
+    }
+
+    /// The same for packets of several names. `is_it` gets the one that each has.
+    pub(crate) fn wait_for_any(
+        &mut self,
+        names: &[&str],
+        mut is_it: impl FnMut(&str, &[u8]) -> bool,
+    ) -> Vec<u8> {
+        let wanted: Vec<_> = names
+            .iter()
+            .map(|name| (*name, number("play", "clientbound", name)))
+            .collect();
         loop {
             let (id, packet) = self
                 .next()
-                .unwrap_or_else(|error| panic!("no {name}: {error}"));
-            if id == wanted && is_it(&packet) {
+                .unwrap_or_else(|error| panic!("no {}: {error}", names.join(", ")));
+            let name = wanted.iter().find(|(_, number)| *number == id);
+            if name.is_some_and(|(name, _)| is_it(name, &packet)) {
                 return packet;
             }
         }
@@ -294,7 +307,7 @@ impl Game {
     }
 }
 
-fn take_var(from: &mut impl Read) -> std::io::Result<usize> {
+pub(crate) fn take_var(from: &mut impl Read) -> std::io::Result<usize> {
     let mut number = 0;
     for at in 0.. {
         let mut byte = [0];
