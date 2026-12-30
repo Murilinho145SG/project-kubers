@@ -78,7 +78,7 @@ impl Fall {
     /// Goes on by a tick.
     pub(crate) fn go(&mut self, look: impl Fn(Place) -> Option<State>, states: &States) {
         let place = self.place();
-        let is_in_fluid = look(place).is_some_and(|state| states.is_fluid(state));
+        let is_in_fluid = look(place).is_some_and(|state| states.liquid(state).is_some());
         if is_in_fluid {
             // It floats up slowly.
             self.motion = self.motion.map(|part| part * 0.99);

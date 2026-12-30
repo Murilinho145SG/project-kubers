@@ -12,6 +12,7 @@ use zip::write::SimpleFileOptions;
 
 use crate::game::{
     BUCKET, CHEST, CHEST_ITEM, DAMAGE, DYE, ITEM, LARGE, SMALL, STONE_ITEM, WATER, WATER_BUCKET,
+    WATER_STATE,
 };
 
 const PROTOCOL: i32 = 775;
@@ -163,6 +164,13 @@ pub(crate) fn sources(folder: &Path, version: &str) -> Sources {
         let ways = packets.entry(part).or_default();
         ways.insert(way, numbered.collect());
     }
+    let levels: Vec<_> = (0..16)
+        .map(|level| {
+            let properties = json!({ "level": level.to_string() });
+            json!({ "id": WATER_STATE + level, "properties": properties, "default": level == 0 })
+        })
+        .collect();
+    let water = json!({ "definition": { "type": "minecraft:liquid" }, "states": levels });
     let names = ["air", "bedrock", "dirt", "grass_block", "stone"];
     let mut blocks: HashMap<_, _> = names
         .iter()
@@ -177,7 +185,8 @@ pub(crate) fn sources(folder: &Path, version: &str) -> Sources {
         })
         .collect();
     blocks.insert("minecraft:chest".to_owned(), chest());
-    let numbered = names.iter().chain(&["chest"]).enumerate();
+    blocks.insert("minecraft:water".to_owned(), water);
+    let numbered = names.iter().chain(&["chest", "water"]).enumerate();
     let numbered: HashMap<_, _> = numbered
         .map(|(id, name)| (format!("minecraft:{name}"), json!({ "protocol_id": id })))
         .collect();
@@ -193,6 +202,7 @@ pub(crate) fn sources(folder: &Path, version: &str) -> Sources {
         "minecraft:fluid": { "entries": {
             "minecraft:empty": { "protocol_id": 0 },
             "minecraft:water": { "protocol_id": WATER },
+            "minecraft:flowing_water": { "protocol_id": 1 },
         }},
         "minecraft:data_component_type": { "entries": {
             "minecraft:custom_data": { "protocol_id": 0 },

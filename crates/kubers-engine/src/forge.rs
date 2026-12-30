@@ -98,6 +98,7 @@ pub(crate) fn numbers(catalog: &Catalog) -> Vec<u8> {
     let registries = [
         ("minecraft:block", in_order(&catalog.blocks)),
         ("minecraft:item", in_order(&catalog.items)),
+        ("minecraft:fluid", known("fluid")),
         ("minecraft:menu", known("menu")),
         ("minecraft:block_entity_type", known("block_entity_type")),
     ];

@@ -14,7 +14,7 @@ pub(crate) struct Shape {
 impl Shape {
     pub(crate) const WHOLE: Self = Self::up_to(16);
 
-    const fn up_to(top: u8) -> Self {
+    pub(crate) const fn up_to(top: u8) -> Self {
         Self { bottom: 0, top }
     }
 }

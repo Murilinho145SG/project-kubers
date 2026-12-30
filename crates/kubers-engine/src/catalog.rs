@@ -16,6 +16,7 @@ use zip::ZipArchive;
 use zip::result::ZipError;
 
 use crate::chunk::State;
+use crate::fluids::Fluid;
 use crate::holder::STORAGE;
 use crate::loot::Loot;
 use crate::numbers::Numbers;
@@ -222,26 +223,19 @@ impl Catalog {
         let mut states = States::new(report(&sources.reports, "blocks")?);
         let mut blocks = in_order(&names, "block")?;
         let mut items = in_order(&names, "item")?;
-        // As the game does it: first the blocks of all mods, and their items
-        // before the others.
-        for it in mods {
-            for block in &it.blocks {
-                states.add(&it.id, block).ok_or(CatalogError::Full)?;
-                blocks.push(format!("{}:{}", it.id, block.id));
-            }
-        }
-        items.extend(blocks[blocks.len() - count_blocks(mods)..].iter().cloned());
-        for it in mods {
-            items.extend(it.items.iter().map(|item| format!("{}:{}", it.id, item.id)));
-        }
+        number_mods(mods, &mut states, &mut blocks, &mut items)?;
         let stacks = stacks(&sources.reports, &items, mods);
         for registry in ["block", "item"] {
             names.remove(registry);
         }
         let numbers_of = |names: &[String]| (names.iter().cloned().zip(0..)).collect();
         names.insert("item".to_owned(), numbers_of(&items));
-        // What `kubers-krs` adds to every game, behind all of its own.
-        for (registry, name) in [("menu", SCREEN), ("block_entity_type", STORAGE)] {
+        // What `kubers-krs` adds to every game, and the fluids of mods, behind all of
+        // the game's own.
+        let own = [("menu", SCREEN), ("block_entity_type", STORAGE)];
+        let fluids = states.fluids().iter().skip(Fluid::all_of_the_game().len());
+        let fluids = fluids.flat_map(|it| [("fluid", &*it.name), ("fluid", &*it.flowing)]);
+        for (registry, name) in own.into_iter().chain(fluids) {
             let entries = names.entry(registry.to_owned()).or_default();
             let last = entries.values().max().copied();
             entries.insert(name.to_owned(), last.map_or(0, |last| last + 1));
@@ -359,6 +353,36 @@ impl Catalog {
     }
 }
 
+/// Numbers what mods add behind all that the game has.
+fn number_mods(
+    mods: &[KrsMod],
+    states: &mut States,
+    blocks: &mut Vec<String>,
+    items: &mut Vec<String>,
+) -> Result<(), CatalogError> {
+    // As the game does it: first the blocks of all mods, and their items
+    // before the others.
+    for it in mods {
+        for block in &it.blocks {
+            states.add(&it.id, block).ok_or(CatalogError::Full)?;
+            let name = format!("{}:{}", it.id, block.id);
+            blocks.push(name.clone());
+            items.push(name);
+        }
+    }
+    // Those that are fluids have a bucket, and no item of their own.
+    for it in mods {
+        for fluid in &it.fluids {
+            states.add_fluid(&it.id, fluid).ok_or(CatalogError::Full)?;
+            blocks.push(format!("{}:{}", it.id, fluid.id));
+        }
+    }
+    for it in mods {
+        items.extend(it.items.iter().map(|item| format!("{}:{}", it.id, item.id)));
+    }
+    Ok(())
+}
+
 /// As many as fit in one slot of most items.
 const FULL: u8 = 64;
 
@@ -388,10 +412,6 @@ fn stacks(reports: &Path, items: &[String], mods: &[KrsMod]) -> Vec<u8> {
         of_mods.get(item).copied().or_else(own).unwrap_or(FULL)
     };
     items.iter().map(stack).collect()
-}
-
-fn count_blocks(mods: &[KrsMod]) -> usize {
-    mods.iter().map(|it| it.blocks.len()).sum()
 }
 
 /// The names in one of the game's registries, by their numbers.

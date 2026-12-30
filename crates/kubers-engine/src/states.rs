@@ -4,10 +4,11 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use kubers_core::KrsBlock;
+use kubers_core::{KrsBlock, KrsFluid};
 use serde::Deserialize;
 
 use crate::chunk::State;
+use crate::fluids::{Fluid, LEVEL, Liquid, WATER, is_washed, is_wet};
 use crate::holder::{Holder, STORAGE, drawn_as, holder_of};
 use crate::light::light_of;
 use crate::machine::Machine;
@@ -20,6 +21,10 @@ pub(crate) const LOOK: &str = "look";
 const PLAIN: &str = "plain";
 /// The kind of most blocks, and of those of mods.
 const PLAIN_KIND: &str = "block";
+/// The kind of the blocks that fluids are.
+const LIQUID_KIND: &str = "liquid";
+/// Tells whether there is water in a block.
+const WATERLOGGED: &str = "waterlogged";
 /// The ways that the front of a block can face, in the game's order.
 const FRONTS: [&str; 4] = ["north", "south", "west", "east"];
 
@@ -61,8 +66,11 @@ pub(crate) struct States {
     numbers: HashMap<Named, State>,
     /// The usual form of each block.
     usual: HashMap<String, State>,
-    /// For each form, whether it is water or lava, or has it in it.
-    fluids: Vec<bool>,
+    fluids: Vec<Fluid>,
+    /// For each form, what fluid is in it.
+    liquids: Vec<Option<Liquid>>,
+    /// For each form, whether fluids take its place.
+    washed: Vec<bool>,
     /// For each form, what of its place it fills.
     shapes: Vec<Option<Shape>>,
     /// For each form, what it holds.
@@ -75,7 +83,10 @@ pub(crate) struct States {
 
 impl States {
     pub(crate) fn new(report: HashMap<String, Block>) -> Self {
-        let mut all = Self::default();
+        let mut all = Self {
+            fluids: Fluid::all_of_the_game(),
+            ..Self::default()
+        };
         for (name, block) in report {
             let kind = &block.definition.kind;
             let kind = kind.strip_prefix("minecraft:").unwrap_or(kind);
@@ -135,11 +146,29 @@ impl States {
         Some(())
     }
 
+    /// Adds the block that a fluid of a mod is, like [`States::add`].
+    pub(crate) fn add_fluid(&mut self, id: &str, about: &KrsFluid) -> Option<()> {
+        let fluid = Fluid::of_a_mod(id, about);
+        let block = fluid.name.clone();
+        self.fluids.push(fluid);
+        // By their numbers here, and not by their names, unlike other properties.
+        for level in 0..16 {
+            let named = Named {
+                block: block.clone(),
+                properties: BTreeMap::from([(LEVEL.to_owned(), level.to_string())]),
+            };
+            let state = State::try_from(self.names.len()).ok()?;
+            self.put(state, named, level == 0, LIQUID_KIND);
+        }
+        Some(())
+    }
+
     fn put(&mut self, id: State, named: Named, is_usual: bool, kind: &str) {
         let at = usize::from(id);
         if self.names.len() <= at {
             self.names.resize(at + 1, Named::default());
-            self.fluids.resize(at + 1, false);
+            self.liquids.resize(at + 1, None);
+            self.washed.resize(at + 1, false);
             self.shapes.resize(at + 1, None);
             self.holders.resize(at + 1, None);
             self.drawn.resize(at + 1, None);
@@ -149,17 +178,29 @@ impl States {
         self.holders[at] = holder_of(kind).map(Arc::new);
         self.drawn[at] = drawn_as(kind);
         self.lights[at] = light_of(kind, &named.properties);
-        let water = named.properties.get("waterlogged");
-        self.fluids[at] = water.is_some_and(|is| is == "true")
-            || matches!(
-                named.block.as_str(),
-                "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column"
-            );
+        self.liquids[at] = self.liquid_in(id, &named, kind);
+        self.washed[at] = is_washed(kind);
         if is_usual {
             self.usual.insert(named.block.clone(), id);
         }
         self.names[at] = named.clone();
         self.numbers.insert(named, id);
+    }
+
+    /// What fluid is in a form that is being put in.
+    fn liquid_in(&mut self, id: State, named: &Named, kind: &str) -> Option<Liquid> {
+        if kind == LIQUID_KIND {
+            let number = self.fluids.iter().position(|it| it.name == named.block)?;
+            let level = named.properties.get(LEVEL)?.parse().ok()?;
+            *self.fluids[number].forms.get_mut(level)? = id;
+            return Some(Liquid::of_level(number, level));
+        }
+        let is_logged = named.properties.get(WATERLOGGED);
+        let has_water = is_wet(kind) || is_logged.is_some_and(|is| is == "true");
+        has_water.then_some(Liquid {
+            is_alone: false,
+            ..Liquid::source(WATER)
+        })
     }
 
     /// What of its place a block fills, or nothing if things fall through it.
@@ -207,12 +248,44 @@ impl States {
         self.usual.get(block).copied()
     }
 
-    pub(crate) fn fluids(&self) -> &[bool] {
+    /// All fluids. Their places are the numbers that [`Liquid`] has.
+    pub(crate) fn fluids(&self) -> &[Fluid] {
         &self.fluids
     }
 
-    pub(crate) fn is_fluid(&self, state: State) -> bool {
-        self.fluids.get(usize::from(state)) == Some(&true)
+    /// For each form, what fluid is in it.
+    pub(crate) fn liquids(&self) -> &[Option<Liquid>] {
+        &self.liquids
+    }
+
+    /// The fluid that is in a block.
+    pub(crate) fn liquid(&self, state: State) -> Option<Liquid> {
+        *self.liquids.get(usize::from(state))?
+    }
+
+    /// The form that a fluid has in a place of its own, or air for none.
+    pub(crate) fn form_of(&self, liquid: Option<Liquid>) -> State {
+        let form = |it: Liquid| self.fluids.get(it.fluid)?.forms.get(it.level()).copied();
+        liquid.and_then(form).unwrap_or(0)
+    }
+
+    /// Whether fluids take the place of a block.
+    pub(crate) fn is_washed(&self, state: State) -> bool {
+        self.washed.get(usize::from(state)) == Some(&true)
+    }
+
+    /// The form of a block with water in it, or without. Nothing if it is so
+    /// already, or cannot be.
+    pub(crate) fn waterlogged(&self, state: State, is_wet: bool) -> Option<State> {
+        let is_whole = self.property(state, "type") == Some("double");
+        let is_now = self.property(state, WATERLOGGED)? == "true";
+        if is_now == is_wet || is_whole {
+            return None;
+        }
+        let new = self.with(state, WATERLOGGED, if is_wet { "true" } else { "false" })?;
+        // Water puts out what burns.
+        let is_out = is_wet.then(|| self.with(new, "lit", "false")).flatten();
+        Some(is_out.unwrap_or(new))
     }
 
     pub(crate) fn name(&self, state: State) -> Option<&Named> {

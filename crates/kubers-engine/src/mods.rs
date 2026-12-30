@@ -264,13 +264,14 @@ impl Mods {
         lock(&self.filled).insert(place);
     }
 
-    /// Tells mods of what came about during a tick.
-    pub(crate) fn tick(&self, now: u64, shared: &Shared) {
+    /// Tells mods of what came about during a tick. `due` are the blocks that have
+    /// waited long enough.
+    pub(crate) fn tick(&self, now: u64, due: Vec<(Place, String)>, shared: &Shared) {
         if self.is_empty() {
             return;
         }
         let (states, note) = (&shared.catalog.states, shared.settings.note);
-        for (place, block) in shared.world.due() {
+        for (place, block) in due {
             let is_there = |state| states.block(state) == block;
             if shared.world.get_seen(place).is_some_and(is_there)
                 && let Some(whom) = self.owner(&block)

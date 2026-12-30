@@ -19,6 +19,10 @@ pub(crate) const WATER: u8 = 2;
 /// The first form of a chest: a small one with its front in the north. The other
 /// halves come next, and then the same for the other sides.
 pub(crate) const CHEST: u8 = 5;
+/// Where water comes from. The forms in which it flows come behind it.
+pub(crate) const WATER_STATE: u8 = CHEST + 12;
+/// The first form of the first block of mods.
+pub(crate) const STATES_OF_MODS: u8 = WATER_STATE + 16;
 /// The screens of small and large chests.
 pub(crate) const SMALL: u8 = 2;
 pub(crate) const LARGE: u8 = 5;
@@ -213,6 +217,12 @@ impl Game {
         packet.extend([0; 3 * 4 + 2]);
         packet.push(order);
         self.send("use_item_on", &packet);
+    }
+
+    /// Uses what is in the hand on nothing, looking so far down.
+    pub(crate) fn use_item(&mut self, pitch: f32, order: u8) {
+        let look = [0_f32, pitch].map(f32::to_be_bytes).concat();
+        self.send("use_item", &[&[0, order], &*look].concat());
     }
 
     /// Clicks into the first screen that was opened. `state` is what it was told

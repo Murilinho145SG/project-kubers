@@ -53,7 +53,6 @@ fn file_name(path: &Path) -> String {
 fn beyond_the_engine(manifest: &Manifest) -> Option<&'static str> {
     [
         (!manifest.mobs.is_empty(), "creatures"),
-        (!manifest.fluids.is_empty(), "fluids"),
         (!manifest.hooks.is_empty(), "hooks in the game's own code"),
     ]
     .into_iter()
@@ -84,6 +83,8 @@ fn read(manifest: Manifest, program: Vec<u8>) -> KrsMod {
     });
     let blocks = blocks.collect();
     let screens = plain::screens(&manifest);
+    let fluids = manifest.fluids.iter();
+    let (fluids, buckets): (Vec<_>, Vec<_>) = fluids.map(|(id, fluid)| fluid.plain(id)).unzip();
     let asks = manifest.asks.into_iter().map(KrsQuestion::from).collect();
     let items = manifest.items.into_iter().map(|(id, item)| KrsItem {
         id,
@@ -99,7 +100,8 @@ fn read(manifest: Manifest, program: Vec<u8>) -> KrsMod {
     KrsMod {
         blocks,
         screens,
-        items: items.collect(),
+        fluids,
+        items: items.chain(buckets).collect(),
         commands: commands.collect(),
         id: manifest.id,
         name: manifest.name,

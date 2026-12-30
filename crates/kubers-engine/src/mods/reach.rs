@@ -12,6 +12,7 @@ use crate::server::Shared;
 use crate::show;
 use crate::stack::Stack;
 use crate::states::{FACING, LOOK};
+use crate::waits::Waiter;
 
 pub(super) const DONE: i32 = 0;
 /// The game has nothing of that name.
@@ -121,6 +122,7 @@ impl Reach {
             Some(state) => {
                 let block = self.shared.catalog.states.block(state);
                 let ticks = u64::try_from(ticks).unwrap_or_default().max(1);
+                let block = Waiter::Block(block.to_owned());
                 self.shared.world.wait(place, block, ticks);
                 DONE
             }
@@ -218,27 +220,12 @@ impl Reach {
         if old != 0 {
             self.change(place, 0);
             if drops {
-                self.leave(place, old);
+                self.shared.leave(place, old);
             }
             let broken = show::broken(place, old, &self.shared.catalog.numbers);
             self.shared.players.tell_near(place, SEEN, &broken);
         }
         DONE
-    }
-
-    /// Leaves what a block does when it breaks.
-    fn leave(&self, place: Place, block: State) {
-        let catalog = &self.shared.catalog;
-        let Some(block) = catalog.states.name(block) else {
-            return;
-        };
-        for (item, count) in catalog.loot.of(block, &mut Chance::new()) {
-            if let Some(item) = catalog.known("item", &item) {
-                for stack in catalog.in_stacks(item, count) {
-                    self.shared.ground.pop(stack, place);
-                }
-            }
-        }
     }
 
     pub(super) fn drop_item(&self, place: Place, name: &str, count: i32) -> i32 {

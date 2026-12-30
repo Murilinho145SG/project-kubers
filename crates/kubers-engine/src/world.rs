@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use crate::bytes::{Place, Put};
 use crate::catalog::Catalog;
 use crate::chunk::{Chunk, Facts, State};
+use crate::flow::Flows;
 use crate::frame::{Frames, frame, packet};
 use crate::holder::Chest;
 use crate::nbt::Compound;
@@ -17,7 +18,7 @@ use crate::outbox::Outbox;
 use crate::power::Givers;
 use crate::region::RegionAt;
 use crate::store::{Kept, Store, StoreError};
-use crate::waits::Wait;
+use crate::waits::{Wait, Waiter};
 
 /// How many parts the list of columns is in. Only those who look for a column
 /// in the same one at the very same time wait.
@@ -45,8 +46,8 @@ struct Column {
     chunk: Option<Chunk>,
     /// Whether what is on disk could not be read. It must not be written over.
     is_sealed: bool,
-    /// The blocks that wait, each with the tick that it waits for.
-    waits: Vec<(Place, String, u64)>,
+    /// What waits, each with the tick that it waits for.
+    waits: Vec<(Place, Waiter, u64)>,
     /// The blocks that hold items, as far as they have ever been opened.
     chests: BTreeMap<Place, Arc<Chest>>,
     /// How often it was changed, and how often it had been when it was saved.
@@ -65,8 +66,8 @@ impl Column {
         !self.viewers.is_empty() || self.changes != self.saved || self.chests.values().any(is_open)
     }
 
-    /// Whether what is on disk is not what is here. The time that is left for a
-    /// block that waits is always another.
+    /// Whether what is on disk is not what is here. The time that is left for
+    /// what waits is always another.
     fn is_unsaved(&self) -> bool {
         self.changes != self.saved || !self.waits.is_empty()
     }
@@ -87,10 +88,12 @@ pub(crate) struct World {
     note: fn(&str),
     /// Whether the owner was told of a column that cannot be read.
     has_noted: AtomicBool,
-    /// The columns that have blocks which wait.
+    /// The columns in which something waits.
     waiting: Mutex<BTreeSet<ColumnAt>>,
     /// Where blocks are that give energy to others.
     pub(crate) givers: Givers,
+    /// Where fluids may have to flow.
+    pub(crate) flows: Flows,
     /// The ticks that the world has gone through.
     now: AtomicU64,
     /// Held while saving, for an older state must not come after a newer one.
@@ -119,6 +122,7 @@ impl World {
             now: AtomicU64::new(store.level.time()?),
             waiting: Mutex::default(),
             givers: Givers::default(),
+            flows: Flows::default(),
             shards: (0..SHARDS).map(|_| Shard::default()).collect(),
             untouched,
             store,
@@ -171,7 +175,7 @@ impl World {
                     }
                     waits.extend(kept.waits.into_iter().map(|wait| {
                         let ticks = u64::try_from(wait.ticks).unwrap_or_default();
-                        (wait.place, wait.block, self.now() + ticks)
+                        (wait.place, wait.what, self.now() + ticks)
                     }));
                     for (place, held) in kept.held {
                         let state = kept.chunk.get(place.x, place.y, place.z);
@@ -213,7 +217,7 @@ impl World {
             packet.int(at.x);
             packet.int(at.z);
             let facts = Facts {
-                fluids: self.catalog.states.fluids(),
+                liquids: self.catalog.states.liquids(),
                 lights: self.catalog.states.lights(),
                 drawn: &self.drawn,
                 biome: self.biome,
@@ -236,7 +240,7 @@ impl World {
         };
         let mut locked = lock(column);
         locked.viewers.retain(|(viewer, _)| *viewer != player);
-        // With blocks that wait, it goes with the next saving.
+        // With what waits, it goes with the next saving.
         let is_needed = locked.is_needed() || locked.is_unsaved();
         drop(locked);
         // One that somebody is just getting hold of is in their hands too.
@@ -296,25 +300,25 @@ impl World {
         i32::try_from((self.now() + NOON) % MOONS).unwrap_or_default()
     }
 
-    /// Has a block wait. One that waits already goes on doing so, as in the game.
-    pub(crate) fn wait(&self, place: Place, block: &str, ticks: u64) {
+    /// Has a block or a fluid wait. One that waits already goes on doing so, as in
+    /// the game.
+    pub(crate) fn wait(&self, place: Place, what: Waiter, ticks: u64) {
         let at = ColumnAt::of(place);
         let column = self.column(at);
         let mut column = lock(&column);
         self.chunk(at, &mut column);
         let mut waits = column.waits.iter();
-        let is_waiting = waits.any(|(there, waiting, _)| *there == place && waiting == block);
+        let is_waiting = waits.any(|(there, waiting, _)| *there == place && *waiting == what);
         if !is_waiting && !column.is_sealed {
             let until = self.now() + ticks;
-            column.waits.push((place, block.to_owned(), until));
+            column.waits.push((place, what, until));
             column.changes += 1;
             lock(&self.waiting).insert(at);
         }
     }
 
-    /// The blocks that have waited long enough. Where nobody is, time stands
-    /// still.
-    pub(crate) fn due(&self) -> Vec<(Place, String)> {
+    /// What has waited long enough. Where nobody is, time stands still.
+    pub(crate) fn due(&self) -> Vec<(Place, Waiter)> {
         let mut due = Vec::new();
         let waiting = lock(&self.waiting).clone();
         for at in waiting {
@@ -327,7 +331,7 @@ impl World {
                 let now = self.now();
                 let done = column.waits.extract_if(.., |(.., until)| *until <= now);
                 let before = due.len();
-                due.extend(done.map(|(place, block, _)| (place, block)));
+                due.extend(done.map(|(place, what, _)| (place, what)));
                 if due.len() > before {
                     column.changes += 1;
                 }
@@ -375,6 +379,7 @@ impl World {
         if let Some(holder) = states.holder(new) {
             self.givers.note(place, holder);
         }
+        self.flows.note(place);
         then(old, new, chest);
         true
     }
@@ -437,9 +442,9 @@ impl World {
                     && locked.is_unsaved()
                 {
                     let region = unsaved.entry(RegionAt::of(at)).or_default();
-                    let waits = locked.waits.iter().map(|(place, block, until)| Wait {
+                    let waits = locked.waits.iter().map(|(place, what, until)| Wait {
                         place: *place,
-                        block: block.clone(),
+                        what: what.clone(),
                         ticks: i32::try_from(until.saturating_sub(self.now())).unwrap_or(i32::MAX),
                     });
                     let held = locked.chests.iter();

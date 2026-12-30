@@ -11,9 +11,12 @@ pub struct KrsMod {
     pub name: String,
     /// Its blocks, in the order of their names.
     pub blocks: Vec<KrsBlock>,
+    /// Its fluids, in the order of their names.
+    pub fluids: Vec<KrsFluid>,
     /// Its screens that belong to no block, in the order of their names.
     pub screens: Vec<KrsScreen>,
-    /// Its items besides those of its blocks, in the order of their names.
+    /// Its items besides those of its blocks, in the order of their names, and
+    /// after them the buckets of its fluids.
     pub items: Vec<KrsItem>,
     /// What players can write after a slash.
     pub commands: Vec<KrsCommand>,
@@ -54,6 +57,17 @@ pub struct KrsBlock {
     pub looks: Vec<String>,
     /// What it holds and shows, if it is more than a block.
     pub storage: Option<KrsStorage>,
+}
+
+/// A fluid of a mod. The block that it is in the world has its name too.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KrsFluid {
+    /// Its name, without that of the mod.
+    pub id: String,
+    /// The item that has it, which is one of those of the mod.
+    pub bucket: String,
+    /// Whether it flows like lava, and not like water.
+    pub is_thick: bool,
 }
 
 /// What a block of a mod holds, and what players see of that.

@@ -11,7 +11,10 @@ use kubers_core::KrsMod;
 use serde_json::Value;
 use zip::ZipArchive;
 
+use crate::bytes::Place;
 use crate::chance::Chance;
+use crate::chunk::State;
+use crate::server::Shared;
 use crate::states::Named;
 
 const FOLDER: &str = "data/minecraft/loot_table/blocks/";
@@ -19,6 +22,23 @@ const FOLDER: &str = "data/minecraft/loot_table/blocks/";
 /// The tables of all blocks by their names, as they are written.
 #[derive(Debug, Default)]
 pub(crate) struct Loot(HashMap<String, Box<str>>);
+
+impl Shared {
+    /// Leaves around a place what a block does when it breaks.
+    pub(crate) fn leave(&self, place: Place, block: State) {
+        let catalog = &self.catalog;
+        let Some(block) = catalog.states.name(block) else {
+            return;
+        };
+        for (item, count) in catalog.loot.of(block, &mut Chance::new()) {
+            if let Some(item) = catalog.known("item", &item) {
+                for stack in catalog.in_stacks(item, count) {
+                    self.ground.pop(stack, place);
+                }
+            }
+        }
+    }
+}
 
 impl Loot {
     /// `files` is what the jar holds.

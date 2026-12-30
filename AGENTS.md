@@ -48,8 +48,8 @@ finds the root cause and says what to do about it.
    the right mods.
 10. **A server all in Rust** (started: a world where players walk, build and talk, kept in the
    game's own files, and kubers' own mods, on Minecraft 26.1.2). Next come what those mods still
-   miss: creatures, and fluids of their own. Mods of Java need the classes of
-   Minecraft's own server, and stay with it.
+   miss: creatures. Mods of Java need the classes of Minecraft's own server, and stay
+   with it.
 
 Do not build for a later stage before its turn.
 
@@ -693,6 +693,12 @@ Mojang. The window has to say so.
 - A column too long for its place in the file gets one of its own (`.mcc`), as in the game.
 - The game draws chests, signs, beds and the like only when it is told of each (`drawn_as`), and Java's server
   only when the file has something of them. Blocks that do not fill their place need light in it (`light.rs`).
+- Fluids flow by the game's own rules (`flow.rs`), once something beside them has changed, and only where
+  somebody is. What each is, and which blocks it washes away, is in `fluids.rs`: that list was made by asking
+  the game's code. What is in other blocks, such as fences, feeds what flows and stays there itself.
+- A fluid of a mod has a block without an item, and a bucket. Its block is numbered behind the other blocks of
+  all mods.
+- A bucket is used where the player looks (`sight.rs`), for the game does not say which block that is.
 - What the game's own server has not made yet is flat, for the engine makes no terrain.
 - It asks nobody who players are yet, so a new one listens only on its own computer.
 - It refuses to open with Java's mods in the folder, or with a `.krs` that needs what it does not have
@@ -841,6 +847,8 @@ means the file holds more than one concern: split it by responsibility.
   mods and with all of them, and join it with the same mods.
 - After changing `mods/` in `kubers-engine`, join with a real game and use the block of `examples/counter`
   before and after opening the server again, and try the starters `lamp`, `homes`, `lucky`, `wand`, `shop` and `machine`.
+- After changing `flow.rs`, have Java's server prepare some fluids with `tick freeze`, let both engines go on
+  with a copy of that world, and compare all blocks.
 - After changing `kubers-engine`, join it with a real game, build and dig there with others about, and
   compare the load of a hundred simulated players with before. Open a world of the game's own
   server too, change it, and open it there again.

@@ -68,8 +68,8 @@ impl From<Malformed> for ColumnError {
 #[derive(Debug, Clone)]
 pub(crate) struct Kept {
     pub(crate) chunk: Chunk,
-    /// The blocks of mods that wait for something. Those of the game's own are
-    /// left as they are.
+    /// What waits for something. Blocks of the game's own that do are left as they
+    /// are.
     pub(crate) waits: Vec<Wait>,
     /// What the file has of blocks that hold items.
     pub(crate) held: Vec<(Place, Compound)>,
@@ -279,7 +279,7 @@ mod tests {
     use kubers_core::KrsBlock;
 
     use super::*;
-    use crate::waits::WAITS;
+    use crate::waits::{WAITS, Waiter};
 
     const AT: ColumnAt = ColumnAt { x: -3, z: 40 };
 
@@ -421,17 +421,23 @@ mod tests {
                 y: 5,
                 z: 640,
             },
-            block: "try:box".to_owned(),
+            what: Waiter::Block("try:box".to_owned()),
             ticks: 9,
         };
         let mut told = kept(&chunk);
-        told.waits.push(wait.clone());
+        let flow = Wait {
+            what: Waiter::Fluid("minecraft:flowing_water".to_owned()),
+            ticks: 5,
+            ..wait.clone()
+        };
+        let waits = [wait, flow];
+        told.waits.extend(waits.clone());
         // Twice, for the second time its own are there already.
         for _ in 0..2 {
             let columns = [(AT, told.clone())];
             store.write(RegionAt::of(AT), &columns).unwrap();
         }
-        assert_eq!(store.read(AT).unwrap().unwrap().waits, [wait]);
+        assert_eq!(store.read(AT).unwrap().unwrap().waits, waits);
         let column = store.column(AT).unwrap().unwrap();
         let all = column.get(WAITS).and_then(Tag::as_list).unwrap();
         assert_eq!(all.len(), 2);

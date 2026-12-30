@@ -27,6 +27,7 @@ use crate::people::{Known, People};
 use crate::placing::{mended, other_half};
 use crate::players::{Player, Players, Spot};
 use crate::store::{Store, StoreError};
+use crate::waits::Waiter;
 use crate::world::World;
 use crate::{EngineError, Load, Settings, entry, session};
 
@@ -376,7 +377,16 @@ async fn keep_time(shared: Arc<Shared>) {
         let moment = Moment::after(&last, players, player_type, items, &catalog.numbers);
         shared.moments.send_replace(Arc::new(moment));
         shared.give_energy();
-        shared.mods.tick(shared.world.tick(), &shared);
+        let now = shared.world.tick();
+        let (mut blocks, mut fluids) = (Vec::new(), Vec::new());
+        for (place, what) in shared.world.due() {
+            match what {
+                Waiter::Block(name) => blocks.push((place, name)),
+                Waiter::Fluid(_) => fluids.push(place),
+            }
+        }
+        shared.flow(fluids);
+        shared.mods.tick(now, blocks, &shared);
         // Starting late counts too: then the computer has too much to do.
         let took = Instant::now().saturating_duration_since(due);
         due = Instant::now() + TICK;

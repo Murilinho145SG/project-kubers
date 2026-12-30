@@ -8,13 +8,13 @@ use std::time::{Duration, Instant};
 use kubers_core::{KrsBlock, KrsCommand, KrsItem, KrsMod, KrsQuestion};
 use kubers_engine::{Catalog, Engine, Settings};
 
-use crate::game::{CHEST_ITEM, FIRST_OF_MODS, Game, STONE_ITEM, place, take_place};
+use crate::game::{CHEST_ITEM, FIRST_OF_MODS, Game, STATES_OF_MODS, STONE_ITEM, place, take_place};
 use crate::reports;
 
 /// What the mod adds comes behind all that the game has.
 const BOX_ITEM: u8 = FIRST_OF_MODS;
-const BOX: u8 = 17;
-const BOX_LIT: u8 = 18;
+const BOX: u8 = STATES_OF_MODS;
+const BOX_LIT: u8 = BOX + 1;
 const BOX_LEAVES: &str = r#"{"pools": [{"rolls": 1, "entries": [{
     "type": "minecraft:item", "name": "try:box"}]}]}"#;
 const TOP: (i64, i64, i64) = (2, -60, 1);
@@ -33,6 +33,7 @@ fn made_up() -> KrsMod {
             looks: vec!["lit".to_owned()],
             storage: None,
         }],
+        fluids: Vec::new(),
         screens: Vec::new(),
         items: vec![KrsItem {
             id: "rod".to_owned(),

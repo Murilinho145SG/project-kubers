@@ -4,7 +4,8 @@
 use std::fmt::Write;
 
 use kubers_core::{
-    KrsBlock, KrsCommand, KrsEnergy, KrsMod, KrsScreen, KrsSlots, KrsStorage, KrsTank, KrsUse,
+    KrsBlock, KrsCommand, KrsEnergy, KrsFluid, KrsItem, KrsMod, KrsScreen, KrsSlots, KrsStorage,
+    KrsTank, KrsUse,
 };
 
 /// Where the mill has to stand for that, and the cell beside it.
@@ -239,7 +240,7 @@ pub(crate) fn made_up() -> KrsMod {
             id: "tank".to_owned(),
             holds: 2500,
             usage: KrsUse::Storage,
-            takes: Some(texts(&["minecraft:water"])),
+            takes: Some(texts(&["minecraft:water", "works:juice"])),
         }],
         energy: energy(0),
         screen: Some(KrsScreen {
@@ -269,7 +270,17 @@ pub(crate) fn made_up() -> KrsMod {
             buttons: texts(&["ok"]),
             texts: texts(&["line"]),
         }],
-        items: Vec::new(),
+        fluids: vec![KrsFluid {
+            id: "juice".to_owned(),
+            bucket: "juice_bucket".to_owned(),
+            is_thick: false,
+        }],
+        items: vec![KrsItem {
+            id: "juice_bucket".to_owned(),
+            stack: 1,
+            is_usable: false,
+            is_food: false,
+        }],
         loot: [].into(),
         commands: commands().iter().map(command).collect(),
         asks: Vec::new(),

@@ -236,15 +236,25 @@ fn the_engine_is_told_what_blocks_hold_and_show() {
         energy = { holds = 500, gives = 5 }
         slots.a = { kind = "input", size = [2, 1], takes = ["flour", "#minecraft:coals"] }
         slots.b = { at = [8, 40], kind = "output" }
-        tanks.c = { at = [100, 8], holds = 4000, takes = ["minecraft:water"] }
+        tanks.c = { at = [100, 8], holds = 4000, takes = ["minecraft:water", "dough"] }
         screen.bars.done = { at = [60, 20] }
         screen.buttons.go = { at = [60, 50], name = "Go" }
+        [fluids.dough]
+        name = "Dough"
+        thick = true
         [screens.note]
         title = "Note"
         texts.line = { at = [8, 20] }
     "##;
     let picture = |name: &str| format!("assets/mills/textures/{name}.png");
-    let pictures = ["block/stone", "block/mill", "item/flour"].map(picture);
+    let pictures = [
+        "block/stone",
+        "block/mill",
+        "block/dough",
+        "item/flour",
+        "item/dough_bucket",
+    ]
+    .map(picture);
     let manifest = json(manifest);
     let mut files = vec![("mod.json", &*manifest), ("mod.wasm", "\0asm")];
     files.extend(pictures.iter().map(|name| (name.as_str(), "picture")));
@@ -262,6 +272,16 @@ fn the_engine_is_told_what_blocks_hold_and_show() {
     let takes = storage.slots[0].takes.as_ref().unwrap();
     assert_eq!(*takes, ["mills:flour", "#minecraft:coals"]);
     assert_eq!(storage.tanks[0].holds, 4000);
+    let takes = storage.tanks[0].takes.as_ref().unwrap();
+    assert_eq!(*takes, ["minecraft:water", "mills:dough"]);
+    let [dough] = &mods[0].fluids[..] else {
+        panic!("{:?}", mods[0].fluids);
+    };
+    assert_eq!((&*dough.id, dough.is_thick), ("dough", true));
+    // Its bucket comes behind the other items.
+    let items = mods[0].items.iter().map(|it| (&*it.id, it.stack));
+    let items: Vec<_> = items.collect();
+    assert_eq!(items, [("flour", 64), (&*dough.bucket, 1)]);
     let energy = storage.energy.unwrap();
     assert_eq!((energy.holds, energy.takes, energy.gives), (500, 500, 5));
     let screen = storage.screen.as_ref().unwrap();

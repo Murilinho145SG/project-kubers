@@ -92,10 +92,20 @@ pub(crate) fn particles(place: Place, kind: i32, count: i32, numbers: &Numbers) 
 /// The pieces and the sound of a block that breaks.
 pub(crate) fn broken(place: Place, block: State, numbers: &Numbers) -> Frames {
     const BLOCK_BREAKS: i32 = 2001;
+    level_event(BLOCK_BREAKS, place, block.into(), numbers)
+}
+
+/// The smoke and the sound of lava that goes out.
+pub(crate) fn fizz(place: Place, numbers: &Numbers) -> Frames {
+    const LAVA_GOES_OUT: i32 = 1501;
+    level_event(LAVA_GOES_OUT, place, 0, numbers)
+}
+
+fn level_event(event: i32, place: Place, about: i32, numbers: &Numbers) -> Frames {
     let mut packet = packet(numbers.play_to.level_event);
-    packet.int(BLOCK_BREAKS);
+    packet.int(event);
     packet.place(place);
-    packet.int(block.into());
+    packet.int(about);
     // Not everywhere at once.
     packet.flag(false);
     frame(&packet)

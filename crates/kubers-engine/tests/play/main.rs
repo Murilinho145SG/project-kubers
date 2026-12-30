@@ -4,6 +4,7 @@
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 mod chests;
+mod fluids;
 mod game;
 mod ground;
 mod kept;

@@ -1,6 +1,7 @@
 //! A column of the world, 16 blocks wide, and how the game is told of it.
 
 use crate::bytes::{Malformed, Put};
+use crate::fluids::Liquid;
 use crate::light::write_light;
 
 /// The number that the game has for a block in one of its forms.
@@ -43,8 +44,8 @@ pub(crate) struct Cube {
 /// What the game has to be told besides the blocks themselves.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Facts<'a> {
-    /// For every state, whether it is water or lava.
-    pub(crate) fluids: &'a [bool],
+    /// For every state, what fluid is in it.
+    pub(crate) liquids: &'a [Option<Liquid>],
     /// For every state, what it does to light from above.
     pub(crate) lights: &'a [Option<usize>],
     /// For every state, by which number the game draws it, if not like most.
@@ -55,7 +56,7 @@ pub(crate) struct Facts<'a> {
 
 impl Facts<'_> {
     fn is_fluid(&self, state: State) -> bool {
-        self.fluids.get(usize::from(state)) == Some(&true)
+        matches!(self.liquids.get(usize::from(state)), Some(Some(_)))
     }
 }
 
@@ -268,7 +269,7 @@ impl Section {
                 };
                 blocks.short(number(&|state| state != AIR));
                 blocks.short(number(&|state| facts.is_fluid(state)));
-                write_states(blocks, states, facts.fluids.len());
+                write_states(blocks, states, facts.liquids.len());
             }
         }
     }
@@ -344,14 +345,15 @@ fn pack(numbers: impl Iterator<Item = u64>, bits: u32) -> Vec<i64> {
 mod tests {
     use super::*;
     use crate::bytes::Take;
+    use crate::fluids::WATER;
 
     const FACTS: Facts<'_> = Facts {
         lights: &[Some(1); 30_000],
         drawn: &[None, None, None, Some(9)],
-        fluids: &{
-            let mut fluids = [false; 30_000];
-            fluids[86] = true;
-            fluids
+        liquids: &{
+            let mut liquids = [None; 30_000];
+            liquids[86] = Some(Liquid::source(WATER));
+            liquids
         },
         biome: 5,
     };

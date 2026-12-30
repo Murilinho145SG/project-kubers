@@ -358,8 +358,8 @@ Minecraft's servers ask Mojang who players are, so accounts without Microsoft ar
 away. `online-mode=false` lets them in, and with them anyone under any name.
 
 With `--engine rust` a new server runs in kubers' own engine, which is all in Rust. It is at its
-beginning: players walk, build, talk and fill chests on Minecraft 26.1.2, without creatures. It runs kubers' own
-mods, each in a thread of its own, all but those with creatures, fluids or changes to the
+beginning: players walk, build, talk, fill chests and pour out water on Minecraft 26.1.2, without creatures. It runs kubers' own
+mods, each in a thread of its own, all but those with creatures or changes to the
 game's code. For these, and for mods of NeoForge and Fabric, it says that the other engine is needed.
 It does not ask Mojang who players are, so it lets in only those on the same computer until you
 change the address in `kubers.json`. A new world is flat. For one with terrain, copy the `world`

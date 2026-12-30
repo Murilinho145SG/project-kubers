@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use kubers_core::KrsTank;
+use kubers_core::{KrsFluid, KrsItem, KrsTank};
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
@@ -107,6 +107,22 @@ impl Tank {
 }
 
 impl Fluid {
+    /// For kubers' own engine, with its bucket.
+    pub(crate) fn plain(&self, id: &str) -> (KrsFluid, KrsItem) {
+        let fluid = KrsFluid {
+            id: id.to_owned(),
+            bucket: bucket(id),
+            is_thick: self.thick,
+        };
+        let bucket = KrsItem {
+            id: bucket(id),
+            stack: 1,
+            is_usable: false,
+            is_food: false,
+        };
+        (fluid, bucket)
+    }
+
     /// For kubers' part in the game. `has` tells whether the mod brings a file.
     pub(crate) fn json(&self, mod_id: &str, id: &str, has: impl Fn(&str) -> bool) -> Json {
         json!({

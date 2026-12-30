@@ -14,8 +14,8 @@ pub use crash::{ClassHolders, Crash, Culprit, Finding, Holder};
 pub use diagnosis::{Demand, Diagnosis, ModRef, Platform, Problem, Remedy, Warning};
 pub use environment::{Environment, Guest, Help, Loader, Side, Site, Waiver};
 pub use krs::{
-    KrsBlock, KrsCommand, KrsEnergy, KrsItem, KrsMod, KrsQuestion, KrsScreen, KrsSlots, KrsStorage,
-    KrsTank, KrsUse,
+    KrsBlock, KrsCommand, KrsEnergy, KrsFluid, KrsItem, KrsMod, KrsQuestion, KrsScreen, KrsSlots,
+    KrsStorage, KrsTank, KrsUse,
 };
 pub use language::Language;
 pub use mods::{

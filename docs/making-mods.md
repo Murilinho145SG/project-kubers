@@ -1075,8 +1075,8 @@ errors of all mods are too, with more about them than the chat tells.
 `kubers server --engine rust` runs the same `.krs` files without Java, and keeps what they
 remember in the same form. It is new, and does not have all of the game yet:
 
-- Mods with creatures, fluids or hooks are turned away when the server opens. It says which mod it was,
-  and what that needs. Slots, tanks, energy and screens are there.
+- Mods with creatures or hooks are turned away when the server opens. It says which mod it was,
+  and what that needs. Slots, tanks, energy, screens and fluids are there.
 - Slots and tanks that are only for a group, such as `#c:ores`, take what is in it only if the game itself
   has that group, as with `#minecraft:coals`. Those that begin with `c:` come from NeoForge. The server says
   so when it opens.

@@ -206,7 +206,7 @@ impl Session<'_> {
         if shared.mods.are_against(KrsQuestion::Place, event).await {
             return false;
         }
-        let is_free = |state| state == 0 || states.is_fluid(state);
+        let is_free = |state| state == 0 || states.liquid(state).is_some_and(|it| it.is_alone);
         let is_done = shared.change(place, 0, |old| is_free(old).then_some(new));
         if is_done && let Some(whom) = shared.mods.owner(block) {
             let event = Event::by(ByPlayer::Placed, block, place, player);
@@ -219,6 +219,10 @@ impl Session<'_> {
     pub(crate) async fn use_item(&mut self, packet: &mut Take<'_>) -> Result<(), Malformed> {
         let is_other_hand = packet.var()? != 0;
         let number = packet.var()?;
+        let look = [packet.float()?, packet.float()?];
+        if look.iter().any(|angle| !angle.is_finite()) {
+            return Err(Malformed);
+        }
         if !self.use_held(is_other_hand, None).await
             && let Some(item) = self.held_item(is_other_hand)
             && self.shared.mods.item(item).is_some_and(|it| it.is_food)
@@ -229,6 +233,7 @@ impl Session<'_> {
                 until: self.tick + MEAL,
             });
         }
+        self.use_bucket_in_world(is_other_hand, look);
         self.answer(number, None);
         Ok(())
     }
