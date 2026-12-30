@@ -171,8 +171,89 @@ fn resistances() -> serde_json::Value {
     })
 }
 
-/// Writes what the made-up game says of itself.
-pub(crate) fn sources(folder: &Path, version: &str) -> Sources {
+/// How it says some things in English.
+const ENGLISH: &str = r#"{
+    "block.minecraft.stone": "Stone",
+    "chat.square_brackets": "[%s]",
+    "chat.type.admin": "[%s: %s]",
+    "commands.give.success.single": "Gave %s %s to %s"
+}"#;
+
+/// The commands, as the real game writes them.
+fn commands() -> serde_json::Value {
+    let level = |level: &str| {
+        json!({
+            "type": "minecraft:require",
+            "permission": { "type": "minecraft:command_level", "level": level },
+        })
+    };
+    let for_builders = |children: serde_json::Value| json!({ "type": "literal", "children": children, "permissions": level("gamemasters") });
+    let players = json!({ "type": "players", "amount": "multiple" });
+    let count = json!({
+        "type": "argument", "parser": "brigadier:integer", "properties": { "min": 1 },
+        "executable": true,
+    });
+    let item = json!({
+        "type": "argument", "parser": "minecraft:item_stack", "executable": true,
+        "children": { "count": count },
+    });
+    let mut all: HashMap<&str, serde_json::Value> = [
+        "clear",
+        "damage",
+        "effect",
+        "fill",
+        "gamemode",
+        "kill",
+        "particle",
+        "playsound",
+        "say",
+        "setblock",
+        "summon",
+        "teleport",
+        "tellraw",
+        "time",
+        "title",
+        "weather",
+        "bossbar",
+        "gamerule",
+    ]
+    .map(|name| (name, for_builders(json!({}))))
+    .into();
+    let targets = json!({
+        "type": "argument", "parser": "minecraft:entity", "properties": players,
+        "children": { "item": item },
+    });
+    all.insert("give", for_builders(json!({ "targets": targets })));
+    all.insert(
+        "execute",
+        for_builders(json!({
+            "run": { "type": "literal" },
+            "store": { "type": "literal", "executable": true },
+        })),
+    );
+    let mut other_name = for_builders(json!({}));
+    other_name["redirect"] = json!(["teleport"]);
+    all.insert("tp", other_name);
+    for name in ["msg", "tell", "w", "list"] {
+        all.insert(name, json!({ "type": "literal", "executable": true }));
+    }
+    for (name, who) in [
+        ("op", "admins"),
+        ("deop", "admins"),
+        ("kick", "admins"),
+        ("stop", "owners"),
+        ("save-all", "owners"),
+    ] {
+        all.insert(
+            name,
+            json!({ "type": "literal", "executable": true, "permissions": level(who) }),
+        );
+    }
+    json!({ "type": "root", "children": all })
+}
+
+/// The number of each packet, as the real game writes it.
+fn packets() -> serde_json::Value {
     let mut packets: HashMap<&str, HashMap<&str, serde_json::Value>> = HashMap::new();
     for (part, way, names) in PACKETS {
         let numbered = names.iter().enumerate();
@@ -183,6 +264,11 @@ pub(crate) fn sources(folder: &Path, version: &str) -> Sources {
         let ways = packets.entry(part).or_default();
         ways.insert(way, numbered.collect());
     }
+    json!(packets)
+}
+
+/// Writes what the made-up game says of itself.
+pub(crate) fn sources(folder: &Path, version: &str) -> Sources {
     let levels: Vec<_> = (0..16)
         .map(|level| {
             let properties = json!({ "level": level.to_string() });
@@ -218,6 +304,12 @@ pub(crate) fn sources(folder: &Path, version: &str) -> Sources {
             "minecraft:bucket": { "protocol_id": BUCKET },
             "minecraft:water_bucket": { "protocol_id": WATER_BUCKET },
         }},
+        "minecraft:command_argument_type": { "entries": {
+            "brigadier:string": { "protocol_id": 5 },
+            "brigadier:integer": { "protocol_id": 3 },
+            "minecraft:entity": { "protocol_id": 6 },
+            "minecraft:item_stack": { "protocol_id": 14 },
+        } },
         "minecraft:fluid": { "entries": {
             "minecraft:empty": { "protocol_id": 0 },
             "minecraft:water": { "protocol_id": WATER },
@@ -243,9 +335,10 @@ pub(crate) fn sources(folder: &Path, version: &str) -> Sources {
     });
     for (name, report) in [
         ("resistances", resistances()),
-        ("packets", json!(packets)),
+        ("packets", packets()),
         ("blocks", json!(blocks)),
         ("registries", registries),
+        ("commands", commands()),
     ] {
         let file = folder.join(name).with_extension("json");
         fs::write(file, report.to_string()).unwrap();
@@ -259,6 +352,7 @@ pub(crate) fn sources(folder: &Path, version: &str) -> Sources {
         ("data/minecraft/worldgen/biome/plains.json", "{}"),
         ("data/minecraft/dimension_type/overworld.json", "{}"),
         ("data/minecraft/world_clock/overworld.json", "{}"),
+        ("assets/minecraft/lang/en_us.json", ENGLISH),
     ] {
         zip.start_file(name, SimpleFileOptions::default()).unwrap();
         zip.write_all(text.as_bytes()).unwrap();

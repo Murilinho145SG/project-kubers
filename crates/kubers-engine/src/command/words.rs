@@ -4,7 +4,7 @@
 use super::Fault;
 use crate::catalog::with_origin;
 
-const UNKNOWN: &str = "Unknown or incomplete command. See below for error";
+pub(super) const UNKNOWN: &str = "Unknown or incomplete command. See below for error";
 const INCORRECT: &str = "Incorrect argument for command";
 
 /// A command, up to where it has been read.
@@ -12,6 +12,8 @@ const INCORRECT: &str = "Incorrect argument for command";
 pub(super) struct Words<'a> {
     all: &'a str,
     at: usize,
+    /// Whether signs such as `@a` may stand for players.
+    pub(super) may_select: bool,
 }
 
 /// One of the three numbers of a position.
@@ -42,8 +44,12 @@ impl Position {
 }
 
 impl<'a> Words<'a> {
-    pub(super) fn new(all: &'a str) -> Self {
-        Self { all, at: 0 }
+    pub(super) fn new(all: &'a str, may_select: bool) -> Self {
+        Self {
+            all,
+            at: 0,
+            may_select,
+        }
     }
 
     pub(super) fn rest(&self) -> &'a str {
@@ -363,7 +369,7 @@ mod tests {
 
     #[test]
     fn faults_show_where_they_are_as_in_the_game() {
-        let mut words = Words::new("give everyone stone 0");
+        let mut words = Words::new("give everyone stone 0", true);
         for _ in 0..2 {
             words.at = words.all.rfind(' ').unwrap();
         }
@@ -371,13 +377,16 @@ mod tests {
             says(words.whole_in([1, 9])),
             "Integer must not be less than 1: found 0\n...one stone 0<--[HERE]"
         );
-        let words = Words { all: "tp", at: 2 };
+        let words = Words {
+            at: 2,
+            ..Words::new("tp", true)
+        };
         assert_eq!(
             says(words.clone().next()),
             format!("{UNKNOWN}\ntp<--[HERE]")
         );
         // Between two letters, however long these are.
-        let words = Words::new("ação é");
+        let words = Words::new("ação é", true);
         assert_eq!(
             says::<()>(Err(words.fault_at(6, "No"))),
             "No\nação é<--[HERE]"
@@ -386,21 +395,21 @@ mod tests {
 
     #[test]
     fn positions_are_there_or_from_here() {
-        let mut words = Words::new(" 1 2 -3.5");
+        let mut words = Words::new(" 1 2 -3.5", true);
         let there = words.position().unwrap();
         assert_eq!(there.from([9.0; 3]), [1.5, 2.0, -3.5]);
-        let mut words = Words::new(" ~ ~-1.5 7");
+        let mut words = Words::new(" ~ ~-1.5 7", true);
         let there = words.block_position().unwrap();
         assert_eq!(there.from([9.0; 3]), [9.0, 7.5, 7.0]);
-        let mut words = Words::new(" 1 2");
+        let mut words = Words::new(" 1 2", true);
         assert!(says(words.position()).starts_with("Incomplete (expected 3"));
-        let mut words = Words::new(" 1.5 2 3");
+        let mut words = Words::new(" 1.5 2 3", true);
         assert!(says(words.block_position()).starts_with("Invalid integer '1.5'"));
     }
 
     #[test]
     fn times_have_units() {
-        let ticks = |text| Words::new(text).ticks(0);
+        let ticks = |text| Words::new(text, true).ticks(0);
         assert_eq!(ticks(" 1.5s"), Ok(30));
         assert_eq!(ticks(" 1d"), Ok(24_000));
         assert_eq!(ticks(" 7"), Ok(7));
@@ -410,10 +419,10 @@ mod tests {
 
     #[test]
     fn quoted_words_may_hold_anything() {
-        let mut words = Words::new(r#""a \"b\" \u0063" rest"#);
+        let mut words = Words::new(r#""a \"b\" \u0063" rest"#, true);
         assert_eq!(words.text().unwrap(), "a \"b\" c");
         assert_eq!(words.rest(), " rest");
-        assert!(Words::new("'never").text().is_err());
-        assert!(Words::new(r#""\u12"#).text().is_err());
+        assert!(Words::new("'never", true).text().is_err());
+        assert!(Words::new(r#""\u12"#, true).text().is_err());
     }
 }

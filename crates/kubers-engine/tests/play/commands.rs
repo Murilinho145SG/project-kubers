@@ -60,10 +60,7 @@ fn players_are_given_things_and_lose_them() {
         ("clear Ana minecraft:stone 0", DONE),
         ("clear @a", DONE),
         ("clear @a", "No items were found on player Ana"),
-        (
-            "give @a stone 6401",
-            "Can't give more than 6400 of minecraft:stone",
-        ),
+        ("give @a stone 6401", "Can't give more than 6400 of [Stone]"),
         ("give Ben stone", "No player was found"),
         ("give @e stone", "Only players may be affected"),
         (
@@ -232,7 +229,7 @@ fn the_time_of_day_is_changed_and_kept() {
     let late = day(&mut ana, "time add 0");
     assert!((18_000..19_000).contains(&late), "{late}");
     ana.run(&[
-        ("time query daytime", DONE),
+        ("time query day", DONE),
         (
             "time set never",
             "Time marker minecraft:never does not exist",

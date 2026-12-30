@@ -189,6 +189,25 @@ impl Server {
         self.folder.join("world")
     }
 
+    /// The file that says who may use the game's commands.
+    #[must_use]
+    pub fn operators(&self) -> PathBuf {
+        self.folder.join("ops.json")
+    }
+
+    /// What new operators may do, from 1 to 4.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the game's settings cannot be read.
+    pub fn operator_level(&self) -> Result<u8, ServerError> {
+        const USUAL: u8 = 4;
+        let text = self.properties()?;
+        let level = properties::get(&text, "op-permission-level");
+        let level = level.and_then(|level| level.parse().ok());
+        Ok(level.unwrap_or(USUAL).clamp(1, USUAL))
+    }
+
     /// Whether the owner agreed to Mojang's terms, without which the game does
     /// not open. Where nothing is said yet, a file to do so in is written, as
     /// the game itself would. Nobody but the owner may agree.

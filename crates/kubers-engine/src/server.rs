@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Runtime;
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::{Notify, Semaphore, watch};
 use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 
 use crate::bytes::Put;
@@ -24,8 +24,10 @@ use crate::machine::unknown_groups;
 use crate::mobs::Mobs;
 use crate::mods::{Mods, Waiting};
 use crate::moment::{Ids, Moment};
+use crate::operators::Operators;
 use crate::outbox::{Outbox, deliver};
 use crate::people::{Known, People};
+use crate::phrase::Phrase;
 use crate::players::{Player, Players, Spot};
 use crate::show;
 use crate::store::{Store, StoreError};
@@ -57,6 +59,9 @@ pub(crate) struct Shared {
     pub(crate) mobs: Mobs,
     pub(crate) ids: Arc<Ids>,
     pub(crate) mods: Mods,
+    pub(crate) operators: Operators,
+    /// Told once somebody wants the server to end.
+    pub(crate) ending: Notify,
     pub(crate) spawn: Spot,
     /// The number of the kind of world that this is.
     pub(crate) dimension_type: i32,
@@ -116,6 +121,8 @@ impl Shared {
             moments: watch::Sender::default(),
             slowest: AtomicU64::new(0),
             mods,
+            operators: Operators::open(settings.operators.clone(), settings.operator_level, note),
+            ending: Notify::new(),
             catalog,
             settings,
         };
@@ -168,7 +175,7 @@ impl Shared {
     }
 
     /// Writes down all that is to outlive the server.
-    fn save(&self) -> Result<(), StoreError> {
+    pub(crate) fn save(&self) -> Result<(), StoreError> {
         self.mods.save();
         for player in self.players.all() {
             self.keep(&player);
@@ -201,10 +208,19 @@ impl Shared {
         frame(&packet)
     }
 
+    /// Tells a game what its player may do.
+    pub(crate) fn tell_rights(&self, outbox: &Outbox, uuid: u128) {
+        let level = self.operators.level(uuid);
+        outbox.send(show::level(level, &self.catalog.numbers));
+        if let Some(commands) = self.commands(level) {
+            outbox.send(commands);
+        }
+    }
+
     /// The packet after which a game shows why it is out.
-    pub(crate) fn goodbye(&self, reason: &str) -> Frames {
+    pub(crate) fn goodbye(&self, reason: &Phrase) -> Frames {
         let mut packet = packet(self.catalog.numbers.play_to.disconnect);
-        packet.words(reason);
+        packet.phrase(reason, None);
         frame(&packet)
     }
 }
@@ -287,7 +303,13 @@ impl Engine {
         self.shared.save()
     }
 
-    /// Calls something once the system asks the program to end, as by Ctrl-C.
+    /// Runs one of the game's commands for the owner, who is told what comes of it.
+    pub fn command(&self, line: &str) {
+        self.shared.command_of_owner(line);
+    }
+
+    /// Calls something once the program is asked to end, by the system, as for
+    /// Ctrl-C, or by an operator.
     ///
     /// # Errors
     ///
@@ -295,8 +317,12 @@ impl Engine {
     pub fn when_asked_to_end(&self, then: impl FnOnce() + Send + 'static) -> io::Result<()> {
         let _guard = self.runtime.enter();
         let asked = asked_to_end()?;
+        let shared = Arc::clone(&self.shared);
         self.runtime.spawn(async move {
-            asked.await;
+            tokio::select! {
+                () = asked => {}
+                () = shared.ending.notified() => {}
+            }
             then();
         });
         Ok(())
@@ -308,7 +334,7 @@ impl Engine {
     ///
     /// Fails like [`Engine::save`], and then what was not saved is lost.
     pub fn close(self) -> Result<(), StoreError> {
-        let goodbye = self.shared.goodbye("The server is closing");
+        let goodbye = self.shared.goodbye(&Phrase::plain("The server is closing"));
         self.shared.players.tell_all(&goodbye);
         // Long enough for that to arrive.
         self.runtime

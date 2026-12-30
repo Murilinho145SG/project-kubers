@@ -17,6 +17,7 @@ use super::event::Event;
 use super::program::{Failure, Kind, Program};
 use super::reach::Reach;
 use crate::frame::Frames;
+use crate::phrase::Phrase;
 use crate::players::Player;
 use crate::server::{Shared, TICK};
 use crate::show;
@@ -212,8 +213,9 @@ impl Worker {
             Kind::Error => "kubers_krs.error",
             Kind::TooSlow => "kubers_krs.too_slow",
         };
-        let with = [self.name.as_str(), failure.why.as_str()];
-        show::in_own_words(name, &with, "red", &self.shared.catalog.numbers)
+        let with = [&self.name, &failure.why].map(Phrase::plain);
+        let numbers = &self.shared.catalog.numbers;
+        show::phrase(&Phrase::own(name, with), Some(show::WRONG), numbers)
     }
 
     fn save(&mut self) {

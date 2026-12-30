@@ -12,7 +12,9 @@ use crate::entry::{Guest, read_view};
 use crate::frame::{Incoming, frame, packet};
 use crate::hands::Eating;
 use crate::moment::{Moment, Taken};
+use crate::operators::BUILDER;
 use crate::outbox::Outbox;
+use crate::phrase::Phrase;
 use crate::players::{Newcomer, Player};
 use crate::server::Shared;
 use crate::show::{self, OWN_ID};
@@ -80,7 +82,7 @@ pub(crate) async fn play<R: AsyncRead + Unpin>(
 ) -> io::Result<()> {
     let numbers = &shared.catalog.numbers;
     // Before the player is on any list, so that this comes first.
-    welcome(&outbox, shared);
+    welcome(&outbox, guest.uuid, shared);
     let mut moments = shared.moments();
     let Guest { name, uuid, view } = guest;
     let known = shared.know(uuid, &name);
@@ -102,7 +104,7 @@ pub(crate) async fn play<R: AsyncRead + Unpin>(
     );
     if let Some(old) = old {
         old.outbox
-            .send(shared.goodbye("You came in from somewhere else"));
+            .send(shared.goodbye(&Phrase::plain("You came in from somewhere else")));
         old.outbox.close();
     }
     shared
@@ -161,14 +163,17 @@ pub(crate) async fn play<R: AsyncRead + Unpin>(
     match leaving {
         Leaving::Gone(error) => Err(error),
         Leaving::Sent(reason) => {
-            session.player.outbox.send(shared.goodbye(reason));
+            session
+                .player
+                .outbox
+                .send(shared.goodbye(&Phrase::plain(reason)));
             Ok(())
         }
     }
 }
 
 /// What a game needs to know to open the world.
-fn welcome(outbox: &Outbox, shared: &Shared) {
+fn welcome(outbox: &Outbox, uuid: u128, shared: &Shared) {
     const CREATIVE: u8 = 1;
     const NONE: u8 = 0xff;
     /// Cannot be hurt, may fly, and breaks blocks at once.
@@ -229,15 +234,7 @@ fn welcome(outbox: &Outbox, shared: &Shared) {
     event.float(0.0);
     outbox.send(frame(&event));
 
-    let commands = &shared.mods.commands;
-    if let Some(text) = shared
-        .catalog
-        .known("command_argument_type", "brigadier:string")
-        .filter(|_| !commands.is_empty())
-    {
-        let names = commands.iter().map(|command| command.name.as_str());
-        outbox.send(show::commands(names, text, &shared.catalog.numbers));
-    }
+    shared.tell_rights(outbox, uuid);
 }
 
 impl Session<'_> {
@@ -418,7 +415,8 @@ impl Session<'_> {
     /// pass for something else.
     fn weigh(&mut self, text: &str) -> Result<(), Leaving> {
         self.owed += LINE;
-        if self.owed > TALKATIVE {
+        // As in the game, operators may write as much as they like.
+        if self.owed > TALKATIVE && self.shared.operators.level(self.player.uuid) == 0 {
             return Err(Leaving::Sent("You wrote too much at once"));
         }
         if text.contains(|letter: char| letter.is_control() || letter == '§') {
@@ -442,17 +440,20 @@ impl Session<'_> {
         self.weigh(line)?;
         let (name, words) = line.split_once(' ').unwrap_or((line, ""));
         let mods = &self.shared.mods;
-        let refusal = match mods.commands.iter().find(|command| command.name == name) {
-            None => "There is no such command",
-            Some(command) if command.is_for_operators => {
-                "Only operators may use this command, and this server has none yet"
-            }
-            Some(command) => {
-                mods.command(command, words, &self.player).await;
-                return Ok(());
-            }
+        let Some(command) = mods.commands.iter().find(|command| command.name == name) else {
+            // It may do a lot, while others play on.
+            tokio::task::block_in_place(|| self.shared.command_of_player(line, &self.player));
+            return Ok(());
         };
-        self.player.outbox.send(self.shared.say(refusal));
+        let level = self.shared.operators.level(self.player.uuid);
+        if command.is_for_operators && level < BUILDER {
+            let says = Phrase::plain("Only operators may use this command");
+            let numbers = &self.shared.catalog.numbers;
+            let says = show::phrase(&says, Some(show::WRONG), numbers);
+            self.player.outbox.send(says);
+        } else {
+            mods.command(command, words, &self.player).await;
+        }
         Ok(())
     }
 }

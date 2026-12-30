@@ -153,14 +153,15 @@ fn its_mod_gets_to_know_what_happens_to_it_in_order() {
 #[test]
 fn what_it_leaves_lies_around() {
     let world = tempfile::tempdir().unwrap();
-    let engine = open_with(world.path(), made_up(vec![KrsQuestion::Hurt]));
+    let mut farm = made_up(vec![KrsQuestion::Hurt]);
+    // Each blow drives it further away, and after a few it is out of reach.
+    farm.mobs[0].health = 4.0;
+    let engine = open_with(world.path(), farm);
     let (mut ana, ox) = join_with_ox(&engine);
     ana.hold(CLUB);
     // The mod makes two of the six half hearts.
-    for left in [8.0, 6.0, 4.0, 2.0] {
-        hit(&mut ana, ox);
-        wait_for_health(&mut ana, ox, left);
-    }
+    hit(&mut ana, ox);
+    wait_for_health(&mut ana, ox, 2.0);
     hit(&mut ana, ox);
     let left = ana.wait_for("add_entity", |packet| packet[17] == ITEM);
     let told = ana.wait_for("set_entity_data", |packet| packet[0] == left[0]);

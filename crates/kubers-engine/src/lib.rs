@@ -7,6 +7,7 @@
 //! and names come from what the player's own copy says of itself, in a
 //! [`Catalog`].
 
+mod affect;
 mod blast;
 mod buckets;
 mod bytes;
@@ -16,6 +17,7 @@ mod changes;
 mod chests;
 mod chunk;
 mod clock;
+mod command;
 mod entities;
 mod entry;
 mod fall;
@@ -41,8 +43,10 @@ mod mods;
 mod moment;
 mod nbt;
 mod numbers;
+mod operators;
 mod outbox;
 mod people;
+mod phrase;
 mod placing;
 mod players;
 mod power;
@@ -88,6 +92,10 @@ pub struct Settings {
     pub address: SocketAddr,
     /// The folder of the world, which need not be there yet.
     pub world: PathBuf,
+    /// The file that says who may use the game's commands, in the game's own form.
+    pub operators: PathBuf,
+    /// What new operators may do, from 1 to 4.
+    pub operator_level: u8,
     /// The mods, which its players need too.
     pub mods: Vec<KrsMod>,
     /// How many may play at once.

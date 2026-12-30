@@ -4,11 +4,11 @@
 use std::sync::Arc;
 
 use super::words::Words;
-use super::{Fault, Source};
+use super::{Fault, Runner, Source};
 use crate::catalog::Catalog;
 use crate::chance::Chance;
 use crate::mobs::{Marked, far};
-use crate::mods::reach::Reach;
+use crate::phrase::Phrase;
 use crate::players::Player;
 
 const PLAYER: &str = "minecraft:player";
@@ -35,6 +35,12 @@ impl One {
         }
     }
 
+    /// What it is called where commands say what they did.
+    pub(super) fn phrase(&self) -> Phrase {
+        let of_its_kind = || Catalog::phrase("entity", self.kind());
+        self.name().map_or_else(of_its_kind, Phrase::plain)
+    }
+
     fn kind(&self) -> &str {
         match self {
             Self::Player(_) => PLAYER,
@@ -51,6 +57,18 @@ impl One {
             Self::Item(..) => None,
         }
     }
+}
+
+/// Who it was done to, as far as that is said.
+pub(super) fn told(all: &[One]) -> (Phrase, usize) {
+    let first = all.first().map(One::phrase);
+    (first.unwrap_or_else(|| Phrase::plain("")), all.len())
+}
+
+/// The same for players.
+pub(super) fn told_players(all: &[Arc<Player>]) -> (Phrase, usize) {
+    let first = all.first().map(|player| player.name.as_str());
+    (Phrase::plain(first.unwrap_or_default()), all.len())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -125,6 +143,9 @@ impl Whom {
     ) -> Result<Self, Fault> {
         words.next()?;
         let whom = if words.rest().starts_with('@') {
+            if !words.may_select {
+                return Err(words.fault("Selector not allowed"));
+            }
             Self::sign(words, catalog)?
         } else {
             let start = words.at();
@@ -159,6 +180,14 @@ impl Whom {
             ));
         }
         Ok(whom)
+    }
+
+    /// The name, if it is one.
+    pub(super) fn named(&self) -> Option<&str> {
+        match &self.among {
+            Among::Named(name) => Some(name),
+            _ => None,
+        }
     }
 
     fn sign(words: &mut Words<'_>, catalog: &Catalog) -> Result<Self, Fault> {
@@ -269,13 +298,13 @@ impl Whom {
     }
 
     /// All that there are, which may be nobody.
-    pub(super) fn find(&self, reach: &Reach, source: &Source) -> Vec<One> {
-        let mut found = self.among(reach, source);
+    pub(super) fn find(&self, runner: &Runner<'_>, source: &Source) -> Vec<One> {
+        let mut found = self.among(runner, source);
         let mut from = source.at;
         for (at, other) in from.iter_mut().zip(self.from) {
             *at = other.unwrap_or(*at);
         }
-        let catalog = &reach.shared.catalog;
+        let catalog = &runner.shared.catalog;
         let [least, most] = self.distance;
         found.retain(|it| {
             let far = far(it.at(), from);
@@ -296,9 +325,9 @@ impl Whom {
         found
     }
 
-    fn among(&self, reach: &Reach, source: &Source) -> Vec<One> {
-        let shared = &reach.shared;
-        let players = || reach.players().into_iter().map(One::Player);
+    fn among(&self, runner: &Runner<'_>, source: &Source) -> Vec<One> {
+        let shared = runner.shared;
+        let players = || shared.players.all().into_iter().map(One::Player);
         let mobs = || shared.mobs.all().into_iter().map(One::Mob);
         match &self.among {
             Among::Players => players().collect(),
@@ -312,7 +341,7 @@ impl Whom {
                 let is_it = |it: &One| it.name().is_some_and(|it| it.eq_ignore_ascii_case(name));
                 players().filter(is_it).collect()
             }
-            Among::Known(id) => match reach.player(*id) {
+            Among::Known(id) => match shared.players.find(*id) {
                 Some(player) => vec![One::Player(player)],
                 None => mobs()
                     .filter(|it| matches!(it, One::Mob(mob) if mob.uuid == *id))
@@ -322,8 +351,8 @@ impl Whom {
     }
 
     /// The same, but there has to be somebody.
-    pub(super) fn some(&self, reach: &Reach, source: &Source) -> Result<Vec<One>, Fault> {
-        let found = self.find(reach, source);
+    pub(super) fn some(&self, runner: &Runner<'_>, source: &Source) -> Result<Vec<One>, Fault> {
+        let found = self.find(runner, source);
         if found.is_empty() {
             return Err(Fault::new("No entity was found"));
         }
@@ -332,10 +361,10 @@ impl Whom {
 
     pub(super) fn players(
         &self,
-        reach: &Reach,
+        runner: &Runner<'_>,
         source: &Source,
     ) -> Result<Vec<Arc<Player>>, Fault> {
-        let found = self.find(reach, source).into_iter();
+        let found = self.find(runner, source).into_iter();
         let players = found.filter_map(|it| match it {
             One::Player(player) => Some(player),
             _ => None,

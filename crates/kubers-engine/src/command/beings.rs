@@ -2,12 +2,13 @@
 
 use std::sync::Arc;
 
-use super::whom::{One, Takes, Whom};
+use super::whom::{One, Takes, Whom, told, told_players};
 use super::words::{Position, Words};
-use super::{Fault, Source};
+use super::{Command, Fault, Runner, Source};
 use crate::catalog::{Catalog, with_origin};
+use crate::items::MOST_STACKS;
 use crate::mobs::Cause;
-use crate::mods::reach::{DONE, MOST_STACKS, Reach};
+use crate::phrase::Phrase;
 use crate::players::Player;
 use crate::show;
 use crate::stack::Stack;
@@ -85,7 +86,7 @@ fn known(words: &mut Words<'_>, registry: &str, catalog: &Catalog) -> Result<Str
     Ok(name)
 }
 
-pub(super) fn give(words: &mut Words<'_>, catalog: &Catalog) -> Result<(Target, ToBeing), Fault> {
+pub(super) fn give(words: &mut Words<'_>, catalog: &Catalog) -> Result<Command, Fault> {
     let whom = Whom::read(words, Takes::Players, catalog)?;
     let item = item(words, catalog)?;
     let count = if words.has_more() {
@@ -93,10 +94,10 @@ pub(super) fn give(words: &mut Words<'_>, catalog: &Catalog) -> Result<(Target, 
     } else {
         1
     };
-    Ok((Some(whom), ToBeing::Give { item, count }))
+    Ok(Command::ToBeing(Some(whom), ToBeing::Give { item, count }))
 }
 
-pub(super) fn clear(words: &mut Words<'_>, catalog: &Catalog) -> Result<(Target, ToBeing), Fault> {
+pub(super) fn clear(words: &mut Words<'_>, catalog: &Catalog) -> Result<Command, Fault> {
     let mut whom = None;
     let (mut item, mut most) = (None, None);
     if words.has_more() {
@@ -119,7 +120,7 @@ pub(super) fn clear(words: &mut Words<'_>, catalog: &Catalog) -> Result<(Target,
     if words.has_more() {
         most = Some(words.whole_in([0, i32::MAX])?);
     }
-    Ok((whom, ToBeing::Clear { item, most }))
+    Ok(Command::ToBeing(whom, ToBeing::Clear { item, most }))
 }
 
 fn angle(words: &mut Words<'_>) -> Result<Angle, Fault> {
@@ -138,20 +139,17 @@ fn angle(words: &mut Words<'_>) -> Result<Angle, Fault> {
     })
 }
 
-pub(super) fn teleport(
-    words: &mut Words<'_>,
-    catalog: &Catalog,
-) -> Result<(Target, ToBeing), Fault> {
+pub(super) fn teleport(words: &mut Words<'_>, catalog: &Catalog) -> Result<Command, Fault> {
     if words.is_position() {
         let to = To::There(words.position()?, None);
-        return Ok((None, ToBeing::Teleport(to)));
+        return Ok(Command::ToBeing(None, ToBeing::Teleport(to)));
     }
     // Whether it goes there or is moved shows only by what comes next.
     let mut ahead = words.clone();
     let first = Whom::read(&mut ahead, Takes::All, catalog)?;
     if !ahead.has_more() {
         let to = To::Whom(Whom::read(words, Takes::One, catalog)?);
-        return Ok((None, ToBeing::Teleport(to)));
+        return Ok(Command::ToBeing(None, ToBeing::Teleport(to)));
     }
     *words = ahead;
     let to = if words.is_position() {
@@ -167,10 +165,10 @@ pub(super) fn teleport(
     } else {
         To::Whom(Whom::read(words, Takes::One, catalog)?)
     };
-    Ok((Some(first), ToBeing::Teleport(to)))
+    Ok(Command::ToBeing(Some(first), ToBeing::Teleport(to)))
 }
 
-pub(super) fn effect(words: &mut Words<'_>, catalog: &Catalog) -> Result<(Target, ToBeing), Fault> {
+pub(super) fn effect(words: &mut Words<'_>, catalog: &Catalog) -> Result<Command, Fault> {
     const LONGEST: i32 = 1_000_000;
     const FOR_GOOD: i32 = -1;
     let gives = words.one_of(&[("give", true), ("clear", false)])?;
@@ -181,7 +179,7 @@ pub(super) fn effect(words: &mut Words<'_>, catalog: &Catalog) -> Result<(Target
         }
         let name = words.has_more();
         let name = name.then(|| known(words, "mob_effect", catalog));
-        return Ok((whom, ToBeing::Calm(name.transpose()?)));
+        return Ok(Command::ToBeing(whom, ToBeing::Calm(name.transpose()?)));
     }
     let whom = Whom::read(words, Takes::All, catalog)?;
     let name = known(words, "mob_effect", catalog)?;
@@ -200,10 +198,13 @@ pub(super) fn effect(words: &mut Words<'_>, catalog: &Catalog) -> Result<(Target
         // Whether its particles are hidden, which is not much to see anyway.
         words.one_of(&[("true", ()), ("false", ())])?;
     }
-    Ok((Some(whom), ToBeing::Effect { name, level, ticks }))
+    Ok(Command::ToBeing(
+        Some(whom),
+        ToBeing::Effect { name, level, ticks },
+    ))
 }
 
-pub(super) fn damage(words: &mut Words<'_>, catalog: &Catalog) -> Result<(Target, ToBeing), Fault> {
+pub(super) fn damage(words: &mut Words<'_>, catalog: &Catalog) -> Result<Command, Fault> {
     let whom = Whom::read(words, Takes::One, catalog)?;
     let amount = words.float_in([0.0, f32::MAX])?;
     let mut cause = Cause::Generic;
@@ -215,22 +216,42 @@ pub(super) fn damage(words: &mut Words<'_>, catalog: &Catalog) -> Result<(Target
     if words.has_more() {
         return Err(Fault::missing("damage that comes from somebody"));
     }
-    Ok((Some(whom), ToBeing::Damage { amount, cause }))
+    Ok(Command::ToBeing(
+        Some(whom),
+        ToBeing::Damage { amount, cause },
+    ))
 }
 
-pub(super) fn kill(words: &mut Words<'_>, catalog: &Catalog) -> Result<(Target, ToBeing), Fault> {
+pub(super) fn kill(words: &mut Words<'_>, catalog: &Catalog) -> Result<Command, Fault> {
     let whom = words.has_more();
     let whom = whom.then(|| Whom::read(words, Takes::All, catalog));
-    Ok((whom.transpose()?, ToBeing::Kill))
+    Ok(Command::ToBeing(whom.transpose()?, ToBeing::Kill))
 }
 
-impl Reach {
+pub(super) fn summon(words: &mut Words<'_>, catalog: &Catalog) -> Result<Command, Fault> {
+    words.next()?;
+    let kind = words.name()?;
+    if !catalog.has_entity(&kind) {
+        let of = "of type 'minecraft:entity_type'";
+        return Err(words.fault(format!("Can't find element '{kind}' {of}")));
+    }
+    let mut at = Position::HERE;
+    if words.has_more() {
+        at = words.position()?;
+    }
+    if words.has_more() {
+        return Err(Fault::missing("summon with more about the creature"));
+    }
+    Ok(Command::Summon(kind, at))
+}
+
+impl Runner<'_> {
     pub(super) fn run_to_being(
         &self,
         whom: &Target,
         does: &ToBeing,
         source: &Source,
-    ) -> Result<(), Fault> {
+    ) -> Result<Phrase, Fault> {
         match does {
             ToBeing::Give { item, count } => {
                 self.give_all(&self.players_of(whom, source)?, *item, *count)
@@ -240,39 +261,49 @@ impl Reach {
             }
             ToBeing::Teleport(to) => {
                 let all = self.beings_of(whom, source)?;
-                self.teleport_all(all, to, source)
+                self.teleport_all(&all, to, source)
             }
             ToBeing::Effect { name, level, ticks } => {
                 let all = self.beings_of(whom, source)?;
-                let give = |one: &One| match one {
-                    One::Player(player) => self.affect_player(player, name, *level, *ticks),
-                    One::Mob(mob) => self.affect_mob_for(mob.uuid, name, *level, *ticks) == DONE,
-                    One::Item(..) => false,
-                };
-                // All of them, not only the first.
-                let is_done = all.iter().filter(|it| give(it)).count() > 0;
-                let fault = || {
-                    Fault::new(
-                        "Unable to apply this effect (target is either immune to effects, or \
-                         has something stronger)",
-                    )
-                };
-                is_done.then_some(()).ok_or_else(fault)
+                self.affect_all(&all, name, [*level, *ticks])
             }
             ToBeing::Calm(name) => self.calm_all(&self.beings_of(whom, source)?, name.as_deref()),
             ToBeing::Damage { amount, cause } => {
                 let all = self.beings_of(whom, source)?;
                 let hurt = |one: &One| match one {
-                    One::Mob(mob) => self.hurt_mob_by(mob.uuid, *amount, *cause) == DONE,
+                    One::Mob(mob) => self.shared.hurt_mob(mob.uuid, *amount, *cause, self.chain),
                     // Who builds freely cannot be hurt.
                     One::Player(_) | One::Item(..) => false,
                 };
-                let is_done = all.iter().any(hurt);
-                let fault = || Fault::new("Target is invulnerable to the given damage type");
-                is_done.then_some(()).ok_or_else(fault)
+                if !all.iter().any(hurt) {
+                    let says = "Target is invulnerable to the given damage type";
+                    return Err(Fault::new(says));
+                }
+                let with = [Phrase::Plain(format!("{amount:?}")), told(&all).0];
+                Ok(Phrase::own("commands.damage.success", with))
             }
             ToBeing::Kill => self.kill_all(&self.beings_of(whom, source)?),
         }
+    }
+
+    fn affect_all(&self, all: &[One], name: &str, much: [i32; 2]) -> Result<Phrase, Fault> {
+        let [level, ticks] = much;
+        let shared = self.shared;
+        let give = |one: &One| match one {
+            One::Player(player) => shared.affect_player(player, name, level, ticks),
+            One::Mob(mob) => shared.affect_mob(mob.uuid, name, much, self.chain),
+            One::Item(..) => false,
+        };
+        // All of them, not only the first.
+        if all.iter().filter(|it| give(it)).count() == 0 {
+            return Err(Fault::new(
+                "Unable to apply this effect (target is either immune to effects, or \
+                 has something stronger)",
+            ));
+        }
+        let effect = [Catalog::phrase("effect", name)];
+        let said = "commands.effect.give.success";
+        Ok(Phrase::of_all(said, effect, told(all), []))
     }
 
     fn players_of(&self, whom: &Target, source: &Source) -> Result<Vec<Arc<Player>>, Fault> {
@@ -291,12 +322,12 @@ impl Reach {
         }
     }
 
-    fn give_all(&self, players: &[Arc<Player>], item: i32, count: i32) -> Result<(), Fault> {
+    fn give_all(&self, players: &[Arc<Player>], item: i32, count: i32) -> Result<Phrase, Fault> {
         let catalog = &self.shared.catalog;
         let stack = catalog.stack(item);
         let most = stack * MOST_STACKS;
         if count > most {
-            let name = catalog.item(item).unwrap_or_default();
+            let name = catalog.english.say(&catalog.item_phrase(item));
             return Err(Fault::new(format!("Can't give more than {most} of {name}")));
         }
         for player in players {
@@ -310,7 +341,9 @@ impl Reach {
                     .spill(&stack, player.spot().place(), None);
             }
         }
-        Ok(())
+        let given = [Phrase::number(count), catalog.item_phrase(item)];
+        let said = "commands.give.success";
+        Ok(Phrase::of_all(said, given, told_players(players), []))
     }
 
     fn clear_all(
@@ -318,7 +351,7 @@ impl Reach {
         players: &[Arc<Player>],
         name: Option<&str>,
         most: Option<i32>,
-    ) -> Result<(), Fault> {
+    ) -> Result<Phrase, Fault> {
         let catalog = &self.shared.catalog;
         let is_it = |item| name.is_none_or(|name| catalog.is_called("item", item, name));
         let mut count = 0_i32;
@@ -331,7 +364,12 @@ impl Reach {
             count = count.saturating_add(cleared);
         }
         if count > 0 {
-            return Ok(());
+            let said = match most {
+                Some(0) => "commands.clear.test",
+                _ => "commands.clear.success",
+            };
+            let (count, whom) = (Phrase::number(count), told_players(players));
+            return Ok(Phrase::of_all(said, [count], whom, []));
         }
         Err(Fault::new(match players {
             [player] => format!("No items were found on player {}", player.name),
@@ -339,12 +377,20 @@ impl Reach {
         }))
     }
 
-    fn teleport_all(&self, all: Vec<One>, to: &To, source: &Source) -> Result<(), Fault> {
-        let (at, look) = match to {
-            To::There(at, look) => (at.from(source.at), *look),
+    fn teleport_all(&self, all: &[One], to: &To, source: &Source) -> Result<Phrase, Fault> {
+        let said = "commands.teleport.success";
+        let (at, look, says) = match to {
+            To::There(at, look) => {
+                let at = at.from(source.at);
+                let there = at.map(|at| Phrase::Plain(format!("{at:.6}")));
+                let says = Phrase::of_all(&format!("{said}.location"), [], told(all), there);
+                (at, *look, says)
+            }
             To::Whom(whom) => {
                 let found = whom.some(self, source)?;
-                (found[0].at(), None)
+                let there = [found[0].phrase()];
+                let says = Phrase::of_all(&format!("{said}.entity"), [], told(all), there);
+                (found[0].at(), None, says)
             }
         };
         let mut is_done = true;
@@ -361,17 +407,17 @@ impl Reach {
                             turned(pitch, spot.pitch).clamp(-90.0, 90.0),
                         ]
                     });
-                    self.put_player(&player, at, look)
+                    self.shared.put_player(player, at, look)
                 }
-                One::Mob(mob) => self.put_mob(mob.uuid, at),
+                One::Mob(mob) => self.shared.put_mob(mob.uuid, at),
                 One::Item(..) => return Err(Fault::missing("teleport for items")),
             };
         }
         let fault = || Fault::new("Invalid position for teleport");
-        is_done.then_some(()).ok_or_else(fault)
+        is_done.then_some(says).ok_or_else(fault)
     }
 
-    fn calm_all(&self, all: &[One], name: Option<&str>) -> Result<(), Fault> {
+    fn calm_all(&self, all: &[One], name: Option<&str>) -> Result<Phrase, Fault> {
         let catalog = &self.shared.catalog;
         let numbers = &catalog.numbers;
         let effects: Vec<i32> = match name {
@@ -396,17 +442,31 @@ impl Reach {
                 None => "Target has no effects to remove",
             })
         };
-        is_done.then_some(()).ok_or_else(fault)
+        let says = || {
+            let effect: Vec<_> = name
+                .map(|name| Catalog::phrase("effect", name))
+                .into_iter()
+                .collect();
+            let which = if name.is_some() {
+                "specific"
+            } else {
+                "everything"
+            };
+            let said = format!("commands.effect.clear.{which}.success");
+            Phrase::of_all(&said, effect, told(all), [])
+        };
+        is_done.then(says).ok_or_else(fault)
     }
 
-    fn kill_all(&self, all: &[One]) -> Result<(), Fault> {
+    fn kill_all(&self, all: &[One]) -> Result<Phrase, Fault> {
         let mut items = Vec::new();
         let mut is_player_there = false;
         for one in all {
             match one {
                 One::Player(_) => is_player_there = true,
                 One::Mob(mob) => {
-                    self.hurt_mob_by(mob.uuid, f32::MAX, Cause::Kill);
+                    self.shared
+                        .hurt_mob(mob.uuid, f32::MAX, Cause::Kill, self.chain);
                 }
                 One::Item(id, _) => items.push(*id),
             }
@@ -415,7 +475,7 @@ impl Reach {
         if is_player_there {
             return Err(Fault::missing("players who die"));
         }
-        Ok(())
+        Ok(Phrase::of_all("commands.kill.success", [], told(all), []))
     }
 
     pub(super) fn run_summon(
@@ -423,14 +483,15 @@ impl Reach {
         name: &str,
         at: Position,
         source: &Source,
-    ) -> Result<(), Fault> {
-        let (shared, at) = (&self.shared, at.from(source.at));
+    ) -> Result<Phrase, Fault> {
+        let (shared, at) = (self.shared, at.from(source.at));
         let kind = shared.catalog.kind(&with_origin(name));
         let missing = || Fault::missing("the game's own creatures and things");
         let kind = kind.ok_or_else(missing)?;
-        if self.is_reached(at) {
+        if shared.is_reached(at) {
             shared.mobs.bring(kind, at, false);
-            return Ok(());
+            let with = [Catalog::phrase("entity", name)];
+            return Ok(Phrase::own("commands.summon.success", with));
         }
         Err(Fault::new("Invalid position for summon"))
     }

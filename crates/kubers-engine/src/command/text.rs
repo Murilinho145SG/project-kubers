@@ -214,7 +214,7 @@ mod tests {
 
     fn read(all: &str) -> Result<String, String> {
         let all = format!(" {all}");
-        let mut words = Words::new(&all);
+        let mut words = Words::new(&all, true);
         let read = text(&mut words).map_err(|fault| fault.says)?;
         words.end().map_err(|fault| fault.says)?;
         Ok(read)

@@ -13,6 +13,7 @@ mod kept;
 mod machines;
 mod mobs;
 mod mods;
+mod operators;
 mod reports;
 mod works;
 
@@ -34,6 +35,8 @@ fn open_world(world: &Path, most_players: usize) -> Engine {
         name: "Test".to_owned(),
         address: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
         world: world.to_owned(),
+        operators: world.join("ops.json"),
+        operator_level: 4,
         most_players,
         view_distance: 4,
         mods: Vec::new(),

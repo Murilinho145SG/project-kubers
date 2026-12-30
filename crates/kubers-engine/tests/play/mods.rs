@@ -67,6 +67,8 @@ pub(crate) fn open_with(world: &Path, it: KrsMod) -> Engine {
         name: "Test".to_owned(),
         address: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
         world: world.to_owned(),
+        operators: world.join("ops.json"),
+        operator_level: 4,
         most_players: 10,
         view_distance: 4,
         mods,
@@ -168,7 +170,7 @@ fn a_mod_that_fails_starts_afresh_and_the_server_goes_on() {
     ana.command("rule");
     ana.hear("operators");
     ana.command("none");
-    ana.hear("no such command");
+    ana.hear("Unknown or incomplete command");
     use_box(&mut ana);
     ana.hear("used 1");
     engine.save().unwrap();

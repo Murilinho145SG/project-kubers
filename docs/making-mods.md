@@ -1090,7 +1090,8 @@ remember in the same form. It is new, and does not have all of the game yet:
 - `explode` breaks blocks as in the game, but TNT that it gets to is gone and does not go off.
 - `offer_item` and `request_item` reach chests, barrels, dispensers, droppers, hoppers and the blocks of
   mods. Energy and fluids go only to blocks of mods. Hoppers do not move anything by themselves.
-- There are no operators, so nobody can use a command that is only for them.
+- Operators come from `op`, typed where the server runs, or by another operator. Commands that are only for
+  them are there.
 - What lies outside of what any player sees is out of reach.
 
 Handle these errors as you would any other, and one mod works with both.

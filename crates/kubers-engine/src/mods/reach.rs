@@ -7,10 +7,11 @@ use crate::bytes::Place;
 use crate::catalog::with_origin;
 use crate::chance::Chance;
 use crate::chunk::State;
+use crate::items::MOST_STACKS;
 use crate::mobs::middle;
-use crate::players::{Player, Spot, whole};
+use crate::players::Player;
 use crate::server::Shared;
-use crate::show::{self, Cloud, Of};
+use crate::show::{self, Cloud, HEARD, Of, SEEN};
 use crate::stack::Stack;
 use crate::states::{FACING, LOOK};
 use crate::waits::Waiter;
@@ -26,15 +27,7 @@ pub(super) const NOT_YOURS: i32 = 3;
 pub(super) const NOT_ENOUGH: i32 = 4;
 /// It is more than the game gives at once.
 const TOO_MANY: i32 = 5;
-/// As many stacks as the game's own command gives.
-pub(super) const MOST_STACKS: i32 = 100;
 pub(super) const NO_ROOM: i32 = 6;
-
-/// How far a sound is heard, and the pieces of a broken block are seen.
-pub(super) const HEARD: f64 = 16.0;
-pub(super) const SEEN: f64 = 64.0;
-/// How far from its middle the world goes.
-const EDGE: f64 = 30_000_000.0;
 
 /// The world, for one of the mods.
 #[derive(Debug)]
@@ -83,6 +76,15 @@ impl Reach {
 
     pub(super) fn announce(&self, text: &str) {
         self.shared.players.tell_all(&self.shared.say(text));
+    }
+
+    /// Runs one of the game's commands, and gives what went wrong.
+    pub(super) fn command(&self, line: &str) -> Option<String> {
+        let (failure, is_missing) = self.shared.command_of_mod(line, self.chain + 1);
+        if is_missing {
+            self.lacks("more of the game's commands");
+        }
+        failure
     }
 
     pub(super) fn now(&self) -> u64 {
@@ -258,38 +260,10 @@ impl Reach {
         DONE
     }
 
-    /// The number of particles that need nothing but a place.
-    pub(super) fn plain_particle(&self, name: &str) -> Option<i32> {
-        /// These need to be told more, such as a color.
-        const OTHERS: [&str; 18] = [
-            "block",
-            "block_crumble",
-            "block_marker",
-            "dragon_breath",
-            "dust",
-            "dust_color_transition",
-            "dust_pillar",
-            "effect",
-            "entity_effect",
-            "falling_dust",
-            "flash",
-            "instant_effect",
-            "item",
-            "sculk_charge",
-            "shriek",
-            "tinted_leaves",
-            "trail",
-            "vibration",
-        ];
-        let plain = name.strip_prefix("minecraft:").unwrap_or(name);
-        let kind = self.shared.catalog.known("particle_type", name);
-        kind.filter(|_| !OTHERS.contains(&plain))
-    }
-
     pub(super) fn particles(&self, place: Place, name: &str, count: i32) -> i32 {
         const MOST: i32 = 1000;
         let catalog = &self.shared.catalog;
-        let Some(kind) = self.plain_particle(name) else {
+        let Some(kind) = show::plain_particle(name, catalog) else {
             return UNKNOWN_NAME;
         };
         if self.state(place).is_none() {
@@ -344,47 +318,14 @@ impl Reach {
             return OUT_OF_REACH;
         };
         let spot = player.spot();
-        if self.put_player(&player, middle(place), [spot.yaw, spot.pitch]) {
+        if self
+            .shared
+            .put_player(&player, middle(place), [spot.yaw, spot.pitch])
+        {
             DONE
         } else {
             OUT_OF_REACH
         }
-    }
-
-    /// Whether that is in the world.
-    fn is_inside([x, y, z]: [f64; 3]) -> bool {
-        let is_inside = |at: f64| (-EDGE..EDGE).contains(&at);
-        let feet = [x, y, z].map(whole);
-        let feet = Place {
-            x: feet[0],
-            y: feet[1],
-            z: feet[2],
-        };
-        is_inside(x) && is_inside(z) && feet.is_in_height()
-    }
-
-    /// Whether somebody sees that spot.
-    pub(super) fn is_reached(&self, at: [f64; 3]) -> bool {
-        let [x, y, z] = at.map(whole);
-        Self::is_inside(at) && self.state(Place { x, y, z }).is_some()
-    }
-
-    /// Gives whether that is in the world.
-    pub(super) fn put_player(&self, player: &Player, at: [f64; 3], [yaw, pitch]: [f32; 2]) -> bool {
-        let is_inside = Self::is_inside(at);
-        if is_inside {
-            let [x, y, z] = at;
-            let spot = Spot {
-                x,
-                y,
-                z,
-                yaw,
-                pitch,
-                ..player.spot()
-            };
-            player.put(spot, &self.shared.catalog.numbers);
-        }
-        is_inside
     }
 
     pub(super) fn is_sneaking(&self, player: u128) -> bool {
@@ -397,28 +338,14 @@ impl Reach {
         };
         // The game counts from 0 on.
         let level = (strength - 1).max(0);
-        if self.affect_player(&player, name, level, seconds.saturating_mul(20)) {
+        if self
+            .shared
+            .affect_player(&player, name, level, seconds.saturating_mul(20))
+        {
             DONE
         } else {
             UNKNOWN_NAME
         }
-    }
-
-    /// Gives whether there is such an effect.
-    pub(super) fn affect_player(
-        &self,
-        player: &Player,
-        name: &str,
-        level: i32,
-        ticks: i32,
-    ) -> bool {
-        let catalog = &self.shared.catalog;
-        let effect = catalog.known("mob_effect", name);
-        if let Some(effect) = effect {
-            let given = show::effect(effect, level, ticks, &catalog.numbers);
-            player.outbox.send(given);
-        }
-        effect.is_some()
     }
 
     pub(super) fn held(&self, player: u128) -> Option<String> {

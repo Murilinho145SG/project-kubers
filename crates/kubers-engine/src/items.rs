@@ -13,6 +13,8 @@ const WORN: std::ops::Range<usize> = 5..9;
 pub(crate) const BAG: std::ops::Range<usize> = 9..36;
 pub(crate) const HANDS: std::ops::Range<usize> = 36..45;
 pub(crate) const OTHER_HAND: usize = 45;
+/// As many stacks as the game gives at once.
+pub(crate) const MOST_STACKS: i32 = 100;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Items {

@@ -16,11 +16,13 @@ use zip::ZipArchive;
 use zip::result::ZipError;
 
 use crate::chunk::State;
+use crate::command::tree::Rules;
 use crate::fluids::Fluid;
 use crate::holder::STORAGE;
 use crate::loot::Loot;
 use crate::mobs::Kind;
 use crate::numbers::Numbers;
+use crate::phrase::English;
 use crate::stack::Stack;
 use crate::states::States;
 use crate::tags::{Names, Tags};
@@ -149,6 +151,8 @@ pub struct Catalog {
     pub(crate) toughness: Toughness,
     /// The creatures of mods.
     kinds: Vec<Arc<Kind>>,
+    pub(crate) rules: Rules,
+    pub(crate) english: English,
 }
 
 #[derive(Debug, Deserialize)]
@@ -275,6 +279,8 @@ impl Catalog {
             loot,
             toughness,
             kinds,
+            rules: report(&sources.reports, "commands")?,
+            english: English::read(&mut zip),
         })
     }
 

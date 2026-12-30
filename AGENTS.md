@@ -692,9 +692,17 @@ Mojang. The window has to say so.
 - Explosions (`blast.rs`) go by the game's own numbers. How well blocks stand them is in none of its reports, so
   `prepare_data` has a small program of ours ask the game (`Facts.java` in `kubers-minecraft`). What else is only
   in its code can be had the same way.
-- The game's commands (`mods/command.rs`) are there for mods alone, for there are no operators yet. Each is read
-  as a whole before anything is done, and what goes wrong is said in the game's own words. What is missing says so
-  (`Fault::missing`), and never passes for done.
+- The game's commands (`command.rs`) are for mods, for operators and for whoever types where the server runs.
+  Each is read as a whole before anything is done, and what goes wrong is said in the game's own words. What is
+  missing says so (`Fault::missing`), and never passes for done.
+- What someone has to be for a command, and what games are told so that they help with writing it, comes from the
+  game's own report `commands.json` (`command/tree.rs`). The level is asked again for what comes after `run`, or
+  anybody could do anything by `execute`.
+- What a command did is a `Phrase`: each game says it in its own language, and the owner reads it in English. What
+  went wrong is English for all so far.
+- Operators are in the game's own `ops.json`, so both engines know the same ones. A file that cannot be read makes
+  nobody an operator and is never written over. As the engine asks nobody who they are, whoever takes the name of
+  an operator is one: the owner is told so each time.
 - The time of day is in `world_clocks.dat`, apart from the ticks of the world, and both engines go on with it.
 - Many blocks that change at once go to games as one (`change_many`): an `Outbox` holds 8192 frames, and one more
   makes the player leave.

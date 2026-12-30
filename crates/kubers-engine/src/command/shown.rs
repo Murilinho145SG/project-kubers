@@ -1,13 +1,13 @@
 //! Commands that show or play something.
 
 use super::text::text;
-use super::whom::{One, Takes, Whom};
+use super::whom::{One, Takes, Whom, told_players};
 use super::words::{Position, Words};
-use super::{Fault, Source};
+use super::{Command, Fault, Runner, Source};
 use crate::catalog::Catalog;
 use crate::mobs::far;
-use crate::mods::reach::{HEARD, Reach, SEEN};
-use crate::show::{self, Cloud, Heard};
+use crate::phrase::Phrase;
+use crate::show::{self, Cloud, HEARD, Heard, SEEN};
 
 /// What titles do, each to some players.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +36,7 @@ pub(super) struct Sound {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Particles {
+    name: String,
     kind: i32,
     at: Position,
     around: Position,
@@ -55,7 +56,7 @@ enum Part {
     Reset,
 }
 
-pub(super) fn title(words: &mut Words<'_>, catalog: &Catalog) -> Result<(Whom, Title), Fault> {
+pub(super) fn title(words: &mut Words<'_>, catalog: &Catalog) -> Result<Command, Fault> {
     const PARTS: [(&str, Part); 6] = [
         ("title", Part::Large),
         ("subtitle", Part::Small),
@@ -73,10 +74,10 @@ pub(super) fn title(words: &mut Words<'_>, catalog: &Catalog) -> Result<(Whom, T
         Part::Clear => Title::Clear,
         Part::Reset => Title::Reset,
     };
-    Ok((whom, title))
+    Ok(Command::Title(whom, title))
 }
 
-pub(super) fn sound(words: &mut Words<'_>, catalog: &Catalog) -> Result<Sound, Fault> {
+pub(super) fn sound(words: &mut Words<'_>, catalog: &Catalog) -> Result<Command, Fault> {
     const OF: [(&str, i32); 11] = [
         ("master", 0),
         ("music", 1),
@@ -116,22 +117,19 @@ pub(super) fn sound(words: &mut Words<'_>, catalog: &Catalog) -> Result<Sound, F
     if words.has_more() {
         sound.least = words.float_in([0.0, 1.0])?;
     }
-    Ok(sound)
+    Ok(Command::Sound(sound))
 }
 
-pub(super) fn particles(
-    words: &mut Words<'_>,
-    reach: &Reach,
-    catalog: &Catalog,
-) -> Result<Particles, Fault> {
+pub(super) fn particles(words: &mut Words<'_>, catalog: &Catalog) -> Result<Command, Fault> {
     words.next()?;
     let name = words.name()?;
     if catalog.known("particle_type", &name).is_none() {
         return Err(words.fault(format!("Unknown particle: {name}")));
     }
-    let kind = reach.plain_particle(&name);
+    let kind = show::plain_particle(&name, catalog);
     let missing = || Fault::missing(&format!("the particle {name}"));
     let mut it = Particles {
+        name: name.clone(),
         kind: kind.ok_or_else(missing)?,
         at: Position::HERE,
         around: Position::HERE,
@@ -152,16 +150,16 @@ pub(super) fn particles(
     if words.has_more() {
         it.whom = Some(Whom::read(words, Takes::Players, catalog)?);
     }
-    Ok(it)
+    Ok(Command::Particles(it))
 }
 
-impl Reach {
+impl Runner<'_> {
     pub(super) fn run_title(
         &self,
         whom: &Whom,
         title: &Title,
         source: &Source,
-    ) -> Result<(), Fault> {
+    ) -> Result<Phrase, Fault> {
         let numbers = &self.shared.catalog.numbers;
         let shown = match title {
             Title::Large(text) => show::large(text, numbers),
@@ -171,13 +169,23 @@ impl Reach {
             Title::Clear => show::no_title(false, numbers),
             Title::Reset => show::no_title(true, numbers),
         };
-        for player in whom.players(self, source)? {
+        let players = whom.players(self, source)?;
+        for player in &players {
             player.outbox.send(shown.clone());
         }
-        Ok(())
+        let said = match title {
+            Title::Large(_) => "show.title",
+            Title::Small(_) => "show.subtitle",
+            Title::AboveHand(_) => "show.actionbar",
+            Title::Times(_) => "times",
+            Title::Clear => "cleared",
+            Title::Reset => "reset",
+        };
+        let said = format!("commands.title.{said}");
+        Ok(Phrase::of_all(&said, [], told_players(&players), []))
     }
 
-    pub(super) fn run_sound(&self, it: &Sound, source: &Source) -> Result<(), Fault> {
+    pub(super) fn run_sound(&self, it: &Sound, source: &Source) -> Result<Phrase, Fault> {
         /// How far from a player it is when it is really too far away to be heard.
         const NEAR: f64 = 2.0;
         let players = match (&it.whom, &source.who) {
@@ -188,7 +196,7 @@ impl Reach {
         };
         let at = it.at.from(source.at);
         let reaches = HEARD * f64::from(it.volume.max(1.0));
-        let mut is_heard = false;
+        let mut heard_by = Vec::new();
         for player in players {
             let spot = player.spot();
             let ears = [spot.x, spot.y, spot.z];
@@ -213,13 +221,18 @@ impl Reach {
             player
                 .outbox
                 .send(show::named_sound(&it.name, heard, numbers));
-            is_heard = true;
+            heard_by.push(player);
         }
         let fault = || Fault::new("The sound is too far away to be heard");
-        is_heard.then_some(()).ok_or_else(fault)
+        let says = || {
+            let sound = [Phrase::plain(&it.name)];
+            let said = "commands.playsound.success";
+            Phrase::of_all(said, sound, told_players(&heard_by), [])
+        };
+        (!heard_by.is_empty()).then(says).ok_or_else(fault)
     }
 
-    pub(super) fn run_particles(&self, it: &Particles, source: &Source) -> Result<(), Fault> {
+    pub(super) fn run_particles(&self, it: &Particles, source: &Source) -> Result<Phrase, Fault> {
         /// As many as a game can show at once anyway.
         const MOST: i32 = 16_384;
         let at = it.at.from(source.at);
@@ -237,7 +250,7 @@ impl Reach {
         let reaches = if it.is_forced { 512.0 } else { SEEN / 2.0 };
         let players = match &it.whom {
             Some(whom) => whom.players(self, source)?,
-            None => self.players(),
+            None => self.shared.players.all(),
         };
         let mut is_seen = false;
         for player in players {
@@ -248,6 +261,7 @@ impl Reach {
             }
         }
         let fault = || Fault::new("The particle was not visible for anybody");
-        is_seen.then_some(()).ok_or_else(fault)
+        let says = || Phrase::own("commands.particle.success", [Phrase::plain(&it.name)]);
+        is_seen.then(says).ok_or_else(fault)
     }
 }

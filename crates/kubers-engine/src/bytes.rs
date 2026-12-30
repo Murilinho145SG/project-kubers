@@ -3,6 +3,8 @@
 use thiserror::Error;
 
 use crate::chunk::{BOTTOM, HEIGHT};
+use crate::phrase::Phrase;
+use crate::show::Style;
 
 /// What a player's game sent makes no sense.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -45,6 +47,7 @@ impl Place {
 
 /// The kind of text, in the form of the game's files.
 const STRING: u8 = 8;
+const COMPOUND: u8 = 10;
 
 /// Adds to the end of a packet.
 pub(crate) trait Put {
@@ -110,28 +113,40 @@ pub(crate) trait Put {
         put_java(self, text);
     }
 
-    /// Words that a game has in its player's language, by what they are called
-    /// there, with what goes into them.
-    fn own_words(&mut self, name: &str, with: &[&str], color: Option<&str>) {
-        const LIST: u8 = 9;
-        const COMPOUND: u8 = 10;
-        const END: u8 = 0;
+    /// Words that each game may have in its player's language.
+    fn phrase(&mut self, phrase: &Phrase, style: Option<Style>) {
         self.byte(COMPOUND);
-        let color = color.map(|color| ("color", color));
-        for (key, value) in [("translate", name)].into_iter().chain(color) {
-            put_named(self, STRING, key);
-            put_java(self, value);
-        }
-        if !with.is_empty() {
-            put_named(self, LIST, "with");
-            self.byte(STRING);
-            self.int(i32::try_from(with.len()).unwrap_or(i32::MAX));
-            for text in with {
-                put_java(self, text);
-            }
-        }
-        self.byte(END);
+        put_phrase(self, phrase, style);
     }
+}
+
+fn put_phrase(bytes: &mut (impl Put + ?Sized), phrase: &Phrase, style: Option<Style>) {
+    const LIST: u8 = 9;
+    const FLAG: u8 = 1;
+    const END: u8 = 0;
+    let (key, value, with) = match phrase {
+        Phrase::Plain(text) => ("text", text, &[][..]),
+        Phrase::Own(name, with) => ("translate", name, &with[..]),
+    };
+    put_named(bytes, STRING, key);
+    put_java(bytes, value);
+    if let Some(style) = style {
+        put_named(bytes, STRING, "color");
+        put_java(bytes, style.color);
+        if style.is_italic {
+            put_named(bytes, FLAG, "italic");
+            bytes.byte(1);
+        }
+    }
+    if !with.is_empty() {
+        put_named(bytes, LIST, "with");
+        bytes.byte(COMPOUND);
+        bytes.int(i32::try_from(with.len()).unwrap_or(i32::MAX));
+        for part in with {
+            put_phrase(bytes, part, None);
+        }
+    }
+    bytes.byte(END);
 }
 
 /// What is written down in the form of the game's files: text by its name.

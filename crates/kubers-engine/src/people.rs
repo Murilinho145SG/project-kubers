@@ -45,6 +45,12 @@ pub(crate) struct People {
     version: i32,
 }
 
+/// The number of a player as the game writes it.
+pub(crate) fn dashed(uuid: u128) -> String {
+    let id = format!("{uuid:032x}");
+    [&id[..8], &id[8..12], &id[12..16], &id[16..20], &id[20..]].join("-")
+}
+
 impl People {
     pub(crate) fn new(world: &Path, version: i32) -> Self {
         Self {
@@ -54,9 +60,7 @@ impl People {
     }
 
     fn path(&self, uuid: u128) -> PathBuf {
-        let id = format!("{uuid:032x}");
-        let parts = [&id[..8], &id[8..12], &id[12..16], &id[16..20], &id[20..]];
-        self.folder.join(parts.join("-")).with_extension("dat")
+        self.folder.join(dashed(uuid)).with_extension("dat")
     }
 
     /// What the world knows of someone, which is nothing of who is new.

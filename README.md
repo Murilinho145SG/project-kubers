@@ -362,7 +362,8 @@ beginning: players walk, build, talk, fill chests and pour out water on Minecraf
 mods with their machines and creatures, each in a thread of its own, all but those with changes to the
 game's code. For these, and for mods of NeoForge and Fabric, it says that the other engine is needed.
 It does not ask Mojang who players are, so it lets in only those on the same computer until you
-change the address in `kubers.json`. A new world is flat. For one with terrain, copy the `world`
+change the address in `kubers.json`. Type `op` and a name there to let someone use the game's commands, such as
+`/give`, `/tp` and `/time`. While nobody is asked who they are, whoever takes that name can too. A new world is flat. For one with terrain, copy the `world`
 folder of a server that ran without mods in Java; it can go back there too. The world is saved every half a minute and
 when the server closes.
 

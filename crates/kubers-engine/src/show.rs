@@ -1,6 +1,7 @@
 //! Packets that show a player something, or play it.
 
 use crate::bytes::{Place, Put};
+use crate::catalog::Catalog;
 use crate::chunk::State;
 use crate::clock::Clock;
 use crate::frame::{Frames, add, frame, packet};
@@ -8,6 +9,7 @@ use crate::items::{Items, SLOTS};
 use crate::moment::put_spot;
 use crate::nbt::Tag;
 use crate::numbers::Numbers;
+use crate::phrase::Phrase;
 use crate::players::{Spot, whole};
 use crate::stack::{Stack, put_stack};
 
@@ -18,6 +20,10 @@ pub(crate) enum Of {
     Monsters = 5,
     Animals = 6,
 }
+
+/// How far a sound is heard, and the pieces of a broken block are seen.
+pub(crate) const HEARD: f64 = 16.0;
+pub(crate) const SEEN: f64 = 64.0;
 
 /// What a game calls its own player.
 pub(crate) const OWN_ID: i32 = 0;
@@ -40,11 +46,27 @@ pub(crate) fn above_hand(text: &str, numbers: &Numbers) -> Frames {
     frame(&packet)
 }
 
-/// Words in the chat that each game has in its own language, by what they are
-/// called there.
-pub(crate) fn in_own_words(name: &str, with: &[&str], color: &str, numbers: &Numbers) -> Frames {
+/// How words look.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Style {
+    pub(crate) color: &'static str,
+    pub(crate) is_italic: bool,
+}
+
+pub(crate) const WRONG: Style = Style {
+    color: "red",
+    is_italic: false,
+};
+/// For what is only said by the way.
+pub(crate) const ASIDE: Style = Style {
+    color: "gray",
+    is_italic: true,
+};
+
+/// Words in the chat that each game has in its own language.
+pub(crate) fn phrase(phrase: &Phrase, style: Option<Style>, numbers: &Numbers) -> Frames {
     let mut packet = packet(numbers.play_to.system_chat);
-    packet.own_words(name, with, Some(color));
+    packet.phrase(phrase, style);
     packet.flag(false);
     frame(&packet)
 }
@@ -256,7 +278,7 @@ pub(crate) fn screen(
     packet.var(kind);
     match own_title {
         Some(title) => title.put(&mut packet),
-        None => packet.own_words(title, &[], None),
+        None => packet.phrase(&Phrase::own(title, []), None),
     }
     frame(&packet)
 }
@@ -280,7 +302,7 @@ pub(crate) fn screen_of_mod(
     let mut about = Vec::new();
     about.var(window);
     about.var(kind);
-    about.own_words(title, &[], None);
+    about.phrase(&Phrase::own(title, []), None);
     about.count(opening.len());
     about.raw(opening);
     payload("neoforge:advanced_open_screen", &about, numbers)
@@ -357,37 +379,40 @@ pub(crate) fn items(items: &Items, numbers: &Numbers) -> Frames {
     frames.into()
 }
 
-/// The commands that there are. Each takes whatever words come after it.
-pub(crate) fn commands<'a>(
-    names: impl ExactSizeIterator<Item = &'a str>,
-    text: i32,
-    numbers: &Numbers,
-) -> Frames {
-    const NAME: u8 = 1;
-    const WORDS: u8 = 2;
-    const CAN_END: u8 = 4;
-    /// All the rest, spaces too.
-    const ALL: i32 = 2;
-    let count = names.len();
-    let mut packet = packet(numbers.play_to.commands);
-    packet.count(count + 2);
-    // Where they begin, then the words, then the names.
-    packet.byte(0);
-    packet.count(count);
-    for number in 0..count {
-        packet.count(number + 2);
-    }
-    packet.byte(WORDS | CAN_END);
-    packet.count(0);
-    packet.string("words");
-    packet.var(text);
-    packet.var(ALL);
-    for name in names {
-        packet.byte(NAME | CAN_END);
-        packet.count(1);
-        packet.var(1);
-        packet.string(name);
-    }
-    packet.var(0);
+/// What a game is told that its player may do, from 0 to 4.
+pub(crate) fn level(level: u8, numbers: &Numbers) -> Frames {
+    /// The event of level 0, behind which the others are.
+    const NONE: u8 = 24;
+    let mut packet = packet(numbers.play_to.entity_event);
+    packet.int(OWN_ID);
+    packet.byte(NONE + level);
     frame(&packet)
+}
+
+/// The number of particles that need nothing but a place.
+pub(crate) fn plain_particle(name: &str, catalog: &Catalog) -> Option<i32> {
+    /// These need to be told more, such as a color.
+    const OTHERS: [&str; 18] = [
+        "block",
+        "block_crumble",
+        "block_marker",
+        "dragon_breath",
+        "dust",
+        "dust_color_transition",
+        "dust_pillar",
+        "effect",
+        "entity_effect",
+        "falling_dust",
+        "flash",
+        "instant_effect",
+        "item",
+        "sculk_charge",
+        "shriek",
+        "tinted_leaves",
+        "trail",
+        "vibration",
+    ];
+    let plain = name.strip_prefix("minecraft:").unwrap_or(name);
+    let kind = catalog.known("particle_type", name);
+    kind.filter(|_| !OTHERS.contains(&plain))
 }

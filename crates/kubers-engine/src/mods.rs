@@ -2,7 +2,6 @@
 //! is where the rest of the engine tells them what happens.
 
 mod calls;
-mod command;
 mod event;
 mod mobs;
 mod program;

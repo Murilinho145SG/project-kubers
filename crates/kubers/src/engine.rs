@@ -43,6 +43,8 @@ pub(crate) fn run(server: &Server, data: GameData) -> anyhow::Result<ExitCode> {
         // The door stands in front of it.
         address: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
         world: server.world(),
+        operators: server.operators(),
+        operator_level: server.operator_level()?,
         mods,
         most_players: MOST_PLAYERS,
         view_distance: VIEW_DISTANCE,
@@ -89,7 +91,11 @@ pub(crate) fn run(server: &Server, data: GameData) -> anyhow::Result<ExitCode> {
                 ));
             }
             "" => {}
-            _ => note("there is stop, save, list and load"),
+            "help" => note(
+                "there is stop, save, list and load, and commands of the game such as op, give, tp \
+                 and time",
+            ),
+            line => engine.command(line),
         }
     }
     engine.close()?;

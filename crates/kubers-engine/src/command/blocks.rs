@@ -1,11 +1,11 @@
 //! `setblock` and `fill`.
 
 use super::words::{Position, Words};
-use super::{Fault, Source};
+use super::{Command, Fault, Runner, Source};
 use crate::bytes::Place;
 use crate::catalog::Catalog;
 use crate::chunk::State;
-use crate::mods::reach::Reach;
+use crate::phrase::Phrase;
 use crate::players::whole;
 use crate::world::ColumnAt;
 
@@ -151,15 +151,15 @@ impl Block {
     }
 }
 
-pub(super) fn set_block(words: &mut Words<'_>, catalog: &Catalog) -> Result<SetBlock, Fault> {
-    Ok(SetBlock {
+pub(super) fn set_block(words: &mut Words<'_>, catalog: &Catalog) -> Result<Command, Fault> {
+    Ok(Command::SetBlock(SetBlock {
         at: words.block_position()?,
         new: Block::read(words, false, catalog)?.state(catalog),
         how: words.one_of_or(&ONE, How::Replace)?,
-    })
+    }))
 }
 
-pub(super) fn fill(words: &mut Words<'_>, catalog: &Catalog) -> Result<Fill, Fault> {
+pub(super) fn fill(words: &mut Words<'_>, catalog: &Catalog) -> Result<Command, Fault> {
     let corners = [words.block_position()?, words.block_position()?];
     let new = Block::read(words, false, catalog)?.state(catalog);
     let mut only = None;
@@ -171,15 +171,15 @@ pub(super) fn fill(words: &mut Words<'_>, catalog: &Catalog) -> Result<Fill, Fau
         }
         words.one_of_or(&MANY, How::Replace)?
     };
-    Ok(Fill {
+    Ok(Command::Fill(Fill {
         corners,
         new,
         how,
         only,
-    })
+    }))
 }
 
-impl Reach {
+impl Runner<'_> {
     /// The block at a position, if somebody sees it.
     pub(super) fn seen(&self, at: Position, source: &Source) -> Result<(Place, State), Fault> {
         let [x, y, z] = at.from(source.at).map(whole);
@@ -187,16 +187,16 @@ impl Reach {
         if !place.is_in_height() {
             return Err(Fault::new("That position is out of this world!"));
         }
-        let state = self.state(place);
+        let state = self.shared.world.get_seen(place);
         let state = state.ok_or_else(|| Fault::new("That position is not loaded"))?;
         Ok((place, state))
     }
 
-    pub(super) fn run_set_block(&self, it: &SetBlock, source: &Source) -> Result<(), Fault> {
+    pub(super) fn run_set_block(&self, it: &SetBlock, source: &Source) -> Result<Phrase, Fault> {
         let (place, _) = self.seen(it.at, source)?;
         let states = &self.shared.catalog.states;
         let mut old = None;
-        let is_done = self.shared.change(place, self.chain + 1, |there| {
+        let is_done = self.shared.change(place, self.chain, |there| {
             if it.how == How::Keep && !states.is_air(there) {
                 return None;
             }
@@ -209,10 +209,11 @@ impl Reach {
         if let Some(old) = old.filter(|_| it.how == How::Destroy) {
             self.shared.leave(place, old);
         }
-        Ok(())
+        let with = [place.x, place.y, place.z].map(Phrase::number);
+        Ok(Phrase::own("commands.setblock.success", with))
     }
 
-    pub(super) fn run_fill(&self, it: &Fill, source: &Source) -> Result<(), Fault> {
+    pub(super) fn run_fill(&self, it: &Fill, source: &Source) -> Result<Phrase, Fault> {
         let [(one, _), (other, _)] = [
             self.seen(it.corners[0], source)?,
             self.seen(it.corners[1], source)?,
@@ -255,7 +256,7 @@ impl Reach {
                 _ => Some(it.new),
             }
         };
-        let mut is_done = false;
+        let mut done = 0;
         for at in columns {
             let within = |side: &std::ops::RangeInclusive<i32>, at: i32| {
                 *side.start().max(&(at * 16))..=*side.end().min(&(at * 16 + 15))
@@ -266,15 +267,18 @@ impl Reach {
                 x.clone()
                     .flat_map(move |x| z.clone().map(move |z| Place { x, y, z }))
             });
-            let changed = self.shared.change_many(at, places, self.chain + 1, new);
-            is_done |= !changed.is_empty();
+            let changed = self.shared.change_many(at, places, self.chain, new);
+            done += changed.len();
             if it.how == How::Destroy {
                 for (place, old) in changed {
                     self.shared.leave(place, old);
                 }
             }
         }
-        let fault = || Fault::new("No blocks were filled");
-        is_done.then_some(()).ok_or_else(fault)
+        if done == 0 {
+            return Err(Fault::new("No blocks were filled"));
+        }
+        let with = [Phrase::number(done)];
+        Ok(Phrase::own("commands.fill.success", with))
     }
 }
