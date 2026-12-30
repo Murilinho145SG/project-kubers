@@ -16,6 +16,12 @@ pub(crate) fn direction(yaw: f32, pitch: f32) -> [f64; 3] {
     ]
 }
 
+/// The angles, sideways and down, that somebody looks at who looks that way.
+pub(crate) fn angles([x, y, z]: [f64; 3]) -> [f32; 2] {
+    #[expect(clippy::cast_possible_truncation, reason = "games tell no more of it")]
+    [(-x).atan2(z), -y.atan2(x.hypot(z))].map(|angle| angle.to_degrees() as f32)
+}
+
 /// The first block on the way from `eyes`, no further than `reach`, and the side
 /// of it that is hit. `shape` tells what each one fills of its place.
 pub(crate) fn target(
@@ -93,6 +99,14 @@ mod tests {
     use super::*;
 
     const EYES: [f64; 3] = [0.5, 2.62, 0.5];
+
+    #[test]
+    fn a_direction_and_its_angles_are_the_same() {
+        for (yaw, pitch) in [(0.0, 0.0), (90.0, 30.0), (-135.0, -60.0)] {
+            let [a_yaw, a_pitch] = angles(direction(yaw, pitch));
+            assert!((a_yaw - yaw).abs() < 0.01 && (a_pitch - pitch).abs() < 0.01);
+        }
+    }
 
     fn look(yaw: f32, pitch: f32, filled: &[([i32; 3], Shape)]) -> Option<([i32; 3], usize)> {
         let shape = |Place { x, y, z }| {

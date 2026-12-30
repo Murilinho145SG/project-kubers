@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 /// What a mod adds, and the program that says what it does.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct KrsMod {
     /// What its names begin with.
     pub id: String,
@@ -13,10 +13,12 @@ pub struct KrsMod {
     pub blocks: Vec<KrsBlock>,
     /// Its fluids, in the order of their names.
     pub fluids: Vec<KrsFluid>,
+    /// Its creatures, in the order of their names.
+    pub mobs: Vec<KrsMob>,
     /// Its screens that belong to no block, in the order of their names.
     pub screens: Vec<KrsScreen>,
     /// Its items besides those of its blocks, in the order of their names, and
-    /// after them the buckets of its fluids.
+    /// after them the buckets of its fluids and the eggs of its creatures.
     pub items: Vec<KrsItem>,
     /// What players can write after a slash.
     pub commands: Vec<KrsCommand>,
@@ -68,6 +70,46 @@ pub struct KrsFluid {
     pub bucket: String,
     /// Whether it flows like lava, and not like water.
     pub is_thick: bool,
+}
+
+/// A kind of creature of a mod.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KrsMob {
+    /// Its name, without that of the mod.
+    pub id: String,
+    /// The item that brings one, which is one of those of the mod.
+    pub egg: String,
+    /// Whether it goes for players, and is no animal.
+    pub is_monster: bool,
+    /// How wide and how high it is, in blocks.
+    pub room: [f32; 2],
+    /// In half hearts, as is the damage.
+    pub health: f32,
+    /// What its blows do. Without any it never fights.
+    pub damage: f32,
+    /// How fast it walks, as the game counts it.
+    pub speed: f32,
+    /// The item that it follows and has young from, or a group of them after a
+    /// `#`.
+    pub food: Option<String>,
+    /// The creature that it sounds like, by its whole name.
+    pub sounds: String,
+    /// What the animations of its body are called, in the order that games number
+    /// them in.
+    pub animations: Vec<String>,
+    /// Whether the mod is told of each one once a second.
+    pub thinks: bool,
+    /// The table of what it leaves, as the game has them.
+    pub loot: String,
+}
+
+/// What a blow with an item does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KrsBlow {
+    /// In half hearts.
+    pub damage: f32,
+    /// How many of them there can be in a second at full strength.
+    pub pace: f32,
 }
 
 /// What a block of a mod holds, and what players see of that.
@@ -171,7 +213,7 @@ pub struct KrsScreen {
 }
 
 /// An item of a mod.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct KrsItem {
     /// Its name, without that of the mod.
     pub id: String,
@@ -181,6 +223,8 @@ pub struct KrsItem {
     pub is_usable: bool,
     /// Whether it can be eaten.
     pub is_food: bool,
+    /// What it does to creatures, if it is a tool.
+    pub blow: Option<KrsBlow>,
 }
 
 /// A command of a mod.

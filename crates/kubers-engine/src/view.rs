@@ -93,7 +93,8 @@ impl View {
             self.allowed -= 1.0;
             shared.world.show(at, player.id, &player.outbox);
             // Only once it is seen, or it could be let go of again.
-            shared.ground.open(at, &shared.catalog, &shared.ids);
+            shared.ground.open(at, &shared.catalog);
+            shared.mobs.open(at, &shared.catalog);
             self.has.insert(at);
             sent += 1;
         }

@@ -76,6 +76,10 @@ impl Tag {
         Self::Leaf(INTS, bytes.into())
     }
 
+    pub(crate) fn float(value: f32) -> Self {
+        Self::Leaf(FLOAT, value.to_be_bytes().into())
+    }
+
     pub(crate) fn floats(values: &[f32]) -> Self {
         let leaf = |value: &f32| Self::Leaf(FLOAT, value.to_be_bytes().into());
         Self::List(FLOAT, values.iter().map(leaf).collect())
@@ -151,6 +155,14 @@ impl Tag {
             Self::Leaf(FLOAT, bytes) => Some(f32::from_be_bytes(bytes[..].try_into().ok()?).into()),
             _ => None,
         }
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "it is written as short as that"
+    )]
+    pub(crate) fn as_float(&self) -> Option<f32> {
+        self.as_double().map(|value| value as f32)
     }
 
     /// So many numbers with a point, each of which is one.

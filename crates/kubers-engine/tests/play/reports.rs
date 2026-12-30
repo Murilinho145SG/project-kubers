@@ -69,6 +69,7 @@ const PACKETS: [Packets; 6] = [
             "container_set_data",
             "container_set_slot",
             "custom_payload",
+            "damage_event",
             "disconnect",
             "entity_event",
             "entity_position_sync",
@@ -107,6 +108,7 @@ const PACKETS: [Packets; 6] = [
         "serverbound",
         &[
             "accept_teleportation",
+            "attack",
             "chat",
             "chat_command",
             "chunk_batch_received",
@@ -114,6 +116,7 @@ const PACKETS: [Packets; 6] = [
             "container_button_click",
             "container_click",
             "container_close",
+            "interact",
             "keep_alive",
             "move_player_pos",
             "move_player_pos_rot",

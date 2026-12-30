@@ -9,6 +9,7 @@ mod game;
 mod ground;
 mod kept;
 mod machines;
+mod mobs;
 mod mods;
 mod reports;
 mod works;

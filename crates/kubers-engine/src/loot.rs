@@ -30,7 +30,18 @@ impl Shared {
         let Some(block) = catalog.states.name(block) else {
             return;
         };
-        for (item, count) in catalog.loot.of(block, &mut Chance::new()) {
+        let left = catalog.loot.of(block, &mut Chance::new());
+        self.pop_all(place, left);
+    }
+
+    /// Leaves what a table says that has nothing to do with a block.
+    pub(crate) fn leave_all(&self, place: Place, table: &str, chance: &mut Chance) {
+        self.pop_all(place, roll(table, None, chance));
+    }
+
+    fn pop_all(&self, place: Place, items: Vec<(String, i32)>) {
+        let catalog = &self.catalog;
+        for (item, count) in items {
             if let Some(item) = catalog.known("item", &item) {
                 for stack in catalog.in_stacks(item, count) {
                     self.ground.pop(stack, place);
@@ -68,36 +79,40 @@ impl Loot {
     /// than the next.
     pub(crate) fn of(&self, block: &Named, chance: &mut Chance) -> Vec<(String, i32)> {
         let table = self.0.get(&block.block);
-        let table = table.and_then(|table| serde_json::from_str::<Value>(table).ok());
-        let Some(table) = table else {
-            return Vec::new();
-        };
-        let mut roll = Roll { block, chance };
-        let mut items = Vec::new();
-        for pool in list(&table, "pools") {
-            if !roll.are_met(pool) {
+        table.map_or_else(Vec::new, |table| roll(table, Some(block), chance))
+    }
+}
+
+/// The items that a table comes to this time.
+fn roll(table: &str, block: Option<&Named>, chance: &mut Chance) -> Vec<(String, i32)> {
+    let Ok(table) = serde_json::from_str::<Value>(table) else {
+        return Vec::new();
+    };
+    let mut roll = Roll { block, chance };
+    let mut items = Vec::new();
+    for pool in list(&table, "pools") {
+        if !roll.are_met(pool) {
+            continue;
+        }
+        for _ in 0..roll.number(&pool["rolls"]) {
+            let Some(entry) = roll.pick(pool) else {
                 continue;
+            };
+            let Some(name) = entry["name"].as_str() else {
+                continue;
+            };
+            let mut count = 1;
+            for of in [entry, pool, &table] {
+                for function in list(of, "functions") {
+                    count = roll.count_after(function, count);
+                }
             }
-            for _ in 0..roll.number(&pool["rolls"]) {
-                let Some(entry) = roll.pick(pool) else {
-                    continue;
-                };
-                let Some(name) = entry["name"].as_str() else {
-                    continue;
-                };
-                let mut count = 1;
-                for of in [entry, pool, &table] {
-                    for function in list(of, "functions") {
-                        count = roll.count_after(function, count);
-                    }
-                }
-                if count > 0 {
-                    items.push((name.to_owned(), count));
-                }
+            if count > 0 {
+                items.push((name.to_owned(), count));
             }
         }
-        items
     }
+    items
 }
 
 /// Without `minecraft:`.
@@ -111,7 +126,8 @@ fn list<'a>(of: &'a Value, key: &str) -> &'a [Value] {
 }
 
 struct Roll<'a> {
-    block: &'a Named,
+    /// What breaks, if it is a block.
+    block: Option<&'a Named>,
     chance: &'a mut Chance,
 }
 
@@ -142,7 +158,8 @@ impl Roll<'_> {
     fn is_in_form(&self, properties: &Value) -> bool {
         let mut properties = properties.as_object().into_iter().flatten();
         properties.all(|(property, wanted)| {
-            let Some(is) = self.block.properties.get(property) else {
+            let is = self.block.and_then(|block| block.properties.get(property));
+            let Some(is) = is else {
                 return false;
             };
             if let Some(wanted) = wanted.as_str() {

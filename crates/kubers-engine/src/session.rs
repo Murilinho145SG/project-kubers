@@ -65,6 +65,8 @@ pub(crate) struct Session<'a> {
     pub(crate) open: Option<Open>,
     /// How many they have opened.
     pub(crate) windows: i32,
+    /// The tick when they last hit something.
+    pub(crate) struck: u64,
     /// The tick when they last walked over a block.
     walked: u64,
 }
@@ -123,6 +125,7 @@ pub(crate) async fn play<R: AsyncRead + Unpin>(
         eating: None,
         open: None,
         windows: 0,
+        struck: 0,
         walked: 0,
     };
     let leaving = loop {
@@ -341,6 +344,10 @@ impl Session<'_> {
             self.act(&mut packet).await?;
         } else if id == from_player.use_item_on {
             self.use_on(&mut packet).await?;
+        } else if id == from_player.attack {
+            self.attack(&mut packet).await?;
+        } else if id == from_player.interact {
+            self.interact(&mut packet).await?;
         } else if id == from_player.use_item {
             self.use_item(&mut packet).await?;
         } else if id == from_player.player_input {

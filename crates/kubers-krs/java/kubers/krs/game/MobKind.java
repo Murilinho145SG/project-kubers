@@ -101,17 +101,8 @@ final class MobKind {
     }
 
     private <T extends Mob> EntityType<T> finish(EntityType.Builder<T> builder) {
-        EntityType.Builder<T> sized =
-                switch (about.body()) {
-                    case "pig" -> builder.sized(0.9F, 0.9F);
-                    case "cow" -> builder.sized(0.9F, 1.4F);
-                    case "chicken" -> builder.sized(0.4F, 0.7F);
-                    case "spider" -> builder.sized(1.4F, 0.9F);
-                    case "creeper" -> builder.sized(0.6F, 1.7F);
-                    case "own" -> builder.sized(about.box().get(0), about.box().get(1));
-                    default -> builder.sized(0.6F, 1.95F);
-                };
-        return sized.clientTrackingRange(8).build(ResourceKey.create(Registries.ENTITY_TYPE, id));
+        return builder.sized(about.box().get(0), about.box().get(1))
+                .clientTrackingRange(8).build(ResourceKey.create(Registries.ENTITY_TYPE, id));
     }
 
     AttributeSupplier attributes() {

@@ -239,6 +239,19 @@ fn the_engine_is_told_what_blocks_hold_and_show() {
         tanks.c = { at = [100, 8], holds = 4000, takes = ["minecraft:water", "dough"] }
         screen.bars.done = { at = [60, 20] }
         screen.buttons.go = { at = [60, 50], name = "Go" }
+        [materials.crust]
+        damage = 3
+        durability = 9
+        [items.crust_sword]
+        name = "Crust Sword"
+        material = "crust"
+        tool = "sword"
+        [mobs.miller]
+        name = "Miller"
+        kind = "animal"
+        body = "cow"
+        size = 0.5
+        food = "flour"
         [fluids.dough]
         name = "Dough"
         thick = true
@@ -252,6 +265,8 @@ fn the_engine_is_told_what_blocks_hold_and_show() {
         "block/mill",
         "block/dough",
         "item/flour",
+        "item/crust_sword",
+        "entity/miller",
         "item/dough_bucket",
     ]
     .map(picture);
@@ -278,10 +293,23 @@ fn the_engine_is_told_what_blocks_hold_and_show() {
         panic!("{:?}", mods[0].fluids);
     };
     assert_eq!((&*dough.id, dough.is_thick), ("dough", true));
-    // Its bucket comes behind the other items.
+    let [miller] = &mods[0].mobs[..] else {
+        panic!("{:?}", mods[0].mobs);
+    };
+    assert_eq!((miller.room, miller.is_monster), ([0.45, 0.7], false));
+    assert_eq!(miller.food.as_deref(), Some("mills:flour"));
+    assert_eq!(miller.sounds, "minecraft:cow");
+    // Its bucket and the egg come behind the other items.
     let items = mods[0].items.iter().map(|it| (&*it.id, it.stack));
     let items: Vec<_> = items.collect();
-    assert_eq!(items, [("flour", 64), (&*dough.bucket, 1)]);
+    let last = [(&*dough.bucket, 1), (&*miller.egg, 64)];
+    assert_eq!(
+        items,
+        [&[("crust_sword", 1), ("flour", 64)][..], &last].concat()
+    );
+    // As with one of the game that is made of diamond.
+    let blow = mods[0].items[0].blow.unwrap();
+    assert!((blow.damage - 7.0).abs() < 0.01 && (blow.pace - 1.6).abs() < 0.01);
     let energy = storage.energy.unwrap();
     assert_eq!((energy.holds, energy.takes, energy.gives), (500, 500, 5));
     let screen = storage.screen.as_ref().unwrap();

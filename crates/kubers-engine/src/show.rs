@@ -10,6 +10,14 @@ use crate::numbers::Numbers;
 use crate::players::Spot;
 use crate::stack::{Stack, put_stack};
 
+/// What a sound is of, by which players set how loud it is.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Of {
+    Blocks = 4,
+    Monsters = 5,
+    Animals = 6,
+}
+
 /// What a game calls its own player.
 pub(crate) const OWN_ID: i32 = 0;
 
@@ -55,13 +63,11 @@ pub(crate) fn title(text: &str, below: &str, numbers: &Numbers) -> Frames {
     frames.into()
 }
 
-pub(crate) fn sound(place: Place, sound: i32, numbers: &Numbers) -> Frames {
-    /// What the player hears it as, for how loud that is to be.
-    const OF_BLOCKS: i32 = 4;
+pub(crate) fn sound(place: Place, sound: i32, of: Of, numbers: &Numbers) -> Frames {
     let mut packet = packet(numbers.play_to.sound);
     // Zero stands for one that has no number.
     packet.var(sound + 1);
-    packet.var(OF_BLOCKS);
+    packet.var(of as i32);
     for at in [place.x, place.y, place.z] {
         // In eighths of a block, and in its middle.
         packet.int(at.wrapping_mul(8).wrapping_add(4));

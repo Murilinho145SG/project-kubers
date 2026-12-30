@@ -15,7 +15,7 @@ use crate::placing::other_half;
 use crate::screens::Face;
 use crate::server::Shared;
 use crate::session::Session;
-use crate::show;
+use crate::show::{self, Of};
 use crate::stack::Stack;
 
 /// How much further than they reach players may go from what they have open.
@@ -146,7 +146,7 @@ impl Shared {
             && let Some(sounds) = chest.holder.sounds()
             && let Some(sound) = catalog.known("sound_event", sounds[usize::from(!opens)])
         {
-            let sound = show::sound(chest.place, sound, numbers);
+            let sound = show::sound(chest.place, sound, Of::Blocks, numbers);
             self.players.tell_near(chest.place, HEARD, &sound);
         }
     }

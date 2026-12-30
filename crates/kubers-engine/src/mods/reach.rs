@@ -9,7 +9,7 @@ use crate::chance::Chance;
 use crate::chunk::State;
 use crate::players::{Player, Spot};
 use crate::server::Shared;
-use crate::show;
+use crate::show::{self, Of};
 use crate::stack::Stack;
 use crate::states::{FACING, LOOK};
 use crate::waits::Waiter;
@@ -137,7 +137,7 @@ impl Reach {
         if self.state(place).is_none() {
             return OUT_OF_REACH;
         }
-        let sound = show::sound(place, sound, &catalog.numbers);
+        let sound = show::sound(place, sound, Of::Blocks, &catalog.numbers);
         self.shared.players.tell_near(place, HEARD, &sound);
         DONE
     }

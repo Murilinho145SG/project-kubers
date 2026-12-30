@@ -228,7 +228,7 @@ record Content(About about, byte[] program, long assets, long data) {
      *
      * @param kind {@code monster} or {@code animal}
      * @param body which of the game's own it is built like, or {@code own}
-     * @param box how wide and high it is when its body is {@code own}, or null
+     * @param box how wide and high it is, before its size
      * @param animations what those of its own body are called
      * @param size how large it is beside those
      * @param food what it is fed with, or null

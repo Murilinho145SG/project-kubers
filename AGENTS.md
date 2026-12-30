@@ -48,8 +48,8 @@ finds the root cause and says what to do about it.
    the right mods.
 10. **A server all in Rust** (started: a world where players walk, build and talk, kept in the
    game's own files, and kubers' own mods, on Minecraft 26.1.2). Next come what those mods still
-   miss: creatures. Mods of Java need the classes of Minecraft's own server, and stay
-   with it.
+   miss: explosions, commands and hooks. Mods of Java need the classes of Minecraft's own
+   server, and stay with it.
 
 Do not build for a later stage before its turn.
 
@@ -681,6 +681,14 @@ Mojang. The window has to say so.
   (`Stack::for_others`), and the rest goes along where no game looks at it.
 - Items that lie around move in one place, once a tick, and only where somebody is (`ground.rs`). Who
   leaves one puts it down for the next tick, and may hold any lock. What is in `Moment` is seen like players.
+- Creatures are looked after the same way (`mobs.rs`), those of mods alone. `kept.rs` is what both have in
+  common: the columns, the disk, and what came meanwhile. Both are in the same files (`entities.rs`), where
+  each writes over its own and leaves all else, such as the game's own creatures, as it was.
+- What a creature's tick means for others is a `Deed`, done once all have had their turn and nothing is locked.
+  What hurts one goes through `Shared::strike`, which asks mods first, or `Shared::hurt` when a mod did it.
+- Creatures do as the game's goals have it (`mind.rs`), by the game's numbers for steps (`step.rs`). A way is
+  given up after 300 places (`path.rs`). Games are told of them every third tick, as by Java's server, and
+  play the sounds of being hurt and dying themselves.
 - The game works out by itself how items fall, so it is told where they are only once a second and when they
   come to rest. The game does not write down which shapes blocks have: `shapes.rs` is a simple likeness.
 - What blocks leave comes from the game's own tables (`loot.rs`), as without a tool. What such a table asks
@@ -718,7 +726,7 @@ Mojang. The window has to say so.
   order. No program is called while a lock is held.
 - Mods that set each other off without end are slowed down to one step a tick (`CHAIN`), not stopped.
 - A game with mods has to be told, by NeoForge's own packets, that all of its channels are fine and which
-  numbers blocks and items have (`forge.rs`). It also needs `neoforge-server.toml`, even an empty one:
+  numbers blocks, items and creatures have (`forge.rs`). It also needs `neoforge-server.toml`, even an empty one:
   without it, it closes with "Cannot get config value before config is loaded".
 - Blocks of mods are numbered behind all of the game's, and items likewise: first those of all blocks,
   then the others, by the ids of the mods.
@@ -847,6 +855,7 @@ means the file holds more than one concern: split it by responsibility.
   mods and with all of them, and join it with the same mods.
 - After changing `mods/` in `kubers-engine`, join with a real game and use the block of `examples/counter`
   before and after opening the server again, and try the starters `lamp`, `homes`, `lucky`, `wand`, `shop` and `machine`.
+  With `creature`, hatch, feed and hit some, and open the world in Java's server and here again.
 - After changing `flow.rs`, have Java's server prepare some fluids with `tick freeze`, let both engines go on
   with a copy of that world, and compare all blocks.
 - After changing `kubers-engine`, join it with a real game, build and dig there with others about, and

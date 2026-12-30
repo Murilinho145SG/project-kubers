@@ -1,6 +1,7 @@
 //! How a program and whoever runs it write things down for each other. The other
 //! half is `wire.rs` in `kubers-mod`, which says how.
 
+use super::event::Being;
 use crate::bytes::Place;
 
 /// Writes one thing after another.
@@ -28,6 +29,28 @@ impl Writer {
         self.0.extend(id.to_be_bytes());
         self.text(name)
     }
+
+    /// A creature, which is written like someone.
+    pub(super) fn mob(self, mob: &Being) -> Self {
+        let (Being::Player(id, name) | Being::Mob(id, name)) = mob;
+        self.who(*id, name)
+    }
+
+    /// Someone of either kind, or nobody.
+    pub(super) fn being(self, being: Option<&Being>) -> Self {
+        let Some(being) = being else {
+            return self.number(0);
+        };
+        let kind = match being {
+            Being::Player(..) => 1,
+            Being::Mob(..) => 2,
+        };
+        self.number(kind).mob(being)
+    }
+
+    pub(super) fn decimal(self, number: f32) -> Self {
+        self.number(number.to_bits().cast_signed())
+    }
 }
 
 /// Why a program gets no answer, and is stopped.
@@ -49,6 +72,11 @@ impl<'a> Reader<'a> {
 
     pub(super) fn number(&mut self) -> Result<i32, Wrong> {
         self.array().map(i32::from_le_bytes)
+    }
+
+    pub(super) fn decimal(&mut self) -> Result<f32, Wrong> {
+        let number = f32::from_bits(self.number()?.cast_unsigned());
+        number.is_finite().then_some(number).ok_or(MALFORMED)
     }
 
     pub(super) fn text(&mut self) -> Result<&'a str, Wrong> {

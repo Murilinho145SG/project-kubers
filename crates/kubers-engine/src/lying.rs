@@ -5,11 +5,14 @@ use std::sync::Arc;
 use crate::catalog::Catalog;
 use crate::fall::{Fall, SIZE};
 use crate::frame::{Frames, add};
-use crate::litter::Left;
-use crate::moment::{Body, Seen, Taken, is_of};
+use crate::kept::Thing;
+use crate::litter::{Left, left};
+use crate::moment::{About, Body, Seen, Taken, is_of};
+use crate::nbt::Compound;
 use crate::numbers::Numbers;
 use crate::players::{Now, Player, Spot};
-use crate::world::World;
+use crate::solid::Solids;
+use crate::world::{ColumnAt, World};
 
 /// The ticks after which the game takes items away, which is five minutes.
 const LASTS: i32 = 6000;
@@ -64,6 +67,28 @@ pub(crate) fn gather(items: &mut Vec<Lying>, catalog: &Catalog) {
     items.retain(|it| it.left.stack.count > 0);
 }
 
+impl Thing for Lying {
+    fn from_file(file: &Compound, catalog: &Catalog, id: i32) -> Option<Self> {
+        left(file, catalog).map(|left| Self::new(left, id))
+    }
+
+    fn to_file(&self, catalog: &Catalog) -> Compound {
+        self.left.to_file(catalog)
+    }
+
+    fn id(&self) -> i32 {
+        self.id
+    }
+
+    fn column(&self) -> ColumnAt {
+        ColumnAt::of(self.left.fall.place())
+    }
+
+    fn lasts(&self) -> bool {
+        true
+    }
+}
+
 impl Lying {
     pub(crate) fn new(left: Left, id: i32) -> Self {
         Self {
@@ -88,7 +113,10 @@ impl Lying {
         let was_at_rest = left.fall.is_at_rest();
         let turn = left.age.wrapping_add(self.id);
         if !was_at_rest || turn % STILL == 0 {
-            left.fall.go(|place| world.get_seen(place), &catalog.states);
+            left.fall.go(&Solids {
+                look: &|place| world.get_seen(place),
+                states: &catalog.states,
+            });
             let is_at_rest = left.fall.is_at_rest();
             self.has_moved = is_at_rest != was_at_rest || !is_at_rest && turn % TOLD == 0;
         }
@@ -173,7 +201,10 @@ impl Lying {
         {
             return Arc::clone(seen);
         }
-        let old = self.seen.as_ref().and_then(|seen| seen.body.stack.clone());
+        let old = self.seen.as_ref().and_then(|seen| match &seen.body.about {
+            About::Items(stack) => Some(stack.clone()),
+            _ => None,
+        });
         let stack = match old {
             Some(old) if !changed => old,
             _ => self.left.stack.for_others(catalog),
@@ -195,8 +226,9 @@ impl Lying {
                 pitch: 0.0,
                 is_on_ground,
             },
+            head: 0.0,
             motion,
-            stack: Some(stack),
+            about: About::Items(stack),
         };
         let news = news(&body, moved, changed, &catalog.numbers);
         let seen = Arc::new(Seen::new(body, news, taken));
@@ -212,7 +244,9 @@ fn news(body: &Body, moved: bool, changed: bool, numbers: &Numbers) -> Option<Fr
         add(&mut frames, &body.is_at(numbers));
         add(&mut frames, &body.goes(numbers));
     }
-    if let Some(stack) = body.stack.as_ref().filter(|_| changed) {
+    if let About::Items(stack) = &body.about
+        && changed
+    {
         add(&mut frames, &is_of(body.id, stack, numbers));
     }
     (!frames.is_empty()).then(|| frames.into())

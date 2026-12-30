@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use kubers_core::{KrsItem, KrsMob};
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
@@ -100,6 +101,18 @@ impl Body {
             Self::Own => "own",
         }
     }
+
+    /// How wide and high it is in the game, before any other size.
+    fn room(self) -> [f32; 2] {
+        match self {
+            Self::Player | Self::Own => [0.6, 1.95],
+            Self::Pig => [0.9, 0.9],
+            Self::Cow => [0.9, 1.4],
+            Self::Chicken => [0.4, 0.7],
+            Self::Spider => [1.4, 0.9],
+            Self::Creeper => [0.6, 1.7],
+        }
+    }
 }
 
 /// Where the game brings them by itself.
@@ -145,6 +158,49 @@ impl Mob {
             (Body::Own, Kind::Animal) => "pig",
             (body, _) => body.name(),
         }
+    }
+
+    fn room(&self) -> [f32; 2] {
+        self.room.unwrap_or_else(|| self.body.room())
+    }
+
+    /// The creature that it sounds like.
+    fn sounds(&self) -> String {
+        let own = || format!("minecraft:{}", self.like());
+        self.sounds.clone().unwrap_or_else(own)
+    }
+
+    /// For kubers' own engine, with the item that brings one. `animations` are
+    /// what those of its body are called.
+    pub(crate) fn plain(
+        &self,
+        manifest: &Manifest,
+        id: &str,
+        animations: Vec<String>,
+    ) -> (KrsMob, KrsItem) {
+        let food = self.food.as_ref();
+        let mob = KrsMob {
+            id: id.to_owned(),
+            egg: egg(id),
+            is_monster: self.kind == Kind::Monster,
+            room: self.room().map(|side| side * self.size),
+            health: self.health,
+            damage: self.damage,
+            speed: self.speed,
+            food: food.and_then(|food| ingredient(manifest, food).ok()),
+            sounds: self.sounds(),
+            animations,
+            thinks: self.thinks,
+            loot: loot_of_mob(manifest, &self.drops).to_string(),
+        };
+        let egg = KrsItem {
+            id: egg(id),
+            stack: 64,
+            is_usable: false,
+            is_food: false,
+            blow: None,
+        };
+        (mob, egg)
     }
 
     pub(crate) fn check(&self, manifest: &Manifest) -> Result<(), String> {
@@ -203,7 +259,7 @@ impl Mob {
                 Kind::Animal => "animal",
             },
             "body": self.body.name(),
-            "box": self.room,
+            "box": self.room(),
             "animations": animations,
             "health": self.health,
             "damage": self.damage,
@@ -211,7 +267,7 @@ impl Mob {
             "size": self.size,
             "experience": self.experience,
             "food": food.and_then(|food| ingredient(manifest, food).ok()),
-            "sounds": self.sounds.clone().unwrap_or_else(|| format!("minecraft:{}", self.like())),
+            "sounds": self.sounds(),
             "thinks": self.thinks,
         })
     }

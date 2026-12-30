@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use kubers_core::KrsBlow;
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
@@ -95,6 +96,11 @@ pub(crate) enum Piece {
     Leggings,
     Boots,
 }
+
+/// What players do without a tool: how much a blow hurts, and how many there are
+/// in a second.
+const OWN: f32 = 1.0;
+const OWN_PACE: f32 = 4.0;
 
 /// The numbers of a material, wherever they are from.
 struct Numbers {
@@ -215,21 +221,15 @@ impl Item {
         else {
             return Json::Null;
         };
-        // What the game gives its own of iron or alike, before the material.
-        let (name, base, slower) = match kind {
-            ToolKind::Sword => ("sword", 3.0, -2.4),
-            ToolKind::Axe => ("axe", 6.0, -3.1),
-            ToolKind::Pickaxe => ("pickaxe", 1.0, -2.8),
-            ToolKind::Shovel => ("shovel", 1.5, -3.0),
-            // Hoes are no weapons, whatever they are made of.
-            ToolKind::Hoe => ("hoe", -of.damage, -1.0),
-        };
-        // Players see what comes to their own half heart, and to four blows a
-        // second.
-        let base = self.damage.map_or(base, |damage| damage - 1.0 - of.damage);
-        let slower = self.attacks.map_or(slower, |attacks| attacks - 4.0);
+        let [base, slower] = self.base(kind, &of);
         json!({
-            "kind": name,
+            "kind": match kind {
+                ToolKind::Sword => "sword",
+                ToolKind::Axe => "axe",
+                ToolKind::Pickaxe => "pickaxe",
+                ToolKind::Shovel => "shovel",
+                ToolKind::Hoe => "hoe",
+            },
             "wrong": format!("minecraft:incorrect_for_{}_tool", of.level),
             "durability": of.durability,
             "speed": of.speed,
@@ -238,6 +238,32 @@ impl Item {
             "repair": of.repair,
             "damage": base,
             "attacks": slower,
+        })
+    }
+
+    /// What it adds to a player's own damage and pace, before the material.
+    fn base(&self, kind: ToolKind, of: &Numbers) -> [f32; 2] {
+        // What the game gives its own of iron or alike.
+        let (base, slower) = match kind {
+            ToolKind::Sword => (3.0, -2.4),
+            ToolKind::Axe => (6.0, -3.1),
+            ToolKind::Pickaxe => (1.0, -2.8),
+            ToolKind::Shovel => (1.5, -3.0),
+            // Hoes are no weapons, whatever they are made of.
+            ToolKind::Hoe => (-of.damage, -1.0),
+        };
+        let base = self.damage.map_or(base, |damage| damage - OWN - of.damage);
+        let slower = self.attacks.map_or(slower, |attacks| attacks - OWN_PACE);
+        [base, slower]
+    }
+
+    /// For kubers' own engine, which only wants to know what comes of a blow.
+    pub(crate) fn blow(&self, manifest: &Manifest) -> Option<KrsBlow> {
+        let of = numbers(manifest, self.material.as_ref()?)?;
+        let [base, slower] = self.base(self.tool?, &of);
+        Some(KrsBlow {
+            damage: OWN + base + of.damage,
+            pace: OWN_PACE + slower,
         })
     }
 

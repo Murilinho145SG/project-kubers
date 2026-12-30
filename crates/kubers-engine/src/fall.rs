@@ -1,9 +1,8 @@
 //! How things fall, slide and come to rest, as the game has it.
 
 use crate::bytes::Place;
-use crate::chunk::State;
 use crate::players::whole;
-use crate::states::States;
+use crate::solid::{Room, Size, Solids, TOUCH};
 
 /// How wide and how high an item is.
 pub(crate) const SIZE: f64 = 0.25;
@@ -14,8 +13,10 @@ const AIR: f64 = 0.98;
 const SLIDES: f64 = 0.6;
 /// The most that anything goes in a tick.
 const FASTEST: f64 = 3.0;
-/// Two things that touch are not in each other.
-const TOUCH: f64 = 1e-7;
+const ROOM: Size = Size {
+    wide: SIZE,
+    high: SIZE,
+};
 
 /// Where something is and goes.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -24,44 +25,6 @@ pub(crate) struct Fall {
     pub(crate) at: [f64; 3],
     pub(crate) motion: [f64; 3],
     pub(crate) is_on_ground: bool,
-}
-
-/// A box, by its corner with the least of all and that with the most.
-#[derive(Clone, Copy)]
-struct Room {
-    least: [f64; 3],
-    most: [f64; 3],
-}
-
-impl Room {
-    fn of(at: [f64; 3]) -> Self {
-        let half = SIZE / 2.0;
-        Self {
-            least: [at[0] - half, at[1], at[2] - half],
-            most: [at[0] + half, at[1] + SIZE, at[2] + half],
-        }
-    }
-
-    fn overlaps(&self, other: &Self, axis: usize) -> bool {
-        self.least[axis] < other.most[axis] - TOUCH && self.most[axis] > other.least[axis] + TOUCH
-    }
-}
-
-/// What a block takes up. What nobody sees is as solid as stone.
-fn filled(place: Place, state: Option<State>, states: &States) -> Option<Room> {
-    let (bottom, top) = match state {
-        Some(state) => {
-            let shape = states.shape(state)?;
-            (shape.bottom, shape.top)
-        }
-        None if place.is_in_height() => (0, 16),
-        None => return None,
-    };
-    let [x, y, z] = [place.x, place.y, place.z].map(f64::from);
-    Some(Room {
-        least: [x, y + f64::from(bottom) / 16.0, z],
-        most: [x + 1.0, y + f64::from(top) / 16.0, z + 1.0],
-    })
 }
 
 impl Fall {
@@ -76,9 +39,10 @@ impl Fall {
     }
 
     /// Goes on by a tick.
-    pub(crate) fn go(&mut self, look: impl Fn(Place) -> Option<State>, states: &States) {
+    pub(crate) fn go(&mut self, solids: &Solids<'_>) {
         let place = self.place();
-        let is_in_fluid = look(place).is_some_and(|state| states.liquid(state).is_some());
+        let is_in_fluid =
+            (solids.look)(place).is_some_and(|state| solids.states.liquid(state).is_some());
         if is_in_fluid {
             // It floats up slowly.
             self.motion = self.motion.map(|part| part * 0.99);
@@ -89,10 +53,10 @@ impl Fall {
             self.motion[1] -= GRAVITY;
         }
         self.motion = self.motion.map(|part| part.clamp(-FASTEST, FASTEST));
-        self.leave_block(&look, states);
+        self.leave_block(solids);
         let wanted = self.motion;
         for axis in [1, 0, 2] {
-            let step = self.clip(axis, wanted[axis], &look, states);
+            let step = solids.clip(&Room::of(self.at, ROOM), axis, wanted[axis]);
             self.at[axis] += step;
             if (step - wanted[axis]).abs() > TOUCH {
                 self.motion[axis] = 0.0;
@@ -107,58 +71,21 @@ impl Fall {
     }
 
     /// Gets on top of a block that was put where it is.
-    fn leave_block(&mut self, look: &impl Fn(Place) -> Option<State>, states: &States) {
+    fn leave_block(&mut self, solids: &Solids<'_>) {
         let place = self.place();
-        let Some(block) = filled(place, look(place), states) else {
+        let Some(block) = solids.filled(place) else {
             return;
         };
-        let room = Room::of(self.at);
+        let room = Room::of(self.at, ROOM);
         let above = Place {
             y: place.y + 1,
             ..place
         };
-        let is_free = filled(above, look(above), states).is_none();
-        if (0..3).all(|axis| room.overlaps(&block, axis)) && is_free {
+        let is_free = solids.filled(above).is_none();
+        if room.overlaps(&block) && is_free {
             self.at[1] = block.most[1];
             self.motion = [0.0; 3];
         }
-    }
-
-    /// How far it gets that way before something is in its way.
-    fn clip(
-        &self,
-        axis: usize,
-        wanted: f64,
-        look: &impl Fn(Place) -> Option<State>,
-        states: &States,
-    ) -> f64 {
-        let room = Room::of(self.at);
-        let mut swept = room;
-        swept.least[axis] += wanted.min(0.0);
-        swept.most[axis] += wanted.max(0.0);
-        let [from, to] = [swept.least, swept.most].map(|corner| corner.map(whole));
-        let mut step = wanted;
-        // Fences reach into the place above them.
-        for y in from[1] - 1..=to[1] {
-            for x in from[0]..=to[0] {
-                for z in from[2]..=to[2] {
-                    let place = Place { x, y, z };
-                    let Some(block) = filled(place, look(place), states) else {
-                        continue;
-                    };
-                    let mut others = (0..3).filter(|other| *other != axis);
-                    if !others.all(|other| room.overlaps(&block, other)) {
-                        continue;
-                    }
-                    if wanted > 0.0 && room.most[axis] <= block.least[axis] + TOUCH {
-                        step = step.min((block.least[axis] - room.most[axis]).max(0.0));
-                    } else if wanted < 0.0 && room.least[axis] >= block.most[axis] - TOUCH {
-                        step = step.max((block.most[axis] - room.least[axis]).min(0.0));
-                    }
-                }
-            }
-        }
-        step
     }
 }
 
@@ -166,6 +93,7 @@ impl Fall {
 mod tests {
     use super::Fall;
     use crate::bytes::Place;
+    use crate::solid::Solids;
     use crate::states::States;
 
     /// Three kinds of blocks: air, stone and the lower half of a slab.
@@ -192,7 +120,10 @@ mod tests {
             is_on_ground: false,
         };
         for _ in 0..200 {
-            fall.go(|place| Some(look(place)), &states);
+            fall.go(&Solids {
+                look: &|place| Some(look(place)),
+                states: &states,
+            });
         }
         assert!(fall.is_at_rest(), "{fall:?}");
         fall.at

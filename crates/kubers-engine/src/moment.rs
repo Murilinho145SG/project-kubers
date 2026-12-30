@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::bytes::Put;
 use crate::frame::{Frames, add, packet};
+use crate::mobs::Traits;
 use crate::numbers::Numbers;
 use crate::players::{Now, Player, Spot};
 use crate::stack::{Stack, put_stack};
@@ -59,27 +60,28 @@ impl Moment {
         last: &Self,
         players: Vec<(Arc<Player>, Now)>,
         player_type: i32,
-        items: Vec<Arc<Seen>>,
+        things: Vec<Arc<Seen>>,
         numbers: &Numbers,
     ) -> Self {
         let players = players.into_iter().map(|(player, now)| {
             let body = Body {
+                head: now.spot.yaw,
                 id: player.id,
                 uuid: player.uuid,
                 kind: player_type,
                 spot: now.spot,
                 motion: [0.0; 3],
-                stack: None,
+                about: About::Player,
             };
             let old = last.seen.get(&player.id);
-            let moved = old.and_then(|old| old.body.moved_to(&now, numbers));
+            let moved = old.and_then(|old| moved(&old.body, &now, numbers));
             Arc::new(Seen::new(body, moved, None))
         });
         let mut moment = Self {
             tick: last.tick + 1,
             ..Self::default()
         };
-        for seen in players.chain(items) {
+        for seen in players.chain(things) {
             let square = moment.squares.entry(square(seen.column)).or_default();
             square.push(seen.body.id);
             moment.seen.insert(seen.body.id, seen);
@@ -109,7 +111,16 @@ impl Moment {
     }
 }
 
-/// A player, or an item that lies around.
+/// What games have to know of something besides where it is.
+#[derive(Debug, Clone)]
+pub(crate) enum About {
+    Player,
+    /// Items that lie around.
+    Items(Stack),
+    Creature(Traits),
+}
+
+/// A player, a creature, or items that lie around.
 #[derive(Debug, Clone)]
 pub(crate) struct Body {
     pub(crate) id: i32,
@@ -117,10 +128,11 @@ pub(crate) struct Body {
     /// Its number among the kinds of creatures and things.
     pub(crate) kind: i32,
     pub(crate) spot: Spot,
+    /// Where its head looks, which need not be where it goes.
+    pub(crate) head: f32,
     /// How far it goes in a tick. Games work that out themselves for players.
     pub(crate) motion: [f64; 3],
-    /// The items that it is, if it is no player.
-    pub(crate) stack: Option<Stack>,
+    pub(crate) about: About,
 }
 
 /// Someone took up items.
@@ -168,13 +180,13 @@ impl Seen {
             put_motion(&mut packet, self.body.motion);
             packet.byte(angle(spot.pitch));
             packet.byte(angle(spot.yaw));
-            packet.byte(angle(spot.yaw));
+            packet.byte(angle(self.body.head));
             // Nothing special about it.
             packet.var(0);
             let mut frames = Vec::new();
             add(&mut frames, &packet);
-            if let Some(stack) = &self.body.stack {
-                add(&mut frames, &is_of(self.body.id, stack, numbers));
+            if let Some(traits) = self.body.traits(numbers) {
+                add(&mut frames, &traits);
             }
             frames.into()
         })
@@ -185,9 +197,11 @@ impl Seen {
         self.is_there.get_or_init(|| {
             let mut frames = Vec::new();
             add(&mut frames, &self.body.is_at(numbers));
-            match &self.body.stack {
-                Some(stack) => add(&mut frames, &is_of(self.body.id, stack, numbers)),
-                None => add(&mut frames, &head(self.body.id, &self.body.spot, numbers)),
+            if !matches!(self.body.about, About::Items(_)) {
+                add(&mut frames, &head(self.body.id, self.body.head, numbers));
+            }
+            if let Some(traits) = self.body.traits(numbers) {
+                add(&mut frames, &traits);
             }
             frames.into()
         })
@@ -195,11 +209,17 @@ impl Seen {
 }
 
 impl Body {
-    fn moved_to(&self, now: &Now, numbers: &Numbers) -> Option<Frames> {
-        let mut frames = Vec::new();
+    /// Adds what tells that it went somewhere, or only its head.
+    pub(crate) fn goes_to(
+        &self,
+        spot: &Spot,
+        new_head: f32,
+        numbers: &Numbers,
+        frames: &mut Vec<u8>,
+    ) {
         let id = self.id;
-        if now.spot != self.spot {
-            let (old, new) = (self.spot.parts(), now.spot.parts());
+        if *spot != self.spot {
+            let (old, new) = (self.spot.parts(), spot.parts());
             let step = |axis: usize| i16::try_from(new[axis] - old[axis]);
             if let (Ok(x), Ok(y), Ok(z)) = (step(0), step(1), step(2)) {
                 let mut packet = packet(numbers.play_to.move_entity_pos_rot);
@@ -207,22 +227,26 @@ impl Body {
                 for step in [x, y, z] {
                     packet.short(step);
                 }
-                packet.byte(angle(now.spot.yaw));
-                packet.byte(angle(now.spot.pitch));
-                packet.flag(now.spot.is_on_ground);
-                add(&mut frames, &packet);
+                packet.byte(angle(spot.yaw));
+                packet.byte(angle(spot.pitch));
+                packet.flag(spot.is_on_ground);
+                add(frames, &packet);
             } else {
-                add(&mut frames, &is_at(id, &now.spot, numbers));
+                add(frames, &is_at(id, spot, numbers));
             }
-            add(&mut frames, &head(id, &now.spot, numbers));
         }
-        if let Some(hand) = now.swung {
-            let mut packet = packet(numbers.play_to.animate);
-            packet.var(id);
-            packet.byte(hand);
-            add(&mut frames, &packet);
+        if *spot != self.spot || angle(new_head) != angle(self.head) {
+            add(frames, &head(id, new_head, numbers));
         }
-        (!frames.is_empty()).then(|| frames.into())
+    }
+
+    /// The packet that says what else there is to know of it.
+    fn traits(&self, numbers: &Numbers) -> Option<Vec<u8>> {
+        match &self.about {
+            About::Player => None,
+            About::Items(stack) => Some(is_of(self.id, stack, numbers)),
+            About::Creature(traits) => Some(traits.packet(self.id, numbers)),
+        }
     }
 
     /// The packet that says where it is.
@@ -239,6 +263,24 @@ impl Body {
     }
 }
 
+/// What a player did since the last tick.
+fn moved(old: &Body, now: &Now, numbers: &Numbers) -> Option<Frames> {
+    let mut frames = Vec::new();
+    old.goes_to(&now.spot, now.spot.yaw, numbers, &mut frames);
+    if let Some(hand) = now.swung {
+        add(&mut frames, &swings(old.id, hand, numbers));
+    }
+    (!frames.is_empty()).then(|| frames.into())
+}
+
+/// The packet that says that someone moved a hand, as games number them.
+pub(crate) fn swings(id: i32, hand: u8, numbers: &Numbers) -> Vec<u8> {
+    let mut packet = packet(numbers.play_to.animate);
+    packet.var(id);
+    packet.byte(hand);
+    packet
+}
+
 fn is_at(id: i32, spot: &Spot, numbers: &Numbers) -> Vec<u8> {
     let mut packet = packet(numbers.play_to.entity_position_sync);
     packet.var(id);
@@ -247,10 +289,10 @@ fn is_at(id: i32, spot: &Spot, numbers: &Numbers) -> Vec<u8> {
     packet
 }
 
-fn head(id: i32, spot: &Spot, numbers: &Numbers) -> Vec<u8> {
+fn head(id: i32, yaw: f32, numbers: &Numbers) -> Vec<u8> {
     let mut packet = packet(numbers.play_to.rotate_head);
     packet.var(id);
-    packet.byte(angle(spot.yaw));
+    packet.byte(angle(yaw));
     packet
 }
 

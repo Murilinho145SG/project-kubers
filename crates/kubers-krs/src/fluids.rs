@@ -119,6 +119,7 @@ impl Fluid {
             stack: 1,
             is_usable: false,
             is_food: false,
+            blow: None,
         };
         (fluid, bucket)
     }

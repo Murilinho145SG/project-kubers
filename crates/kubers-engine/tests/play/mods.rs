@@ -40,7 +40,9 @@ fn made_up() -> KrsMod {
             stack: 1,
             is_usable: true,
             is_food: false,
+            blow: None,
         }],
+        mobs: Vec::new(),
         loot: [("try:box".to_owned(), BOX_LEAVES.to_owned())].into(),
         commands: ["fail", "spin", "break", "put", "take", "rule"]
             .map(command)

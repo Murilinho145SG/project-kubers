@@ -126,6 +126,7 @@ impl Session<'_> {
         let is_done = match there {
             Some(there) if self.reaches(against) => {
                 self.use_block(there, against, is_other_hand).await
+                    || self.hatch([against, place], is_other_hand)
                     || self.build(place, side, is_other_hand).await
             }
             _ => false,
@@ -179,18 +180,21 @@ impl Session<'_> {
         shared.mods.tell(whom, event, player).await
     }
 
+    /// The number of what is in a hand.
+    pub(crate) fn held_number(&self, is_other_hand: bool) -> Option<i32> {
+        let items = self.player.items();
+        let stack = if is_other_hand {
+            items.in_other_hand()
+        } else {
+            items.held()
+        };
+        Some(stack?.item)
+    }
+
     async fn build(&self, place: Place, side: usize, is_other_hand: bool) -> bool {
         let (shared, player) = (self.shared, &self.player);
         let states = &shared.catalog.states;
-        let item = {
-            let items = player.items();
-            let stack = if is_other_hand {
-                items.in_other_hand()
-            } else {
-                items.held()
-            };
-            stack.map(|stack| stack.item)
-        };
+        let item = self.held_number(is_other_hand);
         let Some(new) = item.and_then(|item| shared.catalog.placed_by(item)) else {
             return false;
         };
@@ -256,16 +260,10 @@ impl Session<'_> {
 
     /// The name of what is in a hand.
     pub(crate) fn held_item(&self, is_other_hand: bool) -> Option<&str> {
-        let items = self.player.items();
-        let stack = if is_other_hand {
-            items.in_other_hand()
-        } else {
-            items.held()
-        };
-        self.shared.catalog.item(stack?.item)
+        self.shared.catalog.item(self.held_number(is_other_hand)?)
     }
 
-    fn reaches(&self, place: Place) -> bool {
+    pub(crate) fn reaches(&self, place: Place) -> bool {
         const EYES: f64 = 1.62;
         let mut eyes = self.player.spot();
         eyes.y += EYES;

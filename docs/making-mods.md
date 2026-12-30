@@ -1075,13 +1075,16 @@ errors of all mods are too, with more about them than the chat tells.
 `kubers server --engine rust` runs the same `.krs` files without Java, and keeps what they
 remember in the same form. It is new, and does not have all of the game yet:
 
-- Mods with creatures or hooks are turned away when the server opens. It says which mod it was,
-  and what that needs. Slots, tanks, energy, screens and fluids are there.
+- Mods with hooks are turned away when the server opens. It says which mod it was, and what that
+  needs. Slots, tanks, energy, screens, fluids and creatures are there.
+- Creatures come from their eggs, from `summon` and from being fed. None come by themselves, so
+  `found` does nothing and nobody is asked about `Spawning`. Those of the game itself are not there,
+  and `summon` gives an error for them. Creatures leave players alone, for these cannot be hurt.
 - Slots and tanks that are only for a group, such as `#c:ores`, take what is in it only if the game itself
   has that group, as with `#minecraft:coals`. Those that begin with `c:` come from NeoForge. The server says
   so when it opens.
 - Everyone builds freely, so health, hunger and experience do nothing.
-- `explode`, `summon` and `command` give errors.
+- `explode` and `command` give errors.
 - `offer_item` and `request_item` reach chests, barrels, dispensers, droppers, hoppers and the blocks of
   mods. Energy and fluids go only to blocks of mods. Hoppers do not move anything by themselves.
 - There are no operators, so nobody can use a command that is only for them.

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use kubers_core::{KrsBlock, KrsCommand, KrsItem, KrsMod, KrsQuestion};
 
 use crate::PrepareError;
+use crate::bodies;
 use crate::changes;
 use crate::data;
 use crate::manifest::Manifest;
@@ -25,19 +26,18 @@ pub fn for_engine(files: &[PathBuf]) -> Result<Vec<KrsMod>, PrepareError> {
             file: file.clone(),
             source,
         };
-        let Package {
-            manifest, program, ..
-        } = Package::read(path).map_err(broken)?;
-        if let Some(what) = beyond_the_engine(&manifest) {
+        let package = Package::read(path).map_err(broken)?;
+        if let Some(what) = beyond_the_engine(&package.manifest) {
             return Err(PrepareError::Beyond { file, what });
         }
-        if let Some((first, _)) = mods.iter().find(|(_, other)| other.id == manifest.id) {
+        let id = &package.manifest.id;
+        if let Some((first, _)) = mods.iter().find(|(_, other)| other.id == *id) {
             return Err(PrepareError::Twice {
                 first: first.clone(),
                 second: file,
             });
         }
-        mods.push((file, read(manifest, program)));
+        mods.push((file, read(package)));
     }
     // The game goes by the names too, not by those of the files.
     mods.sort_by(|(_, one), (_, other)| one.id.cmp(&other.id));
@@ -51,12 +51,7 @@ fn file_name(path: &Path) -> String {
 
 /// Something of a mod that kubers' own engine cannot do yet.
 fn beyond_the_engine(manifest: &Manifest) -> Option<&'static str> {
-    [
-        (!manifest.mobs.is_empty(), "creatures"),
-        (!manifest.hooks.is_empty(), "hooks in the game's own code"),
-    ]
-    .into_iter()
-    .find_map(|(is_there, what)| is_there.then_some(what))
+    (!manifest.hooks.is_empty()).then_some("hooks in the game's own code")
 }
 
 /// What blocks leave when they break, by their whole names.
@@ -73,7 +68,13 @@ fn loot(manifest: &Manifest) -> BTreeMap<String, String> {
     tables.collect()
 }
 
-fn read(manifest: Manifest, program: Vec<u8>) -> KrsMod {
+fn read(package: Package) -> KrsMod {
+    let Package {
+        manifest,
+        program,
+        files,
+        ..
+    } = package;
     let loot = loot(&manifest);
     let blocks = manifest.blocks.iter().map(|(id, block)| KrsBlock {
         id: id.clone(),
@@ -85,13 +86,20 @@ fn read(manifest: Manifest, program: Vec<u8>) -> KrsMod {
     let screens = plain::screens(&manifest);
     let fluids = manifest.fluids.iter();
     let (fluids, buckets): (Vec<_>, Vec<_>) = fluids.map(|(id, fluid)| fluid.plain(id)).unzip();
-    let asks = manifest.asks.into_iter().map(KrsQuestion::from).collect();
-    let items = manifest.items.into_iter().map(|(id, item)| KrsItem {
-        id,
-        stack: item.stack,
+    let mobs = manifest.mobs.iter().map(|(id, mob)| {
+        let animations = bodies::animation_names(&manifest.id, id, &files);
+        mob.plain(&manifest, id, animations)
+    });
+    let (mobs, eggs): (Vec<_>, Vec<_>) = mobs.unzip();
+    let items = manifest.items.iter().map(|(id, item)| KrsItem {
+        id: id.clone(),
+        blow: item.blow(&manifest),
+        stack: item.stacks_to(),
         is_usable: item.usable,
         is_food: item.food.is_some(),
     });
+    let items = items.chain(buckets).chain(eggs).collect();
+    let asks = manifest.asks.into_iter().map(KrsQuestion::from).collect();
     let commands = manifest.commands.into_iter();
     let commands = commands.map(|(id, command)| KrsCommand {
         id,
@@ -101,7 +109,8 @@ fn read(manifest: Manifest, program: Vec<u8>) -> KrsMod {
         blocks,
         screens,
         fluids,
-        items: items.chain(buckets).collect(),
+        mobs,
+        items,
         commands: commands.collect(),
         id: manifest.id,
         name: manifest.name,

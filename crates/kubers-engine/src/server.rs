@@ -2,8 +2,8 @@
 
 use std::io;
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -15,11 +15,13 @@ use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 use crate::bytes::{Place, Put};
 use crate::catalog::Catalog;
 use crate::chunk::{Chunk, State};
+use crate::entities::Entities;
 use crate::frame::{Frames, Incoming, frame, packet};
 use crate::ground::Ground;
 use crate::items::Items;
-use crate::litter::Litter;
+use crate::kept::Kept;
 use crate::machine::unknown_groups;
+use crate::mobs::Mobs;
 use crate::mods::{Mods, Waiting};
 use crate::moment::{Ids, Moment};
 use crate::outbox::{Outbox, deliver};
@@ -52,7 +54,8 @@ pub(crate) struct Shared {
     people: People,
     /// The items that lie around.
     pub(crate) ground: Ground,
-    pub(crate) ids: Ids,
+    pub(crate) mobs: Mobs,
+    pub(crate) ids: Arc<Ids>,
     pub(crate) mods: Mods,
     pub(crate) spawn: Spot,
     /// The number of the kind of world that this is.
@@ -85,16 +88,19 @@ impl Shared {
         }
         let (mods, waiting) = Mods::new(std::mem::take(&mut settings.mods));
         let spawn = world.spawn();
+        let ids = Arc::<Ids>::default();
+        let files = Arc::new(Mutex::new(Entities::new(&settings.world, version)));
+        let note = settings.note;
         let shared = Self {
             world,
             players: Players::default(),
             people: People::new(&settings.world, version),
             ground: Ground::new(
-                Litter::new(&settings.world, version),
+                Kept::new("what lies", Arc::clone(&files), Arc::clone(&ids), note),
                 catalog.item_type,
-                settings.note,
             ),
-            ids: Ids::default(),
+            mobs: Mobs::new(Kept::new("the creatures", files, Arc::clone(&ids), note)),
+            ids,
             spawn: Spot {
                 x: f64::from(spawn.x) + 0.5,
                 y: spawn.y.into(),
@@ -172,8 +178,9 @@ impl Shared {
 
     fn save_world(&self) -> Result<(), StoreError> {
         let world = self.world.save();
-        let ground = self.ground.save(&self.world, &self.catalog, &self.ids);
-        world.and(ground.map_err(StoreError::Save))
+        let ground = self.ground.save(&self.world, &self.catalog);
+        let mobs = self.mobs.save(&self.world, &self.catalog);
+        world.and(ground.and(mobs).map_err(StoreError::Save))
     }
 
     pub(crate) fn moments(&self) -> watch::Receiver<Arc<Moment>> {
@@ -370,11 +377,10 @@ async fn keep_time(shared: Arc<Shared>) {
         ticks.tick().await;
         let last = Arc::clone(&shared.moments.borrow());
         let (catalog, players) = (&shared.catalog, shared.players.look());
-        let items = shared
-            .ground
-            .tick(&shared.world, &players, catalog, &shared.ids);
+        let mut things = shared.ground.tick(&shared.world, &players, catalog);
+        things.extend(shared.tick_mobs(&players));
         let player_type = catalog.player_type;
-        let moment = Moment::after(&last, players, player_type, items, &catalog.numbers);
+        let moment = Moment::after(&last, players, player_type, things, &catalog.numbers);
         shared.moments.send_replace(Arc::new(moment));
         shared.give_energy();
         let now = shared.world.tick();

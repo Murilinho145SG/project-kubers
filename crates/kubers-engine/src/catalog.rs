@@ -8,7 +8,7 @@ use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use kubers_core::KrsMod;
+use kubers_core::{KrsBlow, KrsMod};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
@@ -19,10 +19,12 @@ use crate::chunk::State;
 use crate::fluids::Fluid;
 use crate::holder::STORAGE;
 use crate::loot::Loot;
+use crate::mobs::Kind;
 use crate::numbers::Numbers;
 use crate::stack::Stack;
 use crate::states::States;
 use crate::tags::{Names, Tags};
+use crate::wares::{self, Ware};
 
 /// The registries that players' games are told of, in the order of the game's
 /// own server (`RegistryDataLoader.SYNCHRONIZED_REGISTRIES`).
@@ -61,7 +63,7 @@ const DATA: &str = "data/minecraft/";
 /// The kind of screen that those of mods made for kubers are.
 pub(crate) const SCREEN: &str = "kubers_krs:screen";
 /// What the names of the game's own things begin with.
-const OWN: &str = "minecraft:";
+pub(crate) const OWN: &str = "minecraft:";
 
 /// What the game says of itself cannot be used.
 #[derive(Debug, Error)]
@@ -134,8 +136,8 @@ pub struct Catalog {
     pub(crate) items: Vec<String>,
     /// What each item puts in the world, by the item's number.
     placed: Vec<Option<State>>,
-    /// How many of each item fit in one slot.
-    stacks: Vec<u8>,
+    /// What there is to know of each item, by its number.
+    wares: Vec<Ware>,
     /// The numbers of all else, such as sounds.
     names: Names,
     /// The number of players among all creatures.
@@ -143,6 +145,8 @@ pub struct Catalog {
     pub(crate) item_type: i32,
     /// What blocks leave when they break.
     pub(crate) loot: Loot,
+    /// The creatures of mods.
+    kinds: Vec<Arc<Kind>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -224,22 +228,25 @@ impl Catalog {
         let mut blocks = in_order(&names, "block")?;
         let mut items = in_order(&names, "item")?;
         number_mods(mods, &mut states, &mut blocks, &mut items)?;
-        let stacks = stacks(&sources.reports, &items, mods);
+        let wares = Ware::all(&sources.reports, &items, mods);
         for registry in ["block", "item"] {
             names.remove(registry);
         }
         let numbers_of = |names: &[String]| (names.iter().cloned().zip(0..)).collect();
         names.insert("item".to_owned(), numbers_of(&items));
+        let creatures = names_of_mobs(mods);
         // What `kubers-krs` adds to every game, and the fluids of mods, behind all of
         // the game's own.
         let own = [("menu", SCREEN), ("block_entity_type", STORAGE)];
         let fluids = states.fluids().iter().skip(Fluid::all_of_the_game().len());
         let fluids = fluids.flat_map(|it| [("fluid", &*it.name), ("fluid", &*it.flowing)]);
-        for (registry, name) in own.into_iter().chain(fluids) {
+        let creatures = creatures.iter().map(|name| ("entity_type", &**name));
+        for (registry, name) in own.into_iter().chain(fluids).chain(creatures) {
             let entries = names.entry(registry.to_owned()).or_default();
             let last = entries.values().max().copied();
             entries.insert(name.to_owned(), last.map_or(0, |last| last + 1));
         }
+        let kinds = Kind::all(mods, &names);
         let placed = items.iter().map(|item| states.usual(item)).collect();
         let loot = Loot::read(&mut zip, &files, mods).map_err(CatalogError::file(jar))?;
         let kind = |name: &str| {
@@ -258,11 +265,12 @@ impl Catalog {
             blocks,
             items,
             placed,
-            stacks,
+            wares,
             names,
             player_type,
             item_type,
             loot,
+            kinds,
         })
     }
 
@@ -309,6 +317,21 @@ impl Catalog {
         Some(name)
     }
 
+    /// A creature of a mod, by its full name.
+    pub(crate) fn kind(&self, name: &str) -> Option<&Arc<Kind>> {
+        self.kinds.iter().find(|kind| kind.name == name)
+    }
+
+    /// The creature that an item brings.
+    pub(crate) fn hatches(&self, item: i32) -> Option<&Arc<Kind>> {
+        self.kinds.iter().find(|kind| kind.egg == Some(item))
+    }
+
+    /// What a blow with an item does, or with an empty hand.
+    pub(crate) fn blow(&self, item: Option<i32>) -> KrsBlow {
+        item.map_or(wares::USUAL, |item| self.ware(item)).blow
+    }
+
     pub(crate) fn item(&self, number: i32) -> Option<&str> {
         let item = self.items.get(usize::try_from(number).ok()?)?;
         Some(item)
@@ -316,9 +339,13 @@ impl Catalog {
 
     /// How many of an item fit in one slot.
     pub(crate) fn stack(&self, item: i32) -> i32 {
-        let stack = usize::try_from(item).ok();
-        let stack = stack.and_then(|item| self.stacks.get(item));
-        stack.map_or(FULL, |&stack| stack).into()
+        self.ware(item).stack.into()
+    }
+
+    fn ware(&self, item: i32) -> Ware {
+        let ware = usize::try_from(item).ok();
+        let ware = ware.and_then(|item| self.wares.get(item));
+        ware.copied().unwrap_or(wares::USUAL)
     }
 
     /// What there is of what a game says that there is, in one slot.
@@ -383,35 +410,12 @@ fn number_mods(
     Ok(())
 }
 
-/// As many as fit in one slot of most items.
-const FULL: u8 = 64;
-
-/// How many of each item fit in one slot. Those that the game says nothing of are
-/// like most.
-fn stacks(reports: &Path, items: &[String], mods: &[KrsMod]) -> Vec<u8> {
-    #[derive(Deserialize)]
-    struct About {
-        components: Components,
-    }
-    #[derive(Deserialize)]
-    struct Components {
-        #[serde(rename = "minecraft:max_stack_size")]
-        stack: Option<u8>,
-    }
-    let of_mods: HashMap<_, _> = mods
+fn names_of_mobs(mods: &[KrsMod]) -> Vec<String> {
+    let all = mods
         .iter()
-        .flat_map(|it| it.items.iter().map(move |item| (it, item)))
-        .map(|(it, item)| (format!("{}:{}", it.id, item.id), item.stack))
-        .collect();
-    let folder = reports.join("minecraft/components");
-    let stack = |item: &String| {
-        let own = || {
-            let about: About = report(&folder.join("item"), item.strip_prefix(OWN)?).ok()?;
-            about.components.stack
-        };
-        of_mods.get(item).copied().or_else(own).unwrap_or(FULL)
-    };
-    items.iter().map(stack).collect()
+        .flat_map(|it| it.mobs.iter().map(move |mob| (it, mob)));
+    all.map(|(it, mob)| format!("{}:{}", it.id, mob.id))
+        .collect()
 }
 
 /// The names in one of the game's registries, by their numbers.
@@ -441,7 +445,7 @@ fn plain(name: &str) -> &str {
     name.strip_prefix(OWN).unwrap_or(name)
 }
 
-fn report<T: DeserializeOwned>(folder: &Path, name: &str) -> Result<T, CatalogError> {
+pub(crate) fn report<T: DeserializeOwned>(folder: &Path, name: &str) -> Result<T, CatalogError> {
     let path = folder.join(name).with_extension("json");
     let bytes = fs::read(&path).map_err(CatalogError::file(&path))?;
     serde_json::from_slice(&bytes).map_err(CatalogError::malformed(&path))

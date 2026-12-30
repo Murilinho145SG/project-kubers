@@ -8,7 +8,7 @@ use crate::fluids::{Liquid, WATER};
 use crate::holder::Chest;
 use crate::session::Session;
 use crate::shapes::Shape;
-use crate::show;
+use crate::show::{self, Of};
 use crate::sight::{direction, target};
 use crate::stack::Stack;
 
@@ -62,7 +62,7 @@ impl Session<'_> {
         const HEARD: f64 = 16.0;
         let catalog = &self.shared.catalog;
         if let Some(sound) = catalog.known("sound_event", sound) {
-            let sound = show::sound(place, sound, &catalog.numbers);
+            let sound = show::sound(place, sound, Of::Blocks, &catalog.numbers);
             self.shared.players.tell_near(place, HEARD, &sound);
         }
     }

@@ -101,6 +101,7 @@ pub(crate) fn numbers(catalog: &Catalog) -> Vec<u8> {
         ("minecraft:fluid", known("fluid")),
         ("minecraft:menu", known("menu")),
         ("minecraft:block_entity_type", known("block_entity_type")),
+        ("minecraft:entity_type", known("entity_type")),
     ];
     let mut frames = Vec::new();
     let mut start = payload(NUMBERS_START, catalog);

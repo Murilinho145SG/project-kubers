@@ -3,6 +3,7 @@
 
 mod calls;
 mod event;
+mod mobs;
 mod program;
 mod reach;
 mod stores;
@@ -18,7 +19,7 @@ use kubers_core::{KrsMod, KrsQuestion, KrsScreen};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
-pub(crate) use event::{ByItself, ByPlayer, Event};
+pub(crate) use event::{Being, ByItself, ByPlayer, Event};
 pub(crate) use worker::Waiting;
 
 use crate::bytes::Place;
@@ -176,7 +177,7 @@ impl Mods {
     }
 
     /// Tells a mod what came about by itself, without waiting for it.
-    fn wake(&self, whom: usize, event: Event, chain: u32, note: fn(&str)) {
+    pub(crate) fn wake(&self, whom: usize, event: Event, chain: u32, note: fn(&str)) {
         let it = &self.all[whom];
         if it.tasks.try_send(Task::Wake(event, chain)).is_ok() {
             it.has_too_much.store(false, Ordering::Relaxed);
@@ -188,7 +189,7 @@ impl Mods {
         }
     }
 
-    fn wake_all(&self, event: &Event, note: fn(&str)) {
+    pub(crate) fn wake_all(&self, event: &Event, note: fn(&str)) {
         for whom in 0..self.all.len() {
             self.wake(whom, event.clone(), 0, note);
         }
@@ -236,6 +237,26 @@ impl Mods {
             }
         }
         Some(text)
+    }
+
+    /// How much something is to hurt once all mods had their say. `event` tells
+    /// them how much it would.
+    pub(crate) async fn weigh(&self, mut amount: f32, event: impl Fn(f32) -> Event) -> f32 {
+        for it in self.asked(KrsQuestion::Hurt) {
+            let answer = it.ask(event(amount)).await;
+            if let Some(new) = answer.and_then(|answer| Reader(&answer).decimal().ok()) {
+                amount = new;
+            }
+            if amount <= 0.0 {
+                break;
+            }
+        }
+        amount
+    }
+
+    /// Whether any mod has a say in that.
+    pub(crate) fn are_asked(&self, question: KrsQuestion) -> bool {
+        self.asked(question).next().is_some()
     }
 
     fn asked(&self, question: KrsQuestion) -> impl Iterator<Item = &Mod> {

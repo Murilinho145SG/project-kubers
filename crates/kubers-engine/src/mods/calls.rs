@@ -37,6 +37,7 @@ pub(super) fn find(name: &str) -> Option<Call> {
         .or_else(|| of_world(name))
         .or_else(|| of_stores(name))
         .or_else(|| of_players(name))
+        .or_else(|| of_mobs(name))
         .or_else(|| of_what_is_missing(name))
 }
 
@@ -271,6 +272,53 @@ fn of_players(name: &str) -> Option<Call> {
     })
 }
 
+/// Creatures. Those of the game itself are not there yet.
+fn of_mobs(name: &str) -> Option<Call> {
+    Some(match name {
+        "mobs_near_" => |host, request| {
+            let (place, within) = (request.place()?, request.decimal()?);
+            let near = host.reach()?.mobs_near(place, within, request.text()?);
+            Ok(host.answer(near))
+        },
+        "summon_" => |host, request| {
+            let summoned = host.reach()?.summon(request.place()?, request.text()?);
+            Ok(summoned.map_or_else(|why| -why, |mob| host.answer(mob)))
+        },
+        "mob_place_" => |host, request| {
+            let place = host.reach()?.mob_place(request.id()?);
+            Ok(place.map_or(NONE, |place| host.answer(place)))
+        },
+        "mob_health_" => |host, request| {
+            let health = host.reach()?.mob_health(request.id()?);
+            Ok(health.to_bits().cast_signed())
+        },
+        "heal_mob_" => {
+            |host, request| Ok(host.reach()?.heal_mob(request.id()?, request.decimal()?))
+        }
+        "hurt_mob_" => {
+            |host, request| Ok(host.reach()?.hurt_mob(request.id()?, request.decimal()?))
+        }
+        "mob_effect_" => |host, request| {
+            let (mob, effect) = (request.id()?, request.text()?);
+            let (seconds, strength) = (request.number()?, request.number()?);
+            Ok(host.reach()?.affect_mob(mob, effect, seconds, strength))
+        },
+        "walk_mob_" => |host, request| {
+            let (mob, place) = (request.id()?, request.place()?);
+            Ok(host.reach()?.walk_mob(mob, place, request.decimal()?))
+        },
+        "move_mob_" => |host, request| Ok(host.reach()?.move_mob(request.id()?, request.place()?)),
+        "mob_attack_" => {
+            |host, request| Ok(host.reach()?.attack_with_mob(request.id()?, request.id()?))
+        }
+        "calm_mob_" => |host, request| Ok(host.reach()?.calm_mob(request.id()?)),
+        "name_mob_" => |host, request| Ok(host.reach()?.name_mob(request.id()?, request.text()?)),
+        "play_mob_" => |host, request| Ok(host.reach()?.play_mob(request.id()?, request.text()?)),
+        "remove_mob_" => |host, request| Ok(host.reach()?.remove_mob(request.id()?)),
+        _ => return None,
+    })
+}
+
 /// What the engine does not have yet. Each says so in the way that the game does
 /// when there is nothing to be had, and the owner is told once.
 fn of_what_is_missing(name: &str) -> Option<Call> {
@@ -284,16 +332,6 @@ fn of_what_is_missing(name: &str) -> Option<Call> {
             host.reach()?.lacks("explosions");
             Ok(reach::OUT_OF_REACH)
         },
-        "summon_" => |host, _| {
-            host.reach()?.lacks("creatures");
-            Ok(-reach::OUT_OF_REACH)
-        },
-        // Nobody is there.
-        "mobs_near_" => |host, _| Ok(host.answer(Vec::new())),
-        "mob_health_" => |_, _| Ok(0.0_f32.to_bits().cast_signed()),
-        "mob_place_" => |_, _| Ok(NONE),
-        "heal_mob_" | "hurt_mob_" | "mob_effect_" | "walk_mob_" | "move_mob_" | "mob_attack_"
-        | "calm_mob_" | "name_mob_" | "play_mob_" | "remove_mob_" => |_, _| Ok(reach::OUT_OF_REACH),
         _ => return None,
     })
 }
