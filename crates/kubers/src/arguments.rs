@@ -84,7 +84,7 @@ pub(crate) struct Server {
     #[arg(long)]
     pub(crate) minecraft: Option<String>,
     /// What runs the world of a new server: Minecraft's own server in Java, or
-    /// kubers' own in Rust, which is not finished and takes no mods yet.
+    /// kubers' own in Rust, which is not finished and takes only kubers' own mods.
     #[arg(long, value_enum, requires = "minecraft", default_value = "java")]
     pub(crate) engine: Engine,
     #[command(flatten)]
