@@ -7,8 +7,6 @@ use crate::bytes::Place;
 use crate::catalog::with_origin;
 use crate::chance::Chance;
 use crate::chunk::State;
-use crate::holder::with_slots;
-use crate::menu::{fill, take};
 use crate::players::{Player, Spot};
 use crate::server::Shared;
 use crate::show;
@@ -17,13 +15,13 @@ use crate::states::{FACING, LOOK};
 
 pub(super) const DONE: i32 = 0;
 /// The game has nothing of that name.
-const UNKNOWN_NAME: i32 = 1;
+pub(super) const UNKNOWN_NAME: i32 = 1;
 /// Nobody sees the place, or the player has left.
 pub(super) const OUT_OF_REACH: i32 = 2;
 /// The block is not one of the mod's, or has no such look.
 pub(super) const NOT_YOURS: i32 = 3;
 /// The player does not have that many.
-const NOT_ENOUGH: i32 = 4;
+pub(super) const NOT_ENOUGH: i32 = 4;
 /// It is more than the game gives at once.
 const TOO_MANY: i32 = 5;
 /// As many stacks as the game's own command gives.
@@ -55,7 +53,7 @@ pub(super) fn random() -> i32 {
 }
 
 impl Reach {
-    fn state(&self, place: Place) -> Option<State> {
+    pub(super) fn state(&self, place: Place) -> Option<State> {
         self.shared.world.get_seen(place)
     }
 
@@ -63,11 +61,11 @@ impl Reach {
         self.shared.change(place, self.chain + 1, |_| Some(new));
     }
 
-    fn player(&self, id: u128) -> Option<Arc<Player>> {
+    pub(super) fn player(&self, id: u128) -> Option<Arc<Player>> {
         self.shared.players.find(id)
     }
 
-    fn is_mine(&self, state: State) -> bool {
+    pub(super) fn is_mine(&self, state: State) -> bool {
         self.shared
             .mods
             .owner(self.shared.catalog.states.block(state))
@@ -260,46 +258,6 @@ impl Reach {
         DONE
     }
 
-    /// Puts items into a block that holds some, or takes them out of it. Gives how
-    /// many it was.
-    pub(super) fn move_items(&self, place: Place, name: &str, count: i32, puts: bool) -> i32 {
-        let catalog = &self.shared.catalog;
-        let Some(item) = catalog.known("item", name) else {
-            return -UNKNOWN_NAME;
-        };
-        if self.state(place).is_none() {
-            return -OUT_OF_REACH;
-        }
-        let chests = self.shared.chests_at(place);
-        if chests.is_empty() || chests.iter().any(|chest| chest.is_sealed()) {
-            return 0;
-        }
-        let count = count.max(0);
-        let moved = with_slots(&chests, None, catalog, |slots| {
-            if puts {
-                let mut left = (count > 0).then(|| Stack::plain(item, count));
-                let all = 0..slots.len();
-                fill(slots, &all, &mut left, catalog.stack(item));
-                return count - left.map_or(0, |stack| stack.count);
-            }
-            let mut left = count;
-            for slot in slots {
-                let is_it = |stack: &Stack| stack.is_like(&Stack::plain(item, 1));
-                if slot.as_ref().is_some_and(is_it) {
-                    left -= take(slot, left).map_or(0, |stack| stack.count);
-                }
-            }
-            count - left
-        });
-        let Some((moved, true)) = moved else {
-            return 0;
-        };
-        for chest in &chests {
-            self.shared.world.note_change(chest.place);
-        }
-        moved
-    }
-
     pub(super) fn particles(&self, place: Place, name: &str, count: i32) -> i32 {
         /// These need to be told more, such as a color.
         const OTHERS: [&str; 18] = [
@@ -450,10 +408,7 @@ impl Reach {
     /// `name` is that of an item, or of a group of them after a `#`.
     pub(super) fn wears(&self, player: u128, name: &str) -> bool {
         let catalog = &self.shared.catalog;
-        let is_it = |item: i32| match name.strip_prefix('#') {
-            Some(group) => catalog.tags.has("item", &with_origin(group), item),
-            None => catalog.known("item", name) == Some(item),
-        };
+        let is_it = |item| catalog.is_called("item", item, name);
         self.player(player)
             .is_some_and(|player| player.items().worn().any(is_it))
     }

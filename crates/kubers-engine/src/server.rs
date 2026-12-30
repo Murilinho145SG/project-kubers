@@ -19,6 +19,7 @@ use crate::frame::{Frames, Incoming, frame, packet};
 use crate::ground::Ground;
 use crate::items::Items;
 use crate::litter::Litter;
+use crate::machine::unknown_groups;
 use crate::mods::{Mods, Waiting};
 use crate::moment::{Ids, Moment};
 use crate::outbox::{Outbox, deliver};
@@ -76,6 +77,11 @@ impl Shared {
         let version = catalog.version.files;
         let store = Store::open(&settings.world, Arc::clone(&catalog.states), version)?;
         let world = World::new(Chunk::flat(&layers), store, biome, &catalog, settings.note)?;
+        for (by, group) in unknown_groups(&settings.mods, &catalog) {
+            (settings.note)(&format!(
+                "{by} takes {group} in its blocks, which only NeoForge knows, so what is in that group does not go in"
+            ));
+        }
         let (mods, waiting) = Mods::new(std::mem::take(&mut settings.mods));
         let spawn = world.spawn();
         let shared = Self {
@@ -369,6 +375,7 @@ async fn keep_time(shared: Arc<Shared>) {
         let player_type = catalog.player_type;
         let moment = Moment::after(&last, players, player_type, items, &catalog.numbers);
         shared.moments.send_replace(Arc::new(moment));
+        shared.give_energy();
         shared.mods.tick(shared.world.tick(), &shared);
         // Starting late counts too: then the computer has too much to do.
         let took = Instant::now().saturating_duration_since(due);

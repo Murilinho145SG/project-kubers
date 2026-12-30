@@ -10,7 +10,9 @@ use serde_json::json;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
-use crate::game::{CHEST, CHEST_ITEM, DAMAGE, DYE, ITEM, LARGE, SMALL, STONE_ITEM};
+use crate::game::{
+    BUCKET, CHEST, CHEST_ITEM, DAMAGE, DYE, ITEM, LARGE, SMALL, STONE_ITEM, WATER, WATER_BUCKET,
+};
 
 const PROTOCOL: i32 = 775;
 
@@ -63,7 +65,9 @@ const PACKETS: [Packets; 6] = [
             "commands",
             "container_close",
             "container_set_content",
+            "container_set_data",
             "container_set_slot",
+            "custom_payload",
             "disconnect",
             "entity_event",
             "entity_position_sync",
@@ -106,6 +110,7 @@ const PACKETS: [Packets; 6] = [
             "chat_command",
             "chunk_batch_received",
             "client_information",
+            "container_button_click",
             "container_click",
             "container_close",
             "keep_alive",
@@ -182,6 +187,12 @@ pub(crate) fn sources(folder: &Path, version: &str) -> Sources {
             "minecraft:air": { "protocol_id": 0 },
             "minecraft:stone": { "protocol_id": STONE_ITEM },
             "minecraft:chest": { "protocol_id": CHEST_ITEM },
+            "minecraft:bucket": { "protocol_id": BUCKET },
+            "minecraft:water_bucket": { "protocol_id": WATER_BUCKET },
+        }},
+        "minecraft:fluid": { "entries": {
+            "minecraft:empty": { "protocol_id": 0 },
+            "minecraft:water": { "protocol_id": WATER },
         }},
         "minecraft:data_component_type": { "entries": {
             "minecraft:custom_data": { "protocol_id": 0 },

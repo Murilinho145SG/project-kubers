@@ -48,7 +48,7 @@ finds the root cause and says what to do about it.
    the right mods.
 10. **A server all in Rust** (started: a world where players walk, build and talk, kept in the
    game's own files, and kubers' own mods, on Minecraft 26.1.2). Next come what those mods still
-   miss: machines with screens, and creatures. Mods of Java need the classes of
+   miss: creatures, and fluids of their own. Mods of Java need the classes of
    Minecraft's own server, and stay with it.
 
 Do not build for a later stage before its turn.
@@ -700,6 +700,12 @@ Mojang. The window has to say so.
 - `mods/` runs the programs of `.krs` files: the same calls, events and files as `World.java`, in Rust.
   What is added there is added here, if only with the code for what cannot be had (`calls.rs`, whose
   test reads the names from `kubers-mod`).
+- What a mod's block holds is a `Machine` (`machine.rs`), and lies in the file as `World.java` writes it, so
+  either engine opens what the other left. What a player may put where is asked by `menu.rs`, and what pipes
+  may, by `mods/stores.rs`: change neither without the rules of `KrsMenu` and `Stores.java`.
+- The screens of mods are drawn by the player's game, from the mod's file. It is told only numbers and texts
+  (`screens.rs`), in the order of `KrsMenu`, and knows how to open one by NeoForge's own packet.
+- NeoForge's groups, such as `#c:ores`, are not known here, for they are not in the game's own files.
 - Each mod has a thread of its own, which does one thing after another. A player waits only for the mod
   that they use. What comes about by itself never waits for a mod.
 - That a block is gone is noted while its column is locked, or mods would hear of things in the wrong
@@ -834,7 +840,7 @@ means the file holds more than one concern: split it by responsibility.
 - After changing `kubers-server`, or how a loader starts, run `kubers server` with each kind of
   mods and with all of them, and join it with the same mods.
 - After changing `mods/` in `kubers-engine`, join with a real game and use the block of `examples/counter`
-  before and after opening the server again, and try the starters `lamp`, `homes`, `lucky` and `wand`.
+  before and after opening the server again, and try the starters `lamp`, `homes`, `lucky`, `wand`, `shop` and `machine`.
 - After changing `kubers-engine`, join it with a real game, build and dig there with others about, and
   compare the load of a hundred simulated players with before. Open a world of the game's own
   server too, change it, and open it there again.

@@ -9,8 +9,6 @@ use crate::stack::Stack;
 /// The slots of the player's bag in a screen, and of the nine for the hand.
 const BAG: usize = 27;
 const HANDS: usize = 9;
-/// All that a player has in a screen.
-pub(crate) const CARRIED: usize = BAG + HANDS;
 /// The number of the place outside of all slots.
 const OUTSIDE: i16 = -999;
 
@@ -32,11 +30,26 @@ pub(crate) struct Drag {
     slots: Vec<usize>,
 }
 
+/// Whether something may be put in a slot of a block.
+type MayPlace<'a> = &'a dyn Fn(usize, &Stack) -> bool;
+
+/// What a screen allows.
+#[derive(Clone, Copy)]
+pub(crate) struct Rules<'a> {
+    /// How many of an item fit in one slot.
+    pub(crate) most: &'a dyn Fn(i32) -> i32,
+    /// Only for the blocks of mods. All others take everything.
+    pub(crate) may_place: Option<MayPlace<'a>>,
+}
+
 /// All slots of a screen.
 #[derive(Debug)]
 pub(crate) struct Menu {
-    /// Those of the block, then the player's bag and what the hand can take.
+    /// Those of the block, then the player's bag and what the hand can take, if
+    /// the screen shows them.
     pub(crate) slots: Vec<Option<Stack>>,
+    /// How many are the block's.
+    pub(crate) own: usize,
     /// What hangs on the mouse.
     pub(crate) carried: Option<Stack>,
     pub(crate) other_hand: Option<Stack>,
@@ -87,17 +100,17 @@ pub(crate) fn fill(
 }
 
 impl Menu {
-    fn own(&self) -> usize {
-        self.slots.len() - CARRIED
+    fn takes(&self, slot: usize, stack: &Stack, rules: Rules<'_>) -> bool {
+        let may_place = rules.may_place.filter(|_| slot < self.own);
+        may_place.is_none_or(|may_place| may_place(slot, stack))
     }
 
-    /// Does what a click does, and gives what is thrown away by it. `most` tells
-    /// how many of an item fit in one slot.
+    /// Does what a click does, and gives what is thrown away by it.
     pub(crate) fn click(
         &mut self,
         click: Click,
         drag: &mut Drag,
-        most: impl Fn(i32) -> i32,
+        rules: Rules<'_>,
     ) -> Option<Stack> {
         const PICKS: i32 = 0;
         const MOVES: i32 = 1;
@@ -108,7 +121,7 @@ impl Menu {
         const GATHERS: i32 = 6;
         let Click { slot, button, kind } = click;
         if kind == DRAGS {
-            self.drag(slot, button, drag, most);
+            self.drag(slot, button, drag, rules);
             return None;
         }
         if drag.way.is_some() {
@@ -124,24 +137,26 @@ impl Menu {
         let slot = usize::try_from(slot).ok();
         let slot = slot.filter(|slot| *slot < self.slots.len())?;
         match kind {
-            PICKS => self.pick(slot, is_left, most),
-            MOVES => self.hand_over(slot, most),
-            SWAPS => self.swap(slot, button),
+            PICKS => self.pick(slot, is_left, rules),
+            MOVES => self.hand_over(slot, rules),
+            SWAPS => self.swap(slot, button, rules),
             CLONES if self.carried.is_none() => {
                 let there = self.slots[slot].as_ref();
-                self.carried = there.map(|stack| stack.of(most(stack.item)));
+                self.carried = there.map(|stack| stack.of((rules.most)(stack.item)));
             }
             THROWS if self.carried.is_none() => {
                 let count = if is_left { 1 } else { i32::MAX };
                 return take(&mut self.slots[slot], count);
             }
-            GATHERS => self.gather(slot, is_left, most),
+            GATHERS => self.gather(slot, is_left, rules),
             _ => {}
         }
         None
     }
 
-    fn pick(&mut self, slot: usize, is_left: bool, most: impl Fn(i32) -> i32) {
+    fn pick(&mut self, slot: usize, is_left: bool, rules: Rules<'_>) {
+        let held = self.carried.as_ref();
+        let takes = held.is_none_or(|held| self.takes(slot, held, rules));
         let (there, carried) = (&mut self.slots[slot], &mut self.carried);
         match (&*there, &*carried) {
             (Some(stack), None) => {
@@ -149,9 +164,18 @@ impl Menu {
                 let count = if is_left { stack.count } else { half };
                 *carried = take(there, count);
             }
+            (Some(stack), Some(held)) if !takes => {
+                // Out of such a slot come all of them or none.
+                let count = held.count + stack.count;
+                if stack.is_like(held) && count <= (rules.most)(held.item) {
+                    *carried = Some(held.of(count));
+                    *there = None;
+                }
+            }
+            (None, Some(_)) if !takes => {}
             (Some(stack), Some(held)) if !stack.is_like(held) => std::mem::swap(there, carried),
             (_, Some(held)) => {
-                let most = most(held.item);
+                let most = (rules.most)(held.item);
                 put(carried, there, if is_left { most } else { 1 }, most);
             }
             (None, None) => {}
@@ -159,39 +183,60 @@ impl Menu {
     }
 
     /// Moves what is in a slot from the block to the player, or the other way.
-    fn hand_over(&mut self, slot: usize, most: impl Fn(i32) -> i32) {
-        let own = self.own();
+    fn hand_over(&mut self, slot: usize, rules: Rules<'_>) {
+        let own = self.own;
         let mut moved = self.slots[slot].take();
-        let most = moved.as_ref().map_or(0, |stack| most(stack.item));
+        let most = moved.as_ref().map_or(0, |stack| (rules.most)(stack.item));
         if slot < own {
             // The hand comes first, from its end.
             let theirs = (own..self.slots.len()).rev();
             fill(&mut self.slots, &theirs, &mut moved, most);
-        } else {
+        } else if rules.may_place.is_none() {
             fill(&mut self.slots, &(0..own), &mut moved, most);
+        } else {
+            // Into the first one that takes them, whatever is in the others.
+            for to in 0..own {
+                let is_fine = |stack: &Stack| self.takes(to, stack, rules);
+                if moved.as_ref().is_some_and(is_fine) {
+                    put(&mut moved, &mut self.slots[to], i32::MAX, most);
+                }
+            }
         }
         self.slots[slot] = moved;
     }
 
     /// Changes places with one of the nine, or with the other hand.
-    fn swap(&mut self, slot: usize, key: u8) {
+    fn swap(&mut self, slot: usize, key: u8, rules: Rules<'_>) {
         const OTHER_HAND: u8 = 40;
         let key_slot = usize::from(key);
-        if key == OTHER_HAND {
+        let hand = self.own + BAG + key_slot;
+        let is_other = key == OTHER_HAND;
+        // Without the player's own slots there is nothing to change places with.
+        if !is_other && (key_slot >= HANDS || hand >= self.slots.len()) {
+            return;
+        }
+        let held = if is_other {
+            self.other_hand.as_ref()
+        } else {
+            self.slots[hand].as_ref()
+        };
+        if held.is_some_and(|held| !self.takes(slot, held, rules)) {
+            return;
+        }
+        if is_other {
             std::mem::swap(&mut self.slots[slot], &mut self.other_hand);
-        } else if key_slot < HANDS {
-            let hand = self.own() + BAG + key_slot;
+        } else {
             self.slots.swap(slot, hand);
         }
     }
 
     /// Takes all of what hangs on the mouse to it, as far as it fits.
-    fn gather(&mut self, slot: usize, is_left: bool, most: impl Fn(i32) -> i32) {
+    fn gather(&mut self, slot: usize, is_left: bool, rules: Rules<'_>) {
         let Some(mut held) = self.carried.take() else {
             return;
         };
         if self.slots[slot].is_none() {
-            let most = most(held.item);
+            let most = (rules.most)(held.item);
             let mut order: Vec<_> = (0..self.slots.len()).collect();
             if !is_left {
                 order.reverse();
@@ -199,9 +244,13 @@ impl Menu {
             // Full ones only when there are no others.
             for takes_full in [false, true] {
                 for &at in &order {
+                    let takes = self.takes(at, &held, rules);
                     let there = &mut self.slots[at];
-                    let is_fine =
-                        |stack: &Stack| stack.is_like(&held) && (takes_full || stack.count < most);
+                    let is_fine = |stack: &Stack| {
+                        stack.is_like(&held)
+                            && (takes_full || stack.count < most)
+                            && (takes || stack.count <= most - held.count)
+                    };
                     if there.as_ref().is_some_and(is_fine)
                         && let Some(taken) = take(there, most - held.count)
                     {
@@ -213,7 +262,7 @@ impl Menu {
         self.carried = Some(held);
     }
 
-    fn drag(&mut self, slot: i16, button: u8, drag: &mut Drag, most: impl Fn(i32) -> i32) {
+    fn drag(&mut self, slot: i16, button: u8, drag: &mut Drag, rules: Rules<'_>) {
         const EVENLY: u8 = 0;
         const FULL: u8 = 2;
         let (step, way) = (button & 3, button >> 2 & 3);
@@ -229,7 +278,8 @@ impl Menu {
                     return;
                 };
                 let there = self.slots[slot].as_ref();
-                let fits = there.is_none_or(|there| there.is_like(&held));
+                let fits = there.is_none_or(|there| there.is_like(&held))
+                    && self.takes(slot, &held, rules);
                 let has_enough = way == FULL
                     || usize::try_from(held.count).is_ok_and(|held| held > drag.slots.len());
                 if fits && has_enough && !drag.slots.contains(&slot) {
@@ -241,11 +291,11 @@ impl Menu {
                 if let [slot] = slots[..] {
                     // That was a click after all, with the button of that way.
                     if way <= 1 {
-                        self.pick(slot, way == EVENLY, most);
+                        self.pick(slot, way == EVENLY, rules);
                     }
                     return;
                 }
-                let most = most(held.item);
+                let most = (rules.most)(held.item);
                 let many = i32::try_from(slots.len()).unwrap_or(i32::MAX);
                 let each = match way {
                     EVENLY => held.count / many.max(1),
@@ -276,134 +326,4 @@ pub(crate) fn carried_slots() -> impl Iterator<Item = usize> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const LEFT: u8 = 0;
-    const RIGHT: u8 = 1;
-
-    /// A chest with 27 slots and a player with nothing.
-    fn menu(filled: &[(usize, i32, i32)]) -> Menu {
-        let mut slots = vec![None; BAG + CARRIED];
-        for &(slot, item, count) in filled {
-            slots[slot] = Some(Stack::plain(item, count));
-        }
-        Menu {
-            slots,
-            carried: None,
-            other_hand: None,
-        }
-    }
-
-    fn click(menu: &mut Menu, slot: i16, button: u8, kind: i32) -> Option<Stack> {
-        let click = Click { slot, button, kind };
-        menu.click(click, &mut Drag::default(), |_| 64)
-    }
-
-    fn there(menu: &Menu) -> Vec<(usize, i32, i32)> {
-        let slots = menu.slots.iter().enumerate();
-        let there = slots.filter_map(|(at, it)| it.as_ref().map(|it| (at, it.item, it.count)));
-        there.collect()
-    }
-
-    #[test]
-    fn stacks_are_picked_up_and_put_down() {
-        let mut menu = menu(&[(0, 7, 9), (1, 8, 1)]);
-        click(&mut menu, 0, RIGHT, 0);
-        assert_eq!(menu.carried, Some(Stack::plain(7, 5)));
-        click(&mut menu, 2, RIGHT, 0);
-        click(&mut menu, 0, LEFT, 0);
-        assert_eq!(there(&menu), [(0, 7, 8), (1, 8, 1), (2, 7, 1)]);
-        assert_eq!(menu.carried, None);
-        click(&mut menu, 0, LEFT, 0);
-        click(&mut menu, 1, LEFT, 0);
-        assert_eq!(there(&menu), [(1, 7, 8), (2, 7, 1)]);
-        assert_eq!(click(&mut menu, OUTSIDE, LEFT, 0), Some(Stack::plain(8, 1)));
-        assert_eq!(click(&mut menu, 1, LEFT, 4), Some(Stack::plain(7, 1)));
-        assert_eq!(menu.carried, None);
-    }
-
-    #[test]
-    fn stacks_go_over_to_the_other_side() {
-        let mut menu = menu(&[(3, 7, 60), (30, 7, 10), (40, 8, 1)]);
-        // To those of its kind first, and the rest to the end of the hand.
-        click(&mut menu, 3, LEFT, 1);
-        assert_eq!(there(&menu), [(30, 7, 64), (40, 8, 1), (62, 7, 6)]);
-        click(&mut menu, 30, LEFT, 1);
-        click(&mut menu, 62, LEFT, 1);
-        assert_eq!(there(&menu), [(0, 7, 64), (1, 7, 6), (40, 8, 1)]);
-        // Nowhere to go: it stays.
-        for slot in &mut menu.slots[..BAG] {
-            *slot = Some(Stack::plain(9, 64));
-        }
-        click(&mut menu, 40, LEFT, 1);
-        assert_eq!(menu.slots[40], Some(Stack::plain(8, 1)));
-    }
-
-    #[test]
-    fn keys_change_places() {
-        let mut menu = menu(&[(3, 7, 60), (54, 8, 1)]);
-        click(&mut menu, 3, 0, 2);
-        assert_eq!(there(&menu), [(3, 8, 1), (54, 7, 60)]);
-        click(&mut menu, 3, 40, 2);
-        assert_eq!(menu.other_hand, Some(Stack::plain(8, 1)));
-        click(&mut menu, 3, 200, 2);
-        assert_eq!(there(&menu), [(54, 7, 60)]);
-    }
-
-    #[test]
-    fn a_double_click_gathers_them() {
-        let mut menu = menu(&[(0, 7, 64), (1, 7, 10), (2, 8, 5), (35, 7, 20)]);
-        menu.carried = Some(Stack::plain(7, 1));
-        click(&mut menu, 5, LEFT, 6);
-        assert_eq!(menu.carried, Some(Stack::plain(7, 64)));
-        assert_eq!(there(&menu), [(0, 7, 31), (2, 8, 5)]);
-    }
-
-    #[test]
-    fn dragging_spreads_them() {
-        let mut menu = menu(&[(1, 7, 1), (2, 8, 1)]);
-        menu.carried = Some(Stack::plain(7, 11));
-        let mut drag = Drag::default();
-        let mut go = |slot, button| {
-            let kind = 5;
-            menu.click(Click { slot, button, kind }, &mut drag, |_| 64);
-        };
-        go(OUTSIDE, 0);
-        for slot in [0, 1, 2, 3, 3, 900] {
-            go(slot, 1);
-        }
-        go(OUTSIDE, 2);
-        // Another kind of item is passed over.
-        assert_eq!(there(&menu), [(0, 7, 3), (1, 7, 4), (2, 8, 1), (3, 7, 3)]);
-        assert_eq!(menu.carried, Some(Stack::plain(7, 2)));
-    }
-
-    #[test]
-    fn nothing_comes_from_nowhere_whatever_a_game_says() {
-        let mut menu = menu(&[(0, 7, 64), (5, 7, 3), (9, 8, 40), (60, 7, 33)]);
-        let count = |menu: &Menu| {
-            let slots = menu.slots.iter().chain([&menu.carried, &menu.other_hand]);
-            slots.flatten().map(|it| it.count).sum::<i32>()
-        };
-        let mut chance = crate::chance::Chance::new();
-        let mut any = |many: u64| i16::try_from(chance.number() % many).unwrap();
-        let mut drag = Drag::default();
-        let mut wanted = count(&menu);
-        for _ in 0..20_000 {
-            // Making more is for those who build freely, and left out here.
-            let kind = [0, 1, 2, 4, 5, 6, 7][usize::try_from(any(7)).unwrap()];
-            let button = u8::try_from(any(if kind == 5 { 8 } else { 42 })).unwrap();
-            let slot = if any(9) == 0 { OUTSIDE } else { any(70) - 2 };
-            let thrown = menu.click(Click { slot, button, kind }, &mut drag, |_| 64);
-            wanted -= thrown.map_or(0, |it| it.count);
-            assert_eq!(count(&menu), wanted, "{kind} {button} {slot}");
-            assert!(
-                menu.slots
-                    .iter()
-                    .flatten()
-                    .all(|it| (1..=64).contains(&it.count))
-            );
-        }
-    }
-}
+mod tests;

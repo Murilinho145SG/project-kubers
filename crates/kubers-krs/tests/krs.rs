@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::slice;
 
+use kubers_core::KrsUse;
 use kubers_krs::{CreateError, KrsMods, PrepareError, Sdk, Starter, Workshop, build, create, find};
 use serde_json::{Value as Json, json};
 use zip::write::SimpleFileOptions;
@@ -216,6 +217,61 @@ fn what_needs_no_program_comes_from_the_manifest() {
     assert_eq!(about["commands"], json!([{"id": "bake", "op": true}]));
     let texts = json("assets/ovens/lang/pt_br.json");
     assert_eq!(texts["item.ovens.pie.tooltip"], "Ainda quente");
+}
+
+#[test]
+fn the_engine_is_told_what_blocks_hold_and_show() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("mills.krs");
+    let manifest = r##"
+        id = "mills"
+        name = "Mills"
+        version = "1"
+        [items.flour]
+        name = "Flour"
+        [blocks.stone]
+        name = "Stone"
+        [blocks.mill]
+        name = "Mill"
+        energy = { holds = 500, gives = 5 }
+        slots.a = { kind = "input", size = [2, 1], takes = ["flour", "#minecraft:coals"] }
+        slots.b = { at = [8, 40], kind = "output" }
+        tanks.c = { at = [100, 8], holds = 4000, takes = ["minecraft:water"] }
+        screen.bars.done = { at = [60, 20] }
+        screen.buttons.go = { at = [60, 50], name = "Go" }
+        [screens.note]
+        title = "Note"
+        texts.line = { at = [8, 20] }
+    "##;
+    let picture = |name: &str| format!("assets/mills/textures/{name}.png");
+    let pictures = ["block/stone", "block/mill", "item/flour"].map(picture);
+    let manifest = json(manifest);
+    let mut files = vec![("mod.json", &*manifest), ("mod.wasm", "\0asm")];
+    files.extend(pictures.iter().map(|name| (name.as_str(), "picture")));
+    krs(&file, &files);
+
+    let mods = kubers_krs::for_engine(&[file]).unwrap();
+    let [mill, stone] = &mods[0].blocks[..] else {
+        panic!("{:?}", mods[0].blocks);
+    };
+    assert_eq!(stone.storage, None);
+    let storage = mill.storage.as_ref().unwrap();
+    let slots = storage.slots.iter();
+    let slots: Vec<_> = slots.map(|it| (&*it.id, it.count, it.usage)).collect();
+    assert_eq!(slots, [("a", 2, KrsUse::Input), ("b", 1, KrsUse::Output)]);
+    let takes = storage.slots[0].takes.as_ref().unwrap();
+    assert_eq!(*takes, ["mills:flour", "#minecraft:coals"]);
+    assert_eq!(storage.tanks[0].holds, 4000);
+    let energy = storage.energy.unwrap();
+    assert_eq!((energy.holds, energy.takes, energy.gives), (500, 500, 5));
+    let screen = storage.screen.as_ref().unwrap();
+    assert!(screen.shows_inventory);
+    assert_eq!((&*screen.bars[0], &*screen.buttons[0]), ("done", "go"));
+    let [note] = &mods[0].screens[..] else {
+        panic!("{:?}", mods[0].screens);
+    };
+    assert_eq!((&*note.id, &*note.texts[0]), ("note", "line"));
+    assert!(!note.shows_inventory);
 }
 
 #[test]

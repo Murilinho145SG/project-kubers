@@ -2,11 +2,12 @@
 
 use std::collections::BTreeMap;
 
+use kubers_core::KrsTank;
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
 use crate::manifest::{Manifest, Name, check_languages, is_id, whole_name};
-use crate::screen::{Area, Color, SlotKind};
+use crate::screen::{Area, Color, SlotKind, plain};
 
 /// What a fluid goes in, in a block.
 #[derive(Debug, Clone, Deserialize)]
@@ -81,14 +82,26 @@ impl Tank {
         }
     }
 
+    /// The whole names of what goes in, or nothing if all does.
+    fn takes(&self, manifest: &Manifest) -> Option<Vec<String>> {
+        let names = self.takes.as_ref()?.iter();
+        let names = names.filter_map(|name| manifest.fluid_name(name).ok());
+        Some(names.collect())
+    }
+
+    /// For kubers' own engine.
+    pub(crate) fn plain(&self, manifest: &Manifest, id: &str) -> KrsTank {
+        KrsTank {
+            id: id.to_owned(),
+            holds: plain::number(self.holds),
+            usage: self.kind.into(),
+            takes: self.takes(manifest),
+        }
+    }
+
     /// For kubers' part in the game.
     pub(crate) fn json(&self, manifest: &Manifest, id: &str) -> Json {
-        let takes = self.takes.as_ref().map(|takes| {
-            let names = takes
-                .iter()
-                .filter_map(|name| manifest.fluid_name(name).ok());
-            names.collect::<Vec<_>>()
-        });
+        let takes = self.takes(manifest);
         json!({"id": id, "holds": self.holds, "kind": self.kind.name(), "takes": takes})
     }
 }

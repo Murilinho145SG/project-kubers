@@ -8,8 +8,9 @@ use kubers_core::{KrsBlock, KrsCommand, KrsItem, KrsMod, KrsQuestion};
 use crate::PrepareError;
 use crate::changes;
 use crate::data;
-use crate::manifest::{Block, Manifest};
+use crate::manifest::Manifest;
 use crate::package::Package;
+use crate::screen::plain;
 
 /// Reads mods for kubers' own engine.
 ///
@@ -50,17 +51,7 @@ fn file_name(path: &Path) -> String {
 
 /// Something of a mod that kubers' own engine cannot do yet.
 fn beyond_the_engine(manifest: &Manifest) -> Option<&'static str> {
-    let holds = |block: &Block| {
-        !block.slots.is_empty()
-            || !block.tanks.is_empty()
-            || block.energy.is_some()
-            || block.screen.is_some()
-    };
     [
-        (
-            manifest.blocks.values().any(holds) || !manifest.screens.is_empty(),
-            "blocks that hold something, or screens",
-        ),
         (!manifest.mobs.is_empty(), "creatures"),
         (!manifest.fluids.is_empty(), "fluids"),
         (!manifest.hooks.is_empty(), "hooks in the game's own code"),
@@ -85,12 +76,15 @@ fn loot(manifest: &Manifest) -> BTreeMap<String, String> {
 
 fn read(manifest: Manifest, program: Vec<u8>) -> KrsMod {
     let loot = loot(&manifest);
-    let asks = manifest.asks.into_iter().map(KrsQuestion::from).collect();
-    let blocks = manifest.blocks.into_iter().map(|(id, block)| KrsBlock {
-        id,
+    let blocks = manifest.blocks.iter().map(|(id, block)| KrsBlock {
+        id: id.clone(),
         has_front: block.front,
-        looks: block.looks.into_keys().collect(),
+        looks: block.looks.keys().cloned().collect(),
+        storage: plain::storage(&manifest, id, block),
     });
+    let blocks = blocks.collect();
+    let screens = plain::screens(&manifest);
+    let asks = manifest.asks.into_iter().map(KrsQuestion::from).collect();
     let items = manifest.items.into_iter().map(|(id, item)| KrsItem {
         id,
         stack: item.stack,
@@ -103,7 +97,8 @@ fn read(manifest: Manifest, program: Vec<u8>) -> KrsMod {
         is_for_operators: command.op,
     });
     KrsMod {
-        blocks: blocks.collect(),
+        blocks,
+        screens,
         items: items.collect(),
         commands: commands.collect(),
         id: manifest.id,

@@ -402,6 +402,7 @@ mod tests {
             id: "box".to_owned(),
             has_front: false,
             looks: Vec::new(),
+            storage: None,
         };
         states.add("try", &of_a_mod).unwrap();
         let store = Store::open(folder.path(), Arc::new(states), 7).unwrap();

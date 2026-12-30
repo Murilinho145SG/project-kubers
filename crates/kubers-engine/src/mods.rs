@@ -5,6 +5,7 @@ mod calls;
 mod event;
 mod program;
 mod reach;
+mod stores;
 mod wire;
 mod worker;
 
@@ -13,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc::sync_channel};
 use std::time::Duration;
 
-use kubers_core::{KrsMod, KrsQuestion};
+use kubers_core::{KrsMod, KrsQuestion, KrsScreen};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
@@ -44,10 +45,15 @@ pub(crate) struct Mods {
     pub(crate) commands: Vec<Command>,
     /// Where something changed in this tick.
     changed: Mutex<HashSet<Place>>,
+    /// Which blocks of mods had something put in or taken out in this tick.
+    filled: Mutex<HashSet<Place>>,
+    /// The screens that belong to no block, by their full names.
+    screens: HashMap<String, KrsScreen>,
 }
 
 #[derive(Debug)]
 struct Mod {
+    id: String,
     name: String,
     asks: Vec<KrsQuestion>,
     tasks: mpsc::Sender<Task>,
@@ -90,6 +96,10 @@ impl Mods {
                 };
                 all.items.insert(format!("{}:{}", it.id, item.id), does);
             }
+            for screen in it.screens {
+                all.screens
+                    .insert(format!("{}:{}", it.id, screen.id), screen);
+            }
             for command in it.commands {
                 let is_taken = all.commands.iter().any(|other| other.name == command.id);
                 all.commands.push(Command {
@@ -106,6 +116,7 @@ impl Mods {
             let (sender, tasks) = mpsc::channel(MOST);
             all.by_id.insert(it.id.clone(), me);
             all.all.push(Mod {
+                id: it.id.clone(),
                 name: it.name.clone(),
                 asks: it.asks,
                 tasks: sender,
@@ -135,6 +146,15 @@ impl Mods {
 
     pub(crate) fn item(&self, name: &str) -> Option<Use> {
         self.items.get(name).copied()
+    }
+
+    fn id(&self, whom: usize) -> &str {
+        &self.all[whom].id
+    }
+
+    /// One of the screens that belong to no block.
+    fn screen(&self, name: &str) -> Option<&KrsScreen> {
+        self.screens.get(name)
     }
 
     /// Tells a mod what a player did, and gives whether that did anything.
@@ -239,6 +259,11 @@ impl Mods {
         lock(&self.changed).insert(place);
     }
 
+    /// Takes in that there is something else in a block of a mod.
+    pub(crate) fn filled(&self, place: Place) {
+        lock(&self.filled).insert(place);
+    }
+
     /// Tells mods of what came about during a tick.
     pub(crate) fn tick(&self, now: u64, shared: &Shared) {
         if self.is_empty() {
@@ -257,13 +282,18 @@ impl Mods {
         let changed = std::mem::take(&mut *lock(&self.changed));
         // Each only once, whatever happened around it.
         let beside: HashSet<_> = changed.iter().flat_map(|place| place.beside()).collect();
-        for place in beside {
-            if let Some(state) = shared.world.get_seen(place)
-                && let block = states.block(state)
-                && let Some(whom) = self.owner(block)
-            {
-                let event = Event::block(ByItself::Updated, block, place);
-                self.wake(whom, event, 0, note);
+        let filled = std::mem::take(&mut *lock(&self.filled));
+        for (what, places) in [
+            (ByItself::Updated, beside),
+            (ByItself::ContentsChanged, filled),
+        ] {
+            for place in places {
+                if let Some(state) = shared.world.get_seen(place)
+                    && let block = states.block(state)
+                    && let Some(whom) = self.owner(block)
+                {
+                    self.wake(whom, Event::block(what, block, place), 0, note);
+                }
             }
         }
         if now.is_multiple_of(SECOND) {

@@ -8,6 +8,7 @@ use crate::frame::{Frames, frame, packet};
 use crate::items::Items;
 use crate::numbers::Numbers;
 use crate::outbox::Outbox;
+use crate::screens::Wanted;
 use crate::show;
 use crate::world::ColumnAt;
 
@@ -70,6 +71,8 @@ pub(crate) struct Player {
     pub(crate) outbox: Outbox,
     now: Mutex<Now>,
     items: Mutex<Items>,
+    /// The screen that a mod wants them to see.
+    wanted: Mutex<Option<Wanted>>,
     /// Whether the world is to remember them, which it is not when what it has of
     /// them cannot be read.
     pub(crate) is_kept: bool,
@@ -161,6 +164,15 @@ impl Player {
         done
     }
 
+    /// Has the player see a screen, as soon as their task gets to it.
+    pub(crate) fn want(&self, screen: Wanted) {
+        *lock(&self.wanted) = Some(screen);
+    }
+
+    pub(crate) fn take_wanted(&self) -> Option<Wanted> {
+        lock(&self.wanted).take()
+    }
+
     pub(crate) fn swing(&self, hand: u8) {
         lock(&self.now).swung = Some(hand);
     }
@@ -203,6 +215,7 @@ impl Players {
                 swung: None,
             }),
             items: Mutex::new(items),
+            wanted: Mutex::default(),
             is_kept,
         });
         let mut all = lock(&self.all);

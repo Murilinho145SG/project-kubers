@@ -9,6 +9,7 @@ use crate::data::ingredient;
 use crate::fluids::Tank;
 use crate::manifest::{Manifest, Name, check_languages, is_id};
 
+pub(crate) mod plain;
 mod written;
 
 pub(crate) use written::storage;

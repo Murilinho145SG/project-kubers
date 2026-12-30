@@ -7,8 +7,10 @@ mod chests;
 mod game;
 mod ground;
 mod kept;
+mod machines;
 mod mods;
 mod reports;
+mod works;
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::Path;

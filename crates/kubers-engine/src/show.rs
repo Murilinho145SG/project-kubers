@@ -156,6 +156,42 @@ pub(crate) fn screen(
     frame(&packet)
 }
 
+/// Something that only games with `NeoForge` know, by its name.
+pub(crate) fn payload(name: &str, about: &[u8], numbers: &Numbers) -> Frames {
+    let mut packet = packet(numbers.play_to.custom_payload);
+    packet.string(name);
+    packet.raw(about);
+    frame(&packet)
+}
+
+/// Opens a screen of a mod. `opening` is what its own part in the game wants to
+/// know first.
+pub(crate) fn screen_of_mod(
+    [window, kind]: [i32; 2],
+    title: &str,
+    opening: &[u8],
+    numbers: &Numbers,
+) -> Frames {
+    let mut about = Vec::new();
+    about.var(window);
+    about.var(kind);
+    about.own_words(title, &[], None);
+    about.count(opening.len());
+    about.raw(opening);
+    payload("neoforge:advanced_open_screen", &about, numbers)
+}
+
+/// One of the numbers that a screen shows, which has 16 bits.
+pub(crate) fn number([window, index, number]: [i32; 3], numbers: &Numbers) -> Frames {
+    let mut packet = packet(numbers.play_to.container_set_data);
+    packet.var(window);
+    for part in [index, number] {
+        let [.., high, low] = part.to_be_bytes();
+        packet.raw(&[high, low]);
+    }
+    frame(&packet)
+}
+
 /// All that is in a screen, and what hangs on the mouse.
 pub(crate) fn content(
     [window, state]: [i32; 2],

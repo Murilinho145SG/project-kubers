@@ -2,13 +2,15 @@
 //! so files have their names.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use kubers_core::KrsBlock;
 use serde::Deserialize;
 
 use crate::chunk::State;
-use crate::holder::{Holder, drawn_as, holder_of};
+use crate::holder::{Holder, STORAGE, drawn_as, holder_of};
 use crate::light::light_of;
+use crate::machine::Machine;
 use crate::shapes::{Shape, shape_of};
 
 /// Tells where the front of a block is.
@@ -64,7 +66,7 @@ pub(crate) struct States {
     /// For each form, what of its place it fills.
     shapes: Vec<Option<Shape>>,
     /// For each form, what it holds.
-    holders: Vec<Option<&'static Holder>>,
+    holders: Vec<Option<Arc<Holder>>>,
     /// For each form, what the game draws it by, if not like most blocks.
     drawn: Vec<Option<&'static str>>,
     /// For each form, what it does to light from above.
@@ -99,6 +101,13 @@ impl States {
             looks.push(PLAIN);
             looks.extend(block.looks.iter().map(String::as_str));
         }
+        let holder = block.storage.as_ref().map(|about| {
+            Arc::new(Holder::machine(Machine {
+                by: id.to_owned(),
+                id: block.id.clone(),
+                about: about.clone(),
+            }))
+        });
         for front in fronts {
             for number in 0..looks.len().max(1) {
                 let mut named = Named {
@@ -116,6 +125,11 @@ impl States {
                 let is_usual = number == 0 && *front == fronts[0];
                 let state = State::try_from(self.names.len()).ok()?;
                 self.put(state, named, is_usual, PLAIN_KIND);
+                if let Some(holder) = &holder {
+                    let at = usize::from(state);
+                    self.holders[at] = Some(Arc::clone(holder));
+                    self.drawn[at] = Some(STORAGE);
+                }
             }
         }
         Some(())
@@ -132,7 +146,7 @@ impl States {
             self.lights.resize(at + 1, None);
         }
         self.shapes[at] = shape_of(kind, &named.properties);
-        self.holders[at] = holder_of(kind);
+        self.holders[at] = holder_of(kind).map(Arc::new);
         self.drawn[at] = drawn_as(kind);
         self.lights[at] = light_of(kind, &named.properties);
         let water = named.properties.get("waterlogged");
@@ -153,9 +167,9 @@ impl States {
         *self.shapes.get(usize::from(state))?
     }
 
-    /// What a block holds, if it holds items.
-    pub(crate) fn holder(&self, state: State) -> Option<&'static Holder> {
-        *self.holders.get(usize::from(state))?
+    /// What a block holds, if it holds items or is a machine.
+    pub(crate) fn holder(&self, state: State) -> Option<&Arc<Holder>> {
+        self.holders.get(usize::from(state))?.as_ref()
     }
 
     /// For each form, what the game draws it by, if not like most blocks.
@@ -227,6 +241,7 @@ mod tests {
             id: id.to_owned(),
             has_front,
             looks: looks.iter().map(|&look| look.to_owned()).collect(),
+            storage: None,
         };
         states.add("a", &block("cube", false, &[])).unwrap();
         states.add("a", &block("oven", true, &["lit"])).unwrap();

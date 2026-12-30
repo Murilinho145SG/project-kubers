@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use crate::bytes::Place;
+use crate::catalog::with_origin;
 use crate::chunk::Chunk;
 use crate::nbt::{Compound, Tag};
 use crate::states::States;
@@ -72,7 +73,7 @@ pub(crate) fn write(
         };
         if !known.contains(&place) {
             let mut held = Compound::default();
-            held.set("id", Tag::name(&format!("minecraft:{name}")));
+            held.set("id", Tag::name(&with_origin(name)));
             for (name, value) in [("x", place.x), ("y", place.y), ("z", place.z)] {
                 held.set(name, Tag::int(value));
             }

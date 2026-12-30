@@ -16,6 +16,7 @@ use zip::ZipArchive;
 use zip::result::ZipError;
 
 use crate::chunk::State;
+use crate::holder::STORAGE;
 use crate::loot::Loot;
 use crate::numbers::Numbers;
 use crate::stack::Stack;
@@ -56,6 +57,8 @@ const TOLD: [&str; 28] = [
 ];
 /// Where the game's own things are in its jar.
 const DATA: &str = "data/minecraft/";
+/// The kind of screen that those of mods made for kubers are.
+pub(crate) const SCREEN: &str = "kubers_krs:screen";
 /// What the names of the game's own things begin with.
 const OWN: &str = "minecraft:";
 
@@ -237,6 +240,12 @@ impl Catalog {
         }
         let numbers_of = |names: &[String]| (names.iter().cloned().zip(0..)).collect();
         names.insert("item".to_owned(), numbers_of(&items));
+        // What `kubers-krs` adds to every game, behind all of its own.
+        for (registry, name) in [("menu", SCREEN), ("block_entity_type", STORAGE)] {
+            let entries = names.entry(registry.to_owned()).or_default();
+            let last = entries.values().max().copied();
+            entries.insert(name.to_owned(), last.map_or(0, |last| last + 1));
+        }
         let placed = items.iter().map(|item| states.usual(item)).collect();
         let loot = Loot::read(&mut zip, &files, mods).map_err(CatalogError::file(jar))?;
         let kind = |name: &str| {
@@ -279,6 +288,24 @@ impl Catalog {
     pub(crate) fn known(&self, registry: &str, name: &str) -> Option<i32> {
         let entries = self.names.get(registry)?;
         entries.get(&with_origin(name)).copied()
+    }
+
+    /// Whether something is of a name, or in a group when that begins with a `#`.
+    pub(crate) fn is_called(&self, registry: &str, number: i32, name: &str) -> bool {
+        match name.strip_prefix('#') {
+            Some(group) => self.tags.has(registry, &with_origin(group), number),
+            None => self.known(registry, name) == Some(number),
+        }
+    }
+
+    /// All names in one of the game's registries, each with its number.
+    pub(crate) fn all(&self, registry: &str) -> Vec<(i32, &str)> {
+        let entries = self.names.get(registry).into_iter().flatten();
+        let mut all: Vec<_> = entries
+            .map(|(name, &number)| (number, name.as_str()))
+            .collect();
+        all.sort_unstable();
+        all
     }
 
     /// The name of what has a number in one of the game's registries.

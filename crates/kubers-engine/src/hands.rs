@@ -147,6 +147,9 @@ impl Session<'_> {
             let items = player.items();
             items.held().is_some() || items.in_other_hand().is_some()
         };
+        if !means_item && self.use_bucket(place, is_other_hand) {
+            return true;
+        }
         if !means_item
             && !is_other_hand
             && let Some(whom) = shared.mods.owner(block)
@@ -247,7 +250,7 @@ impl Session<'_> {
     }
 
     /// The name of what is in a hand.
-    fn held_item(&self, is_other_hand: bool) -> Option<&str> {
+    pub(crate) fn held_item(&self, is_other_hand: bool) -> Option<&str> {
         let items = self.player.items();
         let stack = if is_other_hand {
             items.in_other_hand()

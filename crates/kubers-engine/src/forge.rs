@@ -86,17 +86,25 @@ pub(crate) fn agreement(channels: &Channels, catalog: &Catalog) -> Vec<u8> {
     frames
 }
 
-/// Tells the number of every block and item, by which the game numbers its own,
-/// and the settings that a server decides.
+/// Tells the numbers of all that mods add something to, by which the game numbers
+/// its own, and the settings that a server decides.
 pub(crate) fn numbers(catalog: &Catalog) -> Vec<u8> {
+    let in_order = |names: &[String]| -> Vec<_> { (0..).zip(names.iter().cloned()).collect() };
+    let known = |registry| -> Vec<_> {
+        let all = catalog.all(registry).into_iter();
+        all.map(|(number, name)| (number, name.to_owned()))
+            .collect()
+    };
     let registries = [
-        ("minecraft:block", &catalog.blocks),
-        ("minecraft:item", &catalog.items),
+        ("minecraft:block", in_order(&catalog.blocks)),
+        ("minecraft:item", in_order(&catalog.items)),
+        ("minecraft:menu", known("menu")),
+        ("minecraft:block_entity_type", known("block_entity_type")),
     ];
     let mut frames = Vec::new();
     let mut start = payload(NUMBERS_START, catalog);
     start.count(registries.len());
-    for (registry, _) in registries {
+    for (registry, _) in &registries {
         start.string(registry);
     }
     add(&mut frames, &start);
@@ -104,9 +112,9 @@ pub(crate) fn numbers(catalog: &Catalog) -> Vec<u8> {
         let mut packet = payload(NUMBERS, catalog);
         packet.string(registry);
         packet.count(names.len());
-        for (number, name) in (0..).zip(names) {
+        for (number, name) in names {
             packet.var(number);
-            packet.string(name);
+            packet.string(&name);
         }
         // No other names for any.
         packet.count(0);

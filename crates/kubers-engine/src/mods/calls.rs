@@ -1,8 +1,11 @@
 //! What programs can call, by name. The other half is `host.rs` in `kubers-mod`,
 //! which writes the same down in the same order.
 
+use std::collections::BTreeMap;
+
 use super::program::Host;
 use super::reach::{self, Reach};
+use super::stores::Moved;
 use super::wire::{Reader, Writer, Wrong};
 
 /// Takes what a program wrote down, for a number.
@@ -32,6 +35,7 @@ impl Host {
 pub(super) fn find(name: &str) -> Option<Call> {
     own(name)
         .or_else(|| of_world(name))
+        .or_else(|| of_stores(name))
         .or_else(|| of_players(name))
         .or_else(|| of_what_is_missing(name))
 }
@@ -110,8 +114,6 @@ fn of_world(name: &str) -> Option<Call> {
             let (place, item) = (request.place()?, request.text()?);
             Ok(host.reach()?.drop_item(place, item, request.number()?))
         },
-        "offer_item_" => |host, request| move_items(host, request, true),
-        "request_item_" => |host, request| move_items(host, request, false),
         "particles_" => |host, request| {
             let (place, kind) = (request.place()?, request.text()?);
             Ok(host.reach()?.particles(place, kind, request.number()?))
@@ -120,11 +122,97 @@ fn of_world(name: &str) -> Option<Call> {
     })
 }
 
-fn move_items(host: &Host, request: &mut Reader<'_>, puts: bool) -> Result<i32, Wrong> {
-    // All sides of what holds items so far are alike.
-    let (place, _side) = (request.place()?, request.number()?);
-    let (item, count) = (request.text()?, request.number()?);
-    Ok(host.reach()?.move_items(place, item, count, puts))
+/// What blocks hold, and the screens that show it. All sides of what the engine
+/// has are alike.
+fn of_stores(name: &str) -> Option<Call> {
+    Some(match name {
+        "contents_" => |host, request| {
+            let contents = host.reach()?.contents(request.place()?, request.text()?);
+            Ok(contents.map_or(NONE, |contents| host.answer(contents)))
+        },
+        "insert_" => |host, request| change_slots(host, request, true),
+        "extract_" => |host, request| change_slots(host, request, false),
+        "offer_item_" => |host, request| {
+            let (place, _side) = (request.place()?, request.number()?);
+            Ok(host.reach()?.move_items(place, moved(request, true)?))
+        },
+        "request_item_" => |host, request| {
+            let (place, _side) = (request.place()?, request.number()?);
+            Ok(host.reach()?.move_items(place, moved(request, false)?))
+        },
+        "energy_" => |host, request| Ok(host.reach()?.energy(request.place()?).unwrap_or(NONE)),
+        "add_energy_" => |host, request| {
+            Ok(host
+                .reach()?
+                .add_energy(request.place()?, request.number()?))
+        },
+        "use_energy_" => |host, request| {
+            Ok(host
+                .reach()?
+                .use_energy(request.place()?, request.number()?))
+        },
+        "offer_energy_" => |host, request| {
+            let (place, _side) = (request.place()?, request.number()?);
+            Ok(host.reach()?.offer_energy(place, request.number()?))
+        },
+        "in_tank_" => |host, request| {
+            let there = host.reach()?.in_tank(request.place()?, request.text()?);
+            Ok(there.map_or(NONE, |there| host.answer(there)))
+        },
+        "fill_tank_" => |host, request| change_tank(host, request, true),
+        "drain_tank_" => |host, request| change_tank(host, request, false),
+        "offer_fluid_" => |host, request| {
+            let (place, _side) = (request.place()?, request.number()?);
+            Ok(host.reach()?.move_fluid(place, moved(request, true)?))
+        },
+        "request_fluid_" => |host, request| {
+            let (place, _side) = (request.place()?, request.number()?);
+            Ok(host.reach()?.move_fluid(place, moved(request, false)?))
+        },
+        "set_bar_" => |host, request| {
+            let (place, bar) = (request.place()?, request.text()?);
+            Ok(host.reach()?.set_bar(place, bar, request.number()?))
+        },
+        "set_text_" => |host, request| {
+            let (place, text) = (request.place()?, request.text()?);
+            Ok(host.reach()?.set_text(place, text, request.text()?))
+        },
+        "open_block_" => |host, request| {
+            let (player, place) = (request.id()?, request.place()?);
+            Ok(host.reach()?.open_block(player, place))
+        },
+        "open_screen_" => |host, request| {
+            let (player, screen) = (request.id()?, request.text()?);
+            let mut texts = BTreeMap::new();
+            for _ in 0..request.number()? {
+                texts.insert(request.text()?.to_owned(), request.text()?.to_owned());
+            }
+            Ok(host.reach()?.open_screen(player, screen, texts))
+        },
+        _ => return None,
+    })
+}
+
+/// Reads what is to be moved, and how much of it.
+fn moved<'a>(request: &mut Reader<'a>, is_put_in: bool) -> Result<Moved<'a>, Wrong> {
+    Ok(Moved {
+        name: request.text()?,
+        // Below zero it would do the opposite.
+        count: request.number()?.max(0),
+        is_put_in,
+    })
+}
+
+fn change_slots(host: &Host, request: &mut Reader<'_>, is_put_in: bool) -> Result<i32, Wrong> {
+    let (place, slots) = (request.place()?, request.text()?);
+    let moved = moved(request, is_put_in)?;
+    Ok(host.reach()?.change_slots(place, slots, moved))
+}
+
+fn change_tank(host: &Host, request: &mut Reader<'_>, is_put_in: bool) -> Result<i32, Wrong> {
+    let (place, tank) = (request.place()?, request.text()?);
+    let moved = moved(request, is_put_in)?;
+    Ok(host.reach()?.change_tank(place, tank, moved))
 }
 
 fn of_players(name: &str) -> Option<Call> {
@@ -206,14 +294,6 @@ fn of_what_is_missing(name: &str) -> Option<Call> {
         "mob_place_" => |_, _| Ok(NONE),
         "heal_mob_" | "hurt_mob_" | "mob_effect_" | "walk_mob_" | "move_mob_" | "mob_attack_"
         | "calm_mob_" | "name_mob_" | "play_mob_" | "remove_mob_" => |_, _| Ok(reach::OUT_OF_REACH),
-        // Mods whose blocks hold something or have screens are not taken, so
-        // these are always about the blocks of others.
-        "contents_" | "energy_" | "in_tank_" => |_, _| Ok(NONE),
-        "insert_" | "extract_" | "use_energy_" | "set_bar_" | "set_text_" | "open_block_"
-        | "open_screen_" | "fill_tank_" | "drain_tank_" => |_, _| Ok(reach::NOT_YOURS),
-        "add_energy_" => |_, _| Ok(-reach::NOT_YOURS),
-        // Nothing in the world takes these in.
-        "offer_energy_" | "offer_fluid_" | "request_fluid_" => |_, _| Ok(0),
         _ => return None,
     })
 }

@@ -80,6 +80,12 @@ impl Tags {
         Ok(Self(resolved.collect()))
     }
 
+    /// Whether there is such a group.
+    pub(crate) fn is_there(&self, registry: &str, group: &str) -> bool {
+        let groups = self.0.get(registry);
+        groups.is_some_and(|groups| groups.contains_key(group))
+    }
+
     /// Whether a thing is in a group.
     pub(crate) fn has(&self, registry: &str, group: &str, number: i32) -> bool {
         let group = self.0.get(registry).and_then(|groups| groups.get(group));

@@ -30,6 +30,8 @@ pub(crate) enum ByItself {
     Timer = 4,
     /// Something beside it has changed.
     Updated = 8,
+    /// Somebody else than the mod put something in it, or took it out.
+    ContentsChanged = 14,
     /// It is not there any more.
     Gone = 28,
 }
@@ -78,6 +80,23 @@ impl Event {
 
     pub(crate) fn every_second() -> Self {
         Self::new(12, Writer::default())
+    }
+
+    /// `place` is that of the block whose screen it is, if any.
+    pub(crate) fn button_pressed(
+        screen: &str,
+        button: &str,
+        player: &Player,
+        place: Option<Place>,
+    ) -> Self {
+        let about = Writer::default().text(screen).text(button);
+        let about = about.who(player.uuid, &player.name);
+        let about = about.number(place.is_some().into());
+        let about = match place {
+            Some(place) => about.place(place),
+            None => about,
+        };
+        Self::new(13, about)
     }
 
     /// A block is being broken with one of the mod's items in the hand.

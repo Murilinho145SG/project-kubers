@@ -11,6 +11,8 @@ pub struct KrsMod {
     pub name: String,
     /// Its blocks, in the order of their names.
     pub blocks: Vec<KrsBlock>,
+    /// Its screens that belong to no block, in the order of their names.
+    pub screens: Vec<KrsScreen>,
     /// Its items besides those of its blocks, in the order of their names.
     pub items: Vec<KrsItem>,
     /// What players can write after a slash.
@@ -50,6 +52,108 @@ pub struct KrsBlock {
     pub has_front: bool,
     /// How else it can look, besides `plain`.
     pub looks: Vec<String>,
+    /// What it holds and shows, if it is more than a block.
+    pub storage: Option<KrsStorage>,
+}
+
+/// What a block of a mod holds, and what players see of that.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KrsStorage {
+    /// Where items go in it, in the order that the game numbers them in.
+    pub slots: Vec<KrsSlots>,
+    /// Where fluids go in it, in their order too.
+    pub tanks: Vec<KrsTank>,
+    /// Its energy, if it has any.
+    pub energy: Option<KrsEnergy>,
+    /// What players see when they open it, if they can.
+    pub screen: Option<KrsScreen>,
+}
+
+/// Who may put something in and take it out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KrsUse {
+    /// Players and pipes do both.
+    Storage,
+    /// Pipes only put in.
+    Input,
+    /// Players and pipes only take out.
+    Output,
+    /// Pipes stay out.
+    Private,
+}
+
+impl KrsUse {
+    /// Whether players may put something in.
+    #[must_use]
+    pub fn lets_players_in(self) -> bool {
+        self != Self::Output
+    }
+
+    /// Whether pipes and other mods may put something in.
+    #[must_use]
+    pub fn lets_pipes_in(self) -> bool {
+        matches!(self, Self::Storage | Self::Input)
+    }
+
+    /// Whether they may take something out.
+    #[must_use]
+    pub fn lets_pipes_out(self) -> bool {
+        matches!(self, Self::Storage | Self::Output)
+    }
+}
+
+/// Slots of a block that are for the same.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KrsSlots {
+    /// What the mod calls them.
+    pub id: String,
+    /// How many there are.
+    pub count: u8,
+    /// Who may do what with them.
+    pub usage: KrsUse,
+    /// The items that go in, and groups of them after a `#`, by their whole
+    /// names. Nothing if all do.
+    pub takes: Option<Vec<String>>,
+}
+
+/// What a fluid goes in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KrsTank {
+    /// What the mod calls it.
+    pub id: String,
+    /// How much goes in, in thousandths of a bucket.
+    pub holds: i32,
+    /// Who may do what with it.
+    pub usage: KrsUse,
+    /// The fluids that go in, written like the items of [`KrsSlots`].
+    pub takes: Option<Vec<String>>,
+}
+
+/// The energy of a block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KrsEnergy {
+    /// How much goes in.
+    pub holds: i32,
+    /// How much others may bring at once.
+    pub takes: i32,
+    /// How much it gives to all around it in a tick.
+    pub gives: i32,
+}
+
+/// A screen of a mod, as far as the server has to know it. The players' games
+/// have the rest from the mod's file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KrsScreen {
+    /// That of its block, or its own.
+    pub id: String,
+    /// Whether it shows what the player carries.
+    pub shows_inventory: bool,
+    /// What fills up on it, in the order that games are told of them.
+    pub bars: Vec<String>,
+    /// What can be pressed, by the numbers that games have for it.
+    pub buttons: Vec<String>,
+    /// What the mod writes on it, in the order that games are told of them.
+    pub texts: Vec<String>,
 }
 
 /// An item of a mod.

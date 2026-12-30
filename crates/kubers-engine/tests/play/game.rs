@@ -11,6 +11,11 @@ use crate::reports::number;
 pub(crate) const STONE_ITEM: u8 = 1;
 pub(crate) const STONE_STATE: u8 = 4;
 pub(crate) const CHEST_ITEM: u8 = 2;
+pub(crate) const BUCKET: u8 = 3;
+pub(crate) const WATER_BUCKET: u8 = 4;
+/// That is the last of the game's own items. Those of mods come behind it.
+pub(crate) const FIRST_OF_MODS: u8 = WATER_BUCKET + 1;
+pub(crate) const WATER: u8 = 2;
 /// The first form of a chest: a small one with its front in the north. The other
 /// halves come next, and then the same for the other sides.
 pub(crate) const CHEST: u8 = 5;
@@ -32,7 +37,7 @@ fn put_var(to: &mut Vec<u8>, number: usize) {
     to.push(u8::try_from(left).unwrap());
 }
 
-fn put_string(to: &mut Vec<u8>, text: &str) {
+pub(crate) fn put_string(to: &mut Vec<u8>, text: &str) {
     put_var(to, text.len());
     to.extend(text.as_bytes());
 }

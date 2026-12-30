@@ -1,80 +1,107 @@
-//! Blocks that hold items, such as chests, and what is in each of them.
+//! Blocks that hold items, such as chests and the machines of mods, and what is in
+//! each of them.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::bytes::Place;
-use crate::catalog::Catalog;
+use crate::catalog::{Catalog, with_origin};
+use crate::machine::{Machine, Works};
 use crate::nbt::{Compound, Tag};
 use crate::shelf;
 use crate::stack::Stack;
 
-/// A kind of block that holds items.
+/// A kind of block that holds items, or is a machine of a mod.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Holder {
-    /// What the game calls what is in it, without `minecraft:`.
+    /// What the game calls what is in it. Its own names go without `minecraft:`.
     pub(crate) name: &'static str,
     pub(crate) slots: u8,
-    /// The screen that shows it.
-    pub(crate) screen: &'static str,
-    /// What the game calls its title.
-    pub(crate) title: &'static str,
-    /// The sounds that it makes, if any.
-    pub(crate) sounds: Option<[&'static str; 2]>,
+    pub(crate) kind: Kind,
 }
 
-const fn chest(name: &'static str, sounds: [&'static str; 2]) -> Holder {
-    Holder {
-        name,
-        slots: 27,
-        screen: "generic_9x3",
-        title: "container.chest",
-        sounds: Some(sounds),
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// One of the game's own.
+    Plain {
+        /// The screen that shows it.
+        screen: &'static str,
+        /// What the game calls its title.
+        title: &'static str,
+        /// The sounds that it makes, if any.
+        sounds: Option<[&'static str; 2]>,
+    },
+    Machine(Machine),
+}
+
+/// What the game calls what is in the blocks of mods made for kubers.
+pub(crate) const STORAGE: &str = "kubers_krs:storage";
+
+impl Holder {
+    /// The block of a mod.
+    pub(crate) fn machine(machine: Machine) -> Self {
+        Self {
+            name: STORAGE,
+            slots: machine.size(),
+            kind: Kind::Machine(machine),
+        }
+    }
+
+    pub(crate) fn as_machine(&self) -> Option<&Machine> {
+        match &self.kind {
+            Kind::Machine(machine) => Some(machine),
+            Kind::Plain { .. } => None,
+        }
+    }
+
+    /// How much energy it gives to all around it in a tick.
+    pub(crate) fn gives(&self) -> i32 {
+        let energy = self.as_machine().and_then(|machine| machine.about.energy);
+        energy.map_or(0, |energy| energy.gives)
+    }
+
+    pub(crate) fn sounds(&self) -> Option<[&'static str; 2]> {
+        match self.kind {
+            Kind::Plain { sounds, .. } => sounds,
+            Kind::Machine(_) => None,
+        }
     }
 }
 
-const WOODEN: [&str; 2] = ["block.chest.open", "block.chest.close"];
-const COPPER: [&str; 2] = ["block.copper_chest.open", "block.copper_chest.close"];
-static CHEST: Holder = chest("chest", WOODEN);
-static TRAPPED: Holder = chest("trapped_chest", WOODEN);
-static COPPER_CHEST: Holder = chest("chest", COPPER);
-static BARREL: Holder = Holder {
-    title: "container.barrel",
-    ..chest("barrel", ["block.barrel.open", "block.barrel.close"])
-};
-static DISPENSER: Holder = Holder {
-    name: "dispenser",
-    slots: 9,
-    screen: "generic_3x3",
-    title: "container.dispenser",
-    sounds: None,
-};
-static DROPPER: Holder = Holder {
-    name: "dropper",
-    slots: 9,
-    screen: "generic_3x3",
-    title: "container.dropper",
-    sounds: None,
-};
-static HOPPER: Holder = Holder {
-    name: "hopper",
-    slots: 5,
-    screen: "hopper",
-    title: "container.hopper",
-    sounds: None,
-};
-
 /// What a kind of block holds, by the name that the game's report has for it.
-pub(crate) fn holder_of(kind: &str) -> Option<&'static Holder> {
-    Some(match kind {
-        "chest" => &CHEST,
-        "trapped_chest" => &TRAPPED,
-        "copper_chest" | "weathering_copper_chest" => &COPPER_CHEST,
-        "barrel" => &BARREL,
-        "dispenser" => &DISPENSER,
-        "dropper" => &DROPPER,
-        "hopper" => &HOPPER,
+pub(crate) fn holder_of(kind: &str) -> Option<Holder> {
+    const WOODEN: [&str; 2] = ["block.chest.open", "block.chest.close"];
+    const COPPER: [&str; 2] = ["block.copper_chest.open", "block.copper_chest.close"];
+    const BARREL: [&str; 2] = ["block.barrel.open", "block.barrel.close"];
+    let (name, slots, screen, title, sounds) = match kind {
+        "chest" => ("chest", 27, "generic_9x3", "container.chest", Some(WOODEN)),
+        "trapped_chest" => (
+            "trapped_chest",
+            27,
+            "generic_9x3",
+            "container.chest",
+            Some(WOODEN),
+        ),
+        "copper_chest" | "weathering_copper_chest" => {
+            ("chest", 27, "generic_9x3", "container.chest", Some(COPPER))
+        }
+        "barrel" => (
+            "barrel",
+            27,
+            "generic_9x3",
+            "container.barrel",
+            Some(BARREL),
+        ),
+        "dispenser" => ("dispenser", 9, "generic_3x3", "container.dispenser", None),
+        "dropper" => ("dropper", 9, "generic_3x3", "container.dropper", None),
+        "hopper" => ("hopper", 5, "hopper", "container.hopper", None),
         _ => return None,
-    })
+    };
+    let kind = Kind::Plain {
+        screen,
+        title,
+        sounds,
+    };
+    Some(Holder { name, slots, kind })
 }
 
 /// What the game calls that by which it draws a kind of block. Games draw such
@@ -147,6 +174,7 @@ impl Lodged {
 #[derive(Debug)]
 struct Inside {
     slots: Vec<Option<Lodged>>,
+    works: Works,
     /// All that the file says of it.
     written: Compound,
     is_gone: bool,
@@ -158,7 +186,7 @@ struct Inside {
 #[derive(Debug)]
 pub(crate) struct Chest {
     pub(crate) place: Place,
-    pub(crate) holder: &'static Holder,
+    pub(crate) holder: Arc<Holder>,
     inside: Mutex<Inside>,
 }
 
@@ -169,7 +197,7 @@ const BY: &str = "kubers:by";
 impl Chest {
     pub(crate) fn from_file(
         place: Place,
-        holder: &'static Holder,
+        holder: Arc<Holder>,
         written: Compound,
         catalog: &Catalog,
     ) -> Self {
@@ -179,11 +207,15 @@ impl Chest {
             let by = item.get(BY).and_then(Tag::as_uuid);
             slots[usize::from(slot)] = Some(Lodged::new(stack, by, catalog));
         }
+        let machine = holder.as_machine();
+        let works = machine.map(|machine| Works::from_file(&written, machine, catalog));
+        let works = works.unwrap_or_default();
         Self {
             place,
             holder,
             inside: Mutex::new(Inside {
                 slots,
+                works,
                 written,
                 is_gone: false,
                 viewers: 0,
@@ -198,7 +230,7 @@ impl Chest {
     pub(crate) fn to_file(&self, catalog: &Catalog) -> Compound {
         let inside = self.inside();
         let mut file = inside.written.clone();
-        file.set("id", Tag::name(&format!("minecraft:{}", self.holder.name)));
+        file.set("id", Tag::name(&with_origin(self.holder.name)));
         let Place { x, y, z } = self.place;
         for (name, value) in [("x", x), ("y", y), ("z", z)] {
             file.set(name, Tag::int(value));
@@ -215,6 +247,9 @@ impl Chest {
         }
         let has = |slot| slot < self.holder.slots;
         shelf::write(&mut file, ITEMS, has, items, catalog);
+        if let Some(machine) = self.holder.as_machine() {
+            inside.works.to_file(&mut file, machine, catalog);
+        }
         file
     }
 
@@ -238,6 +273,31 @@ impl Chest {
         inside.is_gone = true;
         let slots = inside.slots.iter_mut().filter_map(Option::take);
         slots.map(|lodged| (lodged.stack, lodged.by)).collect()
+    }
+
+    /// Does something with what it holds besides items. Nothing happens to a block
+    /// that is gone.
+    pub(crate) fn with_works<T>(&self, does: impl FnOnce(&mut Works) -> T) -> Option<T> {
+        let mut inside = self.inside();
+        (!inside.is_gone).then(|| does(&mut inside.works))
+    }
+
+    /// The same with those of two blocks, while nobody else can.
+    pub(crate) fn with_both<T>(
+        &self,
+        other: &Self,
+        does: impl FnOnce(&mut Works, &mut Works) -> T,
+    ) -> Option<T> {
+        let (mut own, mut theirs);
+        if self.place < other.place {
+            own = self.inside();
+            theirs = other.inside();
+        } else {
+            theirs = other.inside();
+            own = self.inside();
+        }
+        let is_there = !own.is_gone && !theirs.is_gone;
+        is_there.then(|| does(&mut own.works, &mut theirs.works))
     }
 
     /// Somebody opens it or closes it. Gives how many look into it now.

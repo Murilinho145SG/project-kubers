@@ -7,6 +7,7 @@
 //! and names come from what the player's own copy says of itself, in a
 //! [`Catalog`].
 
+mod buckets;
 mod bytes;
 mod catalog;
 mod chance;
@@ -26,6 +27,7 @@ mod light;
 mod litter;
 mod loot;
 mod lying;
+mod machine;
 mod menu;
 mod mods;
 mod moment;
@@ -35,7 +37,9 @@ mod outbox;
 mod people;
 mod placing;
 mod players;
+mod power;
 mod region;
+mod screens;
 mod server;
 mod session;
 mod shapes;

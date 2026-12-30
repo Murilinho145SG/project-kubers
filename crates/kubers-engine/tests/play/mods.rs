@@ -8,11 +8,11 @@ use std::time::{Duration, Instant};
 use kubers_core::{KrsBlock, KrsCommand, KrsItem, KrsMod, KrsQuestion};
 use kubers_engine::{Catalog, Engine, Settings};
 
-use crate::game::{CHEST_ITEM, Game, STONE_ITEM, place, take_place};
+use crate::game::{CHEST_ITEM, FIRST_OF_MODS, Game, STONE_ITEM, place, take_place};
 use crate::reports;
 
 /// What the mod adds comes behind all that the game has.
-const BOX_ITEM: u8 = 3;
+const BOX_ITEM: u8 = FIRST_OF_MODS;
 const BOX: u8 = 17;
 const BOX_LIT: u8 = 18;
 const BOX_LEAVES: &str = r#"{"pools": [{"rolls": 1, "entries": [{
@@ -31,7 +31,9 @@ fn made_up() -> KrsMod {
             id: "box".to_owned(),
             has_front: false,
             looks: vec!["lit".to_owned()],
+            storage: None,
         }],
+        screens: Vec::new(),
         items: vec![KrsItem {
             id: "rod".to_owned(),
             stack: 1,
@@ -48,8 +50,13 @@ fn made_up() -> KrsMod {
 }
 
 fn open(world: &Path) -> Engine {
+    open_with(world, made_up())
+}
+
+/// Opens a server with one mod.
+pub(crate) fn open_with(world: &Path, it: KrsMod) -> Engine {
     let folder = tempfile::tempdir().unwrap();
-    let mods = vec![made_up()];
+    let mods = vec![it];
     let catalog = Catalog::read(&reports::sources(folder.path(), "26.1.2"), &mods).unwrap();
     let settings = Settings {
         name: "Test".to_owned(),

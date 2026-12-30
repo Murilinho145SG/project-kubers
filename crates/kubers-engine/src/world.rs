@@ -14,6 +14,7 @@ use crate::frame::{Frames, frame, packet};
 use crate::holder::Chest;
 use crate::nbt::Compound;
 use crate::outbox::Outbox;
+use crate::power::Givers;
 use crate::region::RegionAt;
 use crate::store::{Kept, Store, StoreError};
 use crate::waits::Wait;
@@ -88,6 +89,8 @@ pub(crate) struct World {
     has_noted: AtomicBool,
     /// The columns that have blocks which wait.
     waiting: Mutex<BTreeSet<ColumnAt>>,
+    /// Where blocks are that give energy to others.
+    pub(crate) givers: Givers,
     /// The ticks that the world has gone through.
     now: AtomicU64,
     /// Held while saving, for an older state must not come after a newer one.
@@ -115,6 +118,7 @@ impl World {
         Ok(Self {
             now: AtomicU64::new(store.level.time()?),
             waiting: Mutex::default(),
+            givers: Givers::default(),
             shards: (0..SHARDS).map(|_| Shard::default()).collect(),
             untouched,
             store,
@@ -173,6 +177,8 @@ impl World {
                         let state = kept.chunk.get(place.x, place.y, place.z);
                         let holder = state.and_then(|state| self.catalog.states.holder(state));
                         if let Some(holder) = holder {
+                            self.givers.note(place, holder);
+                            let holder = Arc::clone(holder);
                             let chest = Chest::from_file(place, holder, held, &self.catalog);
                             chests.insert(place, Arc::new(chest));
                         }
@@ -366,6 +372,9 @@ impl World {
         let states = &self.catalog.states;
         let is_other = states.block(old) != states.block(new);
         let chest = is_other.then(|| column.chests.remove(&place)).flatten();
+        if let Some(holder) = states.holder(new) {
+            self.givers.note(place, holder);
+        }
         then(old, new, chest);
         true
     }
@@ -379,9 +388,15 @@ impl World {
         let holder = self.catalog.states.holder(state)?;
         let new = || {
             let nothing = Compound::default();
+            let holder = Arc::clone(holder);
             Arc::new(Chest::from_file(place, holder, nothing, &self.catalog))
         };
         Some(Arc::clone(column.chests.entry(place).or_insert_with(new)))
+    }
+
+    /// Whether a column has been read, and is still kept.
+    pub(crate) fn is_loaded(&self, at: ColumnAt) -> bool {
+        lock(self.shard(at)).contains_key(&at)
     }
 
     /// Takes in that what a block holds is another now.

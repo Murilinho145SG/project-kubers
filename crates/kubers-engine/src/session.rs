@@ -265,6 +265,7 @@ impl Session<'_> {
         }
         self.view.follow(&self.player, self.shared);
         self.look_around(moment);
+        self.open_wanted();
         self.watch_chest();
         self.eat().await;
         Ok(())
@@ -357,6 +358,8 @@ impl Session<'_> {
             self.throw(thrown);
         } else if id == from_player.container_click {
             self.click(&mut packet)?;
+        } else if id == from_player.container_button_click {
+            self.press(&mut packet).await?;
         } else if id == from_player.container_close {
             let window = packet.var()?;
             if self.open.as_ref().is_some_and(|open| open.window == window) {
